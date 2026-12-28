@@ -1,12 +1,12 @@
-"""A sitting set aside for replay (replay.py), the common point it goes on from, and sitting files.
+"""Sets a sitting aside so that replay.py can add it to a newer record, and writes and reads sitting files.
 
 The common point is the newest sequence number at which the folder's history and the other record's hold the
-identical event line. A set-aside copy is a folder with aside.json (written last), events.jsonl (every event
+same event line. A set-aside copy is a folder with aside.json (written last), events.jsonl (every event
 after the common point), pending-quiz.json, state.json and files/<path>; replay.py adds replay.json. A sitting
-file is the same content without state.json, as a zip.
+file is a zip of the same content without state.json.
 
-History lines are copied as bytes, never parsed and written again, so a line's SHA-256 (its "tip") still
-names it.
+History lines are copied byte for byte, never parsed and written again, so that each keeps its SHA-256 (its
+"tip").
 """
 
 import hashlib
@@ -140,11 +140,11 @@ def common_point(home, store_home, head=None):
 
 
 def find_common_point(home, store_home, head=None):
-    """The common point as {"seq", "at", "tip", "by"} ("by" is "chain" or "history"), or None.
+    """The common point as {"seq", "at", "tip", "by"}, or None. "by" says how it was found: "chain" or "history".
 
     `store_home` is a folder holding the other record; it may be None when `head`, the shared record's
-    head, is given. A number counts as shared only when every line this folder holds at it is the other
-    record's: two commands that once ran at the same moment can leave two lines at one number."""
+    head, is given. A number counts as shared only when the other record holds every line this folder has at
+    it: two commands that ran at the same moment can leave two lines with one number."""
     if store_home is None and head is None:
         raise ValueError("find_common_point needs the other record's folder, its head, or both")
     if head is not None and not isinstance(head, dict):
@@ -183,7 +183,7 @@ def find_common_point(home, store_home, head=None):
 
 
 def _before_first_difference(mine, other, found, by):
-    """The point, moved back when the two histories differ before it: two copies of one folder made by hand
+    """The point and "by", moved back when the two histories differ before it: two hand-made copies of one folder
     can write the same line after different histories."""
     differ = [seq for seq in mine if seq < found and seq in other and not _shared(mine, other, seq)]
     if not differ:
@@ -235,7 +235,7 @@ def _chain_point(entry):
 
 
 def _whole(value):
-    """The shared record's store can give a whole number back as a double (3.0)."""
+    """`value` as an int, or None. The shared record's store can give a whole number back as a float (3.0)."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -248,9 +248,9 @@ def _whole(value):
 # --- setting a sitting aside ------------------------------------------------------------------
 
 def set_aside(home, seq, aside_dir, store_home=None, now=None):
-    """Copy everything after the common point `seq` out of the folder into `aside_dir`, check the copy, and
-    return summary_of's summary. With `store_home`, a folder holding the other record, the learner's files
-    that it lacks are set aside too."""
+    """Copy everything after the common point `seq` from the folder into `aside_dir`, check the copy, and return
+    summary_of's summary. With `store_home`, a folder holding the other record, the learner's files that it
+    lacks are copied too."""
     if type(seq) is not int or seq < 0:
         raise ValueError("set_aside needs the common point as a whole sequence number, not %r" % (seq,))
     home = os.path.abspath(home)
@@ -310,9 +310,9 @@ def _learner_file_copies(home, chosen, blobs):
 
 
 def learner_files_since(home, since, named=(), store_home=None):
-    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]). Every file is
-    chosen when `since` is None: the time is not known. Left out are changed files that the shared record
-    does not carry because of their size."""
+    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]). When `since` is None
+    (the time is not known), every file is chosen. Left out are changed files that are too large for the shared
+    record."""
     found = partkeys.carried_files(home)
     threshold = None
     if since is not None:
@@ -411,7 +411,7 @@ class _Named(object):
 
 
 def _plain_name(name):
-    """A single file or folder name: no folders, nothing that climbs out."""
+    """Whether `name` is a single file or folder name, not a path."""
     return (isinstance(name, str) and name not in ("", ".", "..") and "/" not in name
             and "\\" not in name and "\x00" not in name)
 
@@ -693,7 +693,7 @@ def _split_lines(data):
 
 
 def _bad_aside(aside_dir, what):
-    """Its "aside" tells the caller which sitting the refusal is about (synccmds._save_error)."""
+    """The error for a set-aside copy that cannot be used. Its "aside" tells synccmds._save_error which one."""
     error = EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
                      "Nothing was replayed from it, and it was left as it is. Tell the learner that the work "
                      "set aside there could not be read back, and ask whether they kept a sitting file "
@@ -744,8 +744,8 @@ def sitting_file_name(day):
 
 
 def write_sitting_file(aside_dir, out_path, now=None):
-    """Write a set-aside copy as a sitting file. `out_path` is the zip's path, or a folder, in which an
-    earlier sitting file is never replaced."""
+    """Write a set-aside copy as a sitting file. `out_path` is the zip's path, or a folder. In a folder, an earlier
+    sitting file is never replaced."""
     manifest = read_aside(aside_dir)
     now = now or clock.now()
     sitting = {key: manifest.get(key) for key in ("record", "created_at", "settings", "common_point",
@@ -809,7 +809,8 @@ def _zip_bytes(members):
 
 
 def _zip_date_time(when):
-    """A zip can hold only the years 1980 to 2107; the real modification times are in etta-sitting.json."""
+    """`when` as a zip stores it. A zip can hold only the years 1980 to 2107; the real modification times are in
+    etta-sitting.json."""
     when = when.astimezone(timezone.utc)
     year = min(max(when.year, 1980), 2107)
     if year != when.year:
@@ -822,11 +823,11 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, sam
     `created_at` is given, or else the learner of `home`, or else of the folder `aside_dir` is in.
 
     A file whose common point the learner's folder does not hold is refused (E_SYNC_WRONG_RECORD) unless
-    `same_learner`, which is true only once the learner has said that the file is theirs: a created_at is
-    one second, which two learners can share.
+    `same_learner`. Pass that only after the learner has said that the file is theirs: a matching `created_at` is
+    not proof, because two learners can start in the same second.
 
-    Returns summary_of's summary, with "point_in_folder": whether the folder holds that line, or None when
-    there was no folder to look in."""
+    Returns summary_of's summary, with "point_in_folder": whether the folder holds the common point, or None
+    when there was no folder to look in."""
     if home is None and created_at is None:
         home = _home_of_aside(aside_dir)
     if home is not None:
@@ -874,8 +875,8 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, sam
 
 
 def _may_be_another_learners(path, sitting, settings, now):
-    """The refusal of a sitting file that goes on from an event line this folder does not hold. The folder
-    may still be the same learner's, so "say" asks them."""
+    """The error for a sitting file whose common point this folder does not hold. The file may still be this
+    learner's, so "say" asks them."""
     point = sitting["common_point"]
     written = clock.parse_iso(point.get("at")) if isinstance(point.get("at"), str) else None
     saved = " (saved on %s)" % _day_words(clock.today(settings, written)) if written else ""
@@ -957,8 +958,8 @@ def _members_by_name(archive, path):
 
 
 def _checked_manifest(archive, by_name, path, expected_created_at):
-    """The record id is checked first, so a file that was edited is called damaged, and only a whole file is
-    called another learner's."""
+    """The sitting file's manifest. The record id is checked before the learner, so that an edited file is called
+    damaged, not another learner's."""
     sitting = _json_object(_member(archive, by_name[SITTING_MANIFEST], path))
     if sitting is None or sitting.get("app") != "Etta" or sitting.get("kind") != SITTING_KIND:
         raise _bad_sitting(path, "its %s does not describe a sitting" % SITTING_MANIFEST)
@@ -1045,7 +1046,7 @@ def _checked_events(data, sitting, path):
 
 
 def _member(archive, info, path):
-    """A member's bytes. The read is bounded too: the size a zip states may be false."""
+    """A member's bytes. The read itself is limited too: the size a zip states may be false."""
     limit = C.IMPORT_FILE_MAX_BYTES
     if info.file_size > limit:
         raise _bad_sitting(path, "%s is larger than an import may hold" % info.filename)

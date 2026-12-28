@@ -55,8 +55,8 @@ def run(home, state, cur, apply, now):
 
 
 def _holes_to_mend(home, state):
-    """The holes to mend: none when the folder's link marks a week of the history as not held, since
-    bringing that week in fills them."""
+    """The holes in the history to mend. None when the folder's link marks a week of the history as not held here:
+    loading that week fills them."""
     holes = store.history_holes(home)
     if holes and transfer.record_check(home, state)["history_not_held"]:
         return []
@@ -79,7 +79,7 @@ def _mend_history(home, state, out, holes, now):
         say += " The record itself was not affected and holds what they did; only the history's account of them is gone."
     say += (" The whole record as it stands is now written to the history as one entry, so the history can "
             "rebuild it from here on.")
-    state["_history_behind"] = True         # the save writes a whole-state event
+    state["_history_behind"] = True         # makes the save write a whole-state event
     saved = store.commit(home, state, "rebuild", {"sections": [], "concepts": 0}, now)
     out["dirty"], out["removed"] = saved["dirty"], saved["removed"]
     out["applied"] = True

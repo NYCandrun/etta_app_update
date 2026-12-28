@@ -1,12 +1,11 @@
-"""Replay of a sitting set aside (replayaside.py) onto the newer record: `run` runs the sitting's own actions
-again, in their original order, through the engine's own functions.
+"""Adds a sitting that was set aside (replayaside.py) to the newer record: `run` repeats the sitting's actions, in
+their original order, through the engine's own functions.
 
-Whether the record already holds an event is decided by its type and its origin (_Known.match), so planning
-afresh is always safe. The progress (replay.json) is saved before each engine command and after each step.
-What cannot be repeated exactly is not carried, and is named to the learner.
+An event the record already holds is recognized by its type and origin (_Known.match), so planning the replay
+again is always safe. The progress (replay.json) is saved before each engine command and after each step.
+An action that cannot be repeated exactly is left out, and the learner is told.
 
-Event payloads are read here by field name: a change to what a command writes has to be checked against this
-file.
+This file reads event payloads by field name. When a command changes what it writes, check this file too.
 """
 
 import hashlib
@@ -25,7 +24,7 @@ from .errors import EttaError
 
 REPLAY_FILE = syncids.REPLAY_FILE
 REPLAY_KIND = "sitting-replay"
-REPLAY_FORMAT = 2                      # a progress file of another format is planned afresh
+REPLAY_FORMAT = 2                      # a progress file in another format is ignored
 
 # What became of one step (a step's "outcome").
 CARRIED = "carried"
@@ -47,18 +46,18 @@ CHANGE_WORDS = {
                      "lost": "the relabeled answers were not found in its saved copy"},
 }
 CHANGE_WAITS = "an earlier change to that quiz was not fully saved on this record, and has to be finished first"
-# quiz amend refuses a quiz that has lost its log as E_AMEND_TOO_LATE, whose words in QUIZ_REFUSALS would not
-# be true of it.
+# quiz amend also gives E_AMEND_TOO_LATE for a quiz that has lost its log, where the words in QUIZ_REFUSALS would
+# be wrong.
 CHANGE_NO_LOG = ("the saved copy of that quiz on this record was changed or damaged, so it can no longer be "
                  "corrected or relabeled")
-# Events that carry nothing a learner did: nothing is said about them.
+# Events that add nothing by themselves. They are skipped, and the learner is not told.
 SILENT_TYPES = ("quiz_discard", "quiz_expired", "curriculum_upgrade", "init", "quiz_save",
                 "requests_cleared")
 REQUEST_TYPE = "request"
 REQUEST_WORDS = {"lesson": "for the lesson on %s", "testout": "to test out of %s"}
 
-# The events a step writes, to tell whether an interrupted step landed. The quiz_discard and files steps have no
-# entry: run again, they do only what is still to be done.
+# The event types each step writes, to tell whether an interrupted step was saved. The quiz_discard and files
+# steps have no entry: they are safe to run again.
 _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
              "quiz_record": RECORD_TYPES, "quiz_amend": ("quiz_amend",), "quiz_relabel": ("quiz_relabel",),
              "lesson_start": ("lesson_start",), "lesson_done": ("lesson_done",),
@@ -69,7 +68,7 @@ _LANDS_AS = {"quiz_start": ("quiz_new",), "quiz_submit": ("quiz_submit",),
 _STOP_CODES = ("E_BUSY", "E_WRITE_FAILED", "E_READONLY", "E_NO_HOME", "E_STATE_UNRECOVERABLE",
                "E_NEWER_SCHEMA", "E_BAD_PATH")
 
-# A line for each name in settings.SETTING_KEYS and LEARNER_SETTINGS.
+# Needs every name in settings.SETTING_KEYS and LEARNER_SETTINGS.
 SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_session": "number of new topics a sitting",
                  "days_per_week": "number of study days a week", "quiz_style": "quiz style", "math_style": "math style",
                  "route": "route through the course", "tz": "time zone",
@@ -89,7 +88,7 @@ _Record = Union[typed.QuizRecord, typed.PartialRecord]
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
-# Whose date it was, when replayed work is recorded under a day after today (_moved).
+# Where the date came from, when replayed work is recorded under a date after today (_moved).
 MOVED_TO_NEWEST = "the date of the newest work this record already held"
 MOVED_TO_SITTING = "the date this device gave to earlier work in that sitting"
 
@@ -138,8 +137,9 @@ def run(home, aside_dir, now=None, cur=None, limit=None):
       "point_in_folder" whether this folder's history holds the common point's own line
       "events", "replay_file", "dirty", "removed"
 
-    An item holds "kind", "text" (a sentence), the original "at" and "seq", for a carried one "part" (its
-    words in a list), and for a refused one "code" and "detail" (the engine's own message, for the tutor).
+    An item holds "kind", "text" (a sentence) and the original "at" and "seq". A carried one also has "part"
+    (the same thing worded for a list), and a refused one "code" and "detail" (the engine's own message, for
+    the tutor).
 
     Raises E_SYNC_WRONG_RECORD for another learner's sitting, E_BAD_FILE for a copy that cannot be read, and
     any of _STOP_CODES."""
@@ -200,7 +200,7 @@ class _Replay(object):
     # --- progress ---------------------------------------------------------------------------------
 
     def read_progress(self):
-        """The progress kept by an earlier call, or None: the replay is then planned afresh."""
+        """The progress saved by an earlier call, or None when there is none that fits this sitting."""
         path = os.path.join(self.aside_dir, REPLAY_FILE)
         try:
             with open(path, "rb") as handle:
@@ -260,7 +260,7 @@ class _Replay(object):
                 "newest_before": clock.iso(newest) if newest is not None else None}
 
     def _requests_to_name(self, events):
-        """The sequence numbers of the requests still on the sitting's list at its end that this record's lacks."""
+        """The sequence numbers of the requests left on the sitting's list at its end that this record's list lacks."""
         standing = {}
         for event in events:
             payload = _payload(event)
@@ -282,11 +282,11 @@ class _Replay(object):
         return self._item("request", step, text, concept=cid, request=kind)
 
     def _step_for(self, event, known, quizzes, recorded, pending_id, last_submit, asked=()):
-        """The step for one set-aside event. It is settled here when nothing is left to run; every other
-        step is given its "action" and the fields that action needs.
+        """The step for one set-aside event: already settled when there is nothing to run, otherwise with its
+        "action" and the fields that action needs.
 
-        `quizzes` is the plan's {set-aside quiz id: its entry} (_quiz_info), filled in as the events go
-        by. `asked` holds the sequence numbers of the requests to name."""
+        `quizzes` is the plan's {set-aside quiz id: its entry} (_quiz_info), and is filled in here. `asked` is
+        what _requests_to_name returned."""
         kind = event.get("type")
         payload = _payload(event)
         step = {"seq": event["seq"], "type": kind, "at": _original_text(event), "origin": _origin(event),
@@ -323,7 +323,7 @@ class _Replay(object):
             if kind == "lesson_done":
                 step.update(rungs=payload.get("rungs"), worked=payload.get("worked"))
                 if payload.get("notes") == "":
-                    # The lesson wrote no page. An old event with no "notes" at all cannot tell.
+                    # The lesson wrote no page. An old event without "notes" does not say.
                     step["no_page"] = True
             return step
         if kind == "lesson_notes":
@@ -355,8 +355,8 @@ class _Replay(object):
         return _settled(step, NOT_CARRIED, self._named(step, kind))
 
     def _quiz_step(self, step, payload: _QuizPayload, quiz_id, quizzes, recorded, pending_id, last_submit):
-        """The step for one event of a quiz that the newer record does not hold. A correction or a relabel is
-        planned whatever became of its quiz, because it may change a quiz recorded before the sitting."""
+        """The step for one quiz event that the newer record does not hold. A correction or a relabel is always
+        planned, because it may change a quiz recorded before the sitting."""
         kind = step["type"]
         if quiz_id is None or kind in ("quiz_discard", "quiz_expired"):
             return _settled(step, SKIPPED)
@@ -373,7 +373,7 @@ class _Replay(object):
             return _settled(step, SKIPPED)        # discarded or expired later: nothing to carry
         if payload.get("kind") == "placement" or info.get("placement"):
             info["placement"] = True
-            return _settled(step, SKIPPED)        # the placement event itself is named
+            return _settled(step, SKIPPED)        # the placement event has the message (_named)
         if kind == "quiz_new":
             step["action"] = "quiz_start"
         elif kind == "quiz_submit":
@@ -385,7 +385,8 @@ class _Replay(object):
         return step
 
     def _aside_pending(self) -> Optional[_AsidePending]:
-        """The quiz in progress set aside, {"damaged": True}, or None: also for a sheet's stored plan."""
+        """The quiz in progress that was set aside, {"damaged": True} when it cannot be read, or None (also for a
+        sheet's stored plan)."""
         if self.manifest.get("pending") is None:
             return None
         data = _read_bytes(self.aside_dir, replayaside.PENDING_COPY)
@@ -400,13 +401,13 @@ class _Replay(object):
         return pending
 
     def _pending_steps(self, pending: Optional[_AsidePending], quizzes, steps, events, known):
-        """The steps that open the quiz in progress again, or a named step when it cannot be. `events` are
-        the set-aside events and `steps` the steps planned for them, one for one.
+        """The steps that open the quiz in progress again, or a settled step that says why it cannot be opened.
+        `steps` are the steps planned for `events`, one for one.
 
-        A quiz the sitting did not touch after the common point is left as the newer record has it. Of a quiz
-        begun before the common point and still in progress there, only the answers the sitting saved since
-        are put in (the step's "saved"). When history lines could not be read (`whole`), the whole copy
-        counts as the sitting's: one of them may have been a save or a submit."""
+        A quiz the sitting did not touch after the common point is left as the newer record has it. If the quiz
+        was begun before that point and is still open in the newer record, only the answers the sitting saved
+        since are put in (the step's "saved"). If some history lines could not be read (`whole`), every answer in
+        the copy counts as the sitting's: one of those lines may have been a save or a submit."""
         if pending is None:
             return []
         at = pending.get("submitted_at") or pending.get("created_at")
@@ -428,7 +429,7 @@ class _Replay(object):
                if planned["outcome"] != ALREADY and _payload(event).get("quiz_id") == quiz_id]
         did = set(event.get("type") for event in own)
         if self._home_recorded(pending):
-            # The other device's result stands. Answers of this sitting that differ from those graded are named.
+            # The other device's result stands. The learner is told when this sitting's answers differ from it.
             info.update(now=quiz_id, state="recorded")
             if self._unlike_recorded(pending, own, whole):
                 _settle_waiting(steps, quiz_id, SKIPPED)
@@ -476,8 +477,8 @@ class _Replay(object):
         return bool(pending.get("hash")) and record.get("hash") == pending.get("hash")
 
     def _unlike_recorded(self, pending: typed.PendingQuiz, own, whole):
-        """Whether the sitting submitted or saved an answer other than the one the other device's quiz was
-        graded with. `own` are the sitting's events of the quiz; with `whole` the whole copy counts."""
+        """Whether the sitting submitted or saved an answer other than the one graded on the other device. `own`
+        are the sitting's events about the quiz. With `whole`, every answer in the copy counts as the sitting's."""
         try:
             graded = store.load_quiz_record(self.home, pending["quiz_id"]).get("answers")
         except EttaError:
@@ -493,7 +494,7 @@ class _Replay(object):
         return any(qid in saved and saved[qid] != graded.get(qid) for qid in since)
 
     def _holds_open(self, quiz_id) -> bool:
-        """Whether quiz discard would drop `quiz_id` here: it is in progress, still without answers."""
+        """Whether `quiz_id` is in progress here with no answers submitted, so that quiz discard would drop it."""
         mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         return (isinstance(mine, dict) and bool(mine.get("sealed")) and mine.get("quiz_id") == quiz_id
                 and mine.get("answers") is None)
@@ -506,9 +507,9 @@ class _Replay(object):
 
     @staticmethod
     def _mark_describing(steps):
-        """Mark the step that describes each quiz and each lesson ("describe"), and the step that brings each
-        lesson's page ("notes"): the last lesson finished on the concept that wrote one, because the page set
-        aside is the last."""
+        """Set "describe" on the step that tells the learner about each quiz and each lesson, and "notes" on the
+        step that brings each lesson's page: the last lesson that wrote one, because its page is the one set
+        aside."""
         last, page = {}, {}
         for step in steps:
             if step["status"] != "todo":
@@ -571,8 +572,8 @@ class _Replay(object):
             self.save()
 
     def _run_step(self, step):
-        """The progress is saved before the command runs, with the record's sequence number at that moment,
-        so that a later call can tell whether the step landed."""
+        """Run one step. The progress is saved first, with the record's sequence number at that moment, so that a
+        later call can tell whether an interrupted step was saved."""
         if step["action"] == "files":
             step.update(status="running")
             self._finish(step, *self._copy_files(step))
@@ -594,19 +595,19 @@ class _Replay(object):
         self._finish(step, outcome, item)
 
     def _finish(self, step, outcome, item):
-        """One that could not be carried keeps its item: the later steps of its quiz are passed over in silence."""
+        """Mark a step done. A quiz step that failed keeps its item even without "describe", because the quiz's
+        later steps are skipped and say nothing."""
         step.update(status="done", outcome=outcome)
         if item is not None and (step.get("describe") or (outcome == NOT_CARRIED and step.get("quiz"))):
             step["item"] = item
 
     def _stamp(self, step, state):
-        """The time a step's events are stamped with: the later of the event's original time and
-        REPLAY_GAP_SECONDS after the record's newest event, moved to today when that is not on the event's
-        own local date. Sets the step's "moved" to [its own local date, the date it is recorded under], or
-        None when they are the same.
+        """The time to record a step's events under: the event's original time, or REPLAY_GAP_SECONDS after the
+        record's newest event if that is later. If that moves it to another local date, it is the current time
+        or later. Sets the step's "moved" to [original local date, recorded date], or None when they are the same.
 
-        A stamp is after today only when the record's newest event or the event itself already is. So close to
-        midnight the gap is left out, and several events may share a second."""
+        The result is dated after today only when the record's newest event or the event itself is. To keep it so
+        just before midnight, the gap is dropped, and several events may share a second."""
         settings = state.get("settings")
         newest = _newest_time(state)
         earliest = newest + timedelta(seconds=C.REPLAY_GAP_SECONDS) if newest is not None else None
@@ -626,9 +627,9 @@ class _Replay(object):
         return stamp
 
     def _landed(self, step) -> bool:
-        """Whether the event of a step left running is in the record; the step is then finished from it. The
-        event alone is not enough for a correction or a relabel (_change_landed), nor for a quiz opened again
-        whose saved answers are not in yet."""
+        """Whether an interrupted step's event is in the record. If so, the step is marked done from that event.
+        The event alone is not enough for a correction or a relabel (_change_landed), or for a quiz opened again
+        whose saved answers are still to be put in."""
         kinds = _LANDS_AS.get(step["action"])
         if not kinds or type(step.get("seq_before")) is not int:
             return False
@@ -662,8 +663,8 @@ class _Replay(object):
         return True
 
     def _change_landed(self, step, found):
-        """Settle a correction or a relabel whose event (`found`) an interrupted call saved. False when the
-        quiz's record file is not written yet: run again, quiz amend writes it and saves nothing twice."""
+        """Finish a correction or a relabel whose event (`found`) an interrupted call saved. False when the quiz's
+        record file is not written yet: run again, quiz amend writes it and does not apply the change twice."""
         if self._files_wait(found):
             return False
         quiz_id = step["quiz"]
@@ -732,9 +733,9 @@ class _Replay(object):
                 "hash": record.get("hash"), "felt": record.get("felt")}
 
     def _quiz_open(self, step, state, stamp, source) -> typed.PendingQuiz:
-        """The folder's quiz in progress when it is this very quiz, otherwise a new one started from the same
-        questions. They must keep their order: quiz new numbers them by position, and the answers and
-        judgments are kept under the old ids."""
+        """The folder's quiz in progress if it is this same quiz, otherwise a new one started from the same
+        questions. The questions must keep their order: quiz new numbers them by position, and the answers and
+        judgments use the old ids."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].setdefault(quiz_id, _quiz_info())
         mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
@@ -766,17 +767,17 @@ class _Replay(object):
         return store.read_pending(self.home)
 
     def _is_this_quiz(self, mine: typed.PendingQuiz, quiz_id, info, source):
-        """Whether the folder's quiz in progress (`mine`) is the set-aside quiz `quiz_id`. Two devices can
-        give two quizzes one id, and "hash" is the same for another order of the prompts and for other answer
-        keys, so the questions themselves are compared."""
+        """Whether the folder's quiz in progress (`mine`) is the set-aside quiz `quiz_id`. Two devices can give
+        different quizzes the same id, and "hash" ignores the order of the questions and their answer keys, so
+        the questions themselves are compared."""
         here = mine.get("quiz_id")
         known = here and (here in (info.get("now"), quiz_id) or self._repeats(here) == quiz_id)
         return bool(known) and _same_questions(mine, source)
 
     def _repeats(self, quiz_id):
-        """The id of the sitting's quiz that this record's quiz `quiz_id` was started from, or None. The
-        newest quiz_new event decides: a quiz the replay took back and the next one on that topic can have
-        one id."""
+        """The id of the sitting's quiz that this record's quiz `quiz_id` was started from, or None. The newest
+        quiz_new event decides, because a quiz the replay dropped and the next one on that topic can have the
+        same id."""
         _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
         for event in reversed(newer):
             if event.get("type") == "quiz_new" and _quiz_payload(event).get("quiz_id") == quiz_id:
@@ -784,14 +785,15 @@ class _Replay(object):
         return None
 
     def _put_back_plan(self, before):
-        """An expired quiz that the plan replaced is not brought back."""
+        """Undo quizflow.plan: restore the stored plan it replaced (`before`), if any. An expired quiz it replaced is
+        not restored."""
         if isinstance(before, dict) and not before.get("sealed"):
             self._note_files({"dirty": [store.write_pending(self.home, before)]})
         else:
             self._note_files({"removed": store.clear_pending(self.home)})
 
     def _drop_started(self, quiz_id, stamp) -> None:
-        """Take back a quiz this replay started and could not finish, as quiz discard would."""
+        """Drop a quiz this replay started but could not finish, as quiz discard would."""
         info = self.progress["quizzes"].get(quiz_id) or {}
         mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         if not info.get("started_here") or not isinstance(mine, dict) or mine.get("quiz_id") != info.get("now"):
@@ -835,9 +837,9 @@ class _Replay(object):
         return CARRIED, self._open_item(step, mine.get("quiz_id"))
 
     def _saved_to_put(self, step, source, mine: typed.PendingQuiz):
-        """The answers saved partway in the sitting that the quiz `mine` still lacks. For a quiz begun before
-        the common point, only those saved since (the step's "saved"): the others may have been changed in
-        this record."""
+        """The answers the sitting saved, or {} when the quiz `mine` already holds them all or was submitted. For a
+        quiz begun before the common point, only those saved since (the step's "saved"): the others may have been
+        changed on this record."""
         saved = source.get("saved_answers")
         only = step.get("saved")
         if isinstance(saved, dict) and isinstance(only, list) and mine.get("quiz_id") == step["quiz"]:
@@ -858,9 +860,9 @@ class _Replay(object):
         return isinstance(mine, dict) and bool(self._saved_to_put(step, source, mine))
 
     def _note_replaced(self, step, mine: typed.PendingQuiz, answers):
-        """Note that the sitting's `answers` are about to replace what the other device did since the common
-        point: the answers it put in ("replaced"), or different ones it saved ("replaced_saved", the question
-        ids). Saved before the command runs, so that a call cut short just after it says the same."""
+        """Record that the sitting's `answers` are about to replace what the other device did since the common
+        point: the answers it submitted ("replaced"), or different ones it saved ("replaced_saved", the question
+        ids). Saved before the command runs, so that the learner is told even after an interrupted call."""
         info = self.progress["quizzes"][step["quiz"]]
         saved_there, put_in_there = self._done_there(step["quiz"], mine.get("quiz_id"))
         if mine.get("answers") is not None:
@@ -877,8 +879,8 @@ class _Replay(object):
         self.save()
 
     def _done_there(self, quiz_id, now_id):
-        """What the other device did, since the common point, to the quiz `now_id` of this record: (the ids
-        of the questions it saved an answer to, whether it put answers in)."""
+        """What the other device did to this record's quiz `now_id` since the common point: (the ids of the
+        questions it saved an answer to, whether it submitted the quiz)."""
         own = set(_origin(event) for event in replayaside.aside_events(self.aside_dir)) - set((None,))
         _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
         saved, put_in = set(), False
@@ -946,14 +948,13 @@ class _Replay(object):
         return self._change_quiz(step, state, stamp)
 
     def _change_quiz(self, step, state, stamp):
-        """Send a correction or a relabel again. quiz amend refuses a whole command for one question in it, so
-        what it would refuse is left out first: a question already changed, and for a relabel one that has no
+        """Send a correction or a relabel again. One bad question makes quiz amend refuse the whole command, so those
+        it would refuse are left out first: questions already changed and, for a relabel, questions with no
         mistake in this record."""
         quiz_id = step["quiz"]
         info = self.progress["quizzes"].get(quiz_id) or {}
         if info.get("state") == "not carried":
-            # This record can hold the other device's attempt under the same id, which the change was never
-            # meant for.
+            # Under the same id this record may hold the other device's attempt, which the change is not about.
             return SKIPPED, None
         target = info.get("now") or quiz_id
         words = CHANGE_WORDS[step["action"]]
@@ -1026,8 +1027,8 @@ class _Replay(object):
             return {}
 
     def _judgments(self, source):
-        """What quizflow.record needs to give the first result again for every question. Pass the table whole:
-        beside "judgments" it may hold "key_credited", answers for which no judgment was ever sent."""
+        """What quizflow.record needs to give every question its first result again. Pass the whole dict on: besides
+        "judgments" it may hold "key_credited", the questions only the answer key credited."""
         record = source["record"]
         if record is None:
             raise _NotCarried("it was never marked")
@@ -1054,7 +1055,7 @@ class _Replay(object):
     def _do_lesson_done(self, step, state, stamp):
         cid = self._concept(step)
         notes = self._lesson_notes(cid) if step.get("notes") else None
-        if notes and "page_left" not in step:       # asked once: a step run again finds its own first pass
+        if notes and "page_left" not in step:       # only once: a step run again may find the page it wrote
             here, mine = _page_text(_read_text(self.home, self._page_place(cid))), _page_text(self._page_set_aside(cid))
             step["page_left"] = bool(here) and mine != here and mine in here
             self.save()
@@ -1094,9 +1095,9 @@ class _Replay(object):
         return None
 
     def _page_replaced_here(self, cid):
-        """Whether the lesson page set aside for a concept is, byte for byte, one that a correction on this
-        record replaced since the common point. A lesson taught again without notes leaves the old page, and
-        keeping that one would put back the text the correction took out."""
+        """Whether the lesson page set aside for a concept is, byte for byte, one that a correction on this record
+        replaced since the common point. A lesson taught again without notes leaves the old page, and adding that
+        one would bring back the text the correction took out."""
         path = self._page_path_set_aside(cid)
         data = _read_bytes(self.files_dir, path) if path else None
         if data is None:
@@ -1111,15 +1112,15 @@ class _Replay(object):
         return "lessons/%s/%s-%s.md" % (meta["domain"], cid, store.slug(meta["title"]))
 
     def _do_lesson_notes(self, step, state, stamp):
-        """Correct the lesson's page again on this record; the corrected text is the page set aside.
+        """Correct the lesson's page on this record too. The corrected text is the page set aside.
 
-        When an earlier step brought that page (_page_brought), its text stays and only the event is saved, so
-        that the correction is found by its origin. When each device changed the page, both versions are
-        kept, also when one holds the whole of the other: a sentence one device took out is still in the
-        longer text.
+        If an earlier step already brought that page (_page_brought), its text stays and only the event is saved,
+        so that the correction can later be found by its origin. If both devices changed the page, both versions
+        are kept, even when one contains the other: the longer one may still have a sentence that the other
+        device took out.
 
-        "page_was" and "both_kept" are saved before the page is touched, so that a step run again after a call
-        that stopped between writing the page and saving the event finds its own first pass."""
+        "page_was" and "both_kept" are saved before the page is written. If a call stops between writing the page
+        and saving the event, the next call uses them to recognize the page as its own."""
         cid = step.get("concept")
         known = isinstance(cid, str) and self.cur.has(cid)
         if not known or not store.row(state, cid).get("lesson_done"):
@@ -1143,7 +1144,7 @@ class _Replay(object):
             text = here
             step["describe"] = False                # the step that brought the page says so
         elif resumed and digest != step["page_was"] and here and mine in here:
-            text = here                             # this step's own first pass wrote the page
+            text = here                             # an interrupted run of this step wrote the page
         elif replaced or not here:
             text = mine
         else:
@@ -1156,9 +1157,9 @@ class _Replay(object):
         return CARRIED, self._notes_item(step, cid)
 
     def _page_brought(self, cid):
-        """Whether an earlier step of this replay brought the page set aside to this record. A lesson that left
-        a longer page as it was ("page_left") did not: a correction may have taken text out of it. Nor did a
-        step the record already held: the sitting's page may have been an earlier one then."""
+        """Whether an earlier step of this replay brought the page set aside to this record. A step that kept this
+        record's longer page ("page_left") does not count: it may still have text the correction took out. Nor does
+        a step the record already held: the sitting's page may have been an earlier version then."""
         return any(other.get("concept") == cid and other.get("notes") and other.get("outcome") == CARRIED
                    and not other.get("page_left") for other in self.progress["steps"])
 
@@ -1182,9 +1183,8 @@ class _Replay(object):
         return CARRIED, item
 
     def _note_stands(self, step, state, preference):
-        """Whether a note or a preference that the newer record was told since the common point needs no
-        adding: the profile holds it, or adding it would put it above something said after it, or push that
-        out."""
+        """Whether to leave out a note or a preference that the newer record was also told since the common point:
+        the profile still holds it, the record was told it later, or the list is full of newer ones."""
         text = " ".join(str(step.get("text") or "").split())        # as lessons.add_note stores it
         learner = state.get("learner") if isinstance(state.get("learner"), dict) else {}
         kept = [item for item in learner.get("preferences" if preference else "notes") or []
@@ -1205,7 +1205,7 @@ class _Replay(object):
         return _Known(newer).heard(kind, text)
 
     def _do_setting(self, step, state, stamp):
-        """The later change stands, by original time, when both devices changed the setting."""
+        """When both devices changed the setting, the change made later (by original time) is kept."""
         key, value = step.get("key"), step.get("value")
         if key not in settings.SETTING_KEYS + settings.LEARNER_SETTINGS or not _setting_value(key, value):
             raise _NotCarried("this version of Etta does not know that setting")
@@ -1271,8 +1271,9 @@ class _Replay(object):
         return (CARRIED if copied else SKIPPED), (items[0] if copied else None)
 
     def _replaced_files(self):
-        """What not to copy: paths, and ("quiz", quiz id) for all the files of a quiz that is in progress or
-        has another id in this record. A replayed project review writes its files again under a new date."""
+        """What _copy_files leaves out: ("quiz", quiz id) for all the files of a quiz that is in progress or has
+        another id in this record, and the paths of replayed project reviews, which were written again under a new
+        date."""
         skip = set()
         for quiz_id, info in self.progress["quizzes"].items():
             if info.get("source") == "pending" or (info.get("now") and info.get("now") != quiz_id):
@@ -1288,7 +1289,8 @@ class _Replay(object):
         return skip
 
     def _note_files(self, out):
-        """A file stands in the replay's "dirty" or "removed" list only under what was done to it last."""
+        """Add a command's "dirty" and "removed" files to the replay's lists. A file is only in the list for what was
+        done to it last."""
         written, deleted = self.progress["dirty"], self.progress["removed"]
         for path in (out or {}).get("dirty") or []:
             if path in deleted:
@@ -1358,7 +1360,7 @@ class _Replay(object):
             return None
         source = self._source(step["quiz"])
         words = self._words_of(step["quiz"])
-        # The words go by the quiz as this record holds it now: the other device may have put answers in.
+        # Describe the quiz as this record holds it now: the other device may have submitted answers.
         mine: Optional[typed.PendingQuiz] = store.read_pending(self.home)
         theirs = mine.get("answers") if isinstance(mine, dict) and mine.get("quiz_id") == now_id else None
         if source.get("answers") is not None:
@@ -1525,9 +1527,9 @@ class _Replay(object):
 
     def _moved(self):
         """{"from", "to", "text"} when replayed work was recorded under a later date than its own, else None.
-        For a day after today the text says whose date it is: the record's newest work from before the replay,
-        or earlier work of the sitting. The dates are used as they were kept: brought to the learner's time
-        zone again, one could name another day."""
+        When that date is after today, the text says where it came from: the record's newest work before the
+        replay, or earlier work of the sitting. The dates are the ones saved with the steps: converting the times
+        again in the learner's time zone could give another day."""
         days_from, days_to = [], []
         for step in self.progress["steps"]:
             moved = step.get("moved")
@@ -1560,7 +1562,7 @@ class _Replay(object):
         return {"from": [day.isoformat() for day in sorted(days_from)], "to": target.isoformat(), "text": text}
 
     def _streak_words(self):
-        """The streak is worked out for the day of this replay: the stored one may have run out since."""
+        """What to say about the streak, worked out for today: the stored one may have run out since."""
         state = store.load(self.home)
         current = gamify.current_streak(state, clock.today(state.get("settings"), self.now))
         if current < 1:
@@ -1582,7 +1584,7 @@ class _Replay(object):
 # --- what the newer record holds ------------------------------------------------------------------
 
 class _Known(object):
-    """The newer record's events after the common point, indexed to drop what it already holds."""
+    """The newer record's events after the common point, indexed to find what it already holds."""
 
     def __init__(self, newer):
         self.by_origin = {}             # {(type, origin): event}
@@ -1590,7 +1592,7 @@ class _Known(object):
         self.latest = {}                # {setting name: the last event that changed it}
         self.changes = {}               # {setting name: [{"at", "value"}]}
         self.quiz_ids = set()           # the quizzes the other device did something with
-        self.changed_here = set()       # settings an earlier step of the sitting being planned will change
+        self.changed_here = set()       # settings that an earlier step of this plan will change
         for event in newer:
             kind, payload = event.get("type"), _payload(event)
             if _origin(event) is not None:
@@ -1606,9 +1608,9 @@ class _Known(object):
                     {"at": _original_text(event), "value": payload.get("value")})
 
     def match(self, event):
-        """The newer record's event holding the same action, or None: the event of the same type and origin.
+        """The newer record's event for the same action, or None. It is the one with the same type and origin.
         Time, topic and quiz id prove nothing: two devices can do the same kind of thing in the same second.
-        The one exception is a setting the record holds at that value already."""
+        The one exception is a setting that the record already has at that value."""
         kind, payload = event.get("type"), _payload(event)
         same = self.by_origin.get((kind, _origin(event))) if _origin(event) is not None else None
         if same is not None:
@@ -1622,8 +1624,8 @@ class _Known(object):
         return self.heard_at.get((kind, text)) if isinstance(text, str) else None
 
     def _same_setting(self, payload):
-        """The record's latest change to a setting when it left the setting at this value, else None. It does
-        not count when an earlier step of the sitting is going to change that setting."""
+        """The record's latest change to a setting if it set this same value, else None. Also None when an earlier
+        step of this plan will change the setting."""
         key, value = payload.get("key"), _value_key(payload.get("value"))
         if key in self.changed_here:
             return None
@@ -1640,8 +1642,8 @@ class _Known(object):
 
 
 def _wrote(step, event):
-    """Whether `step` wrote `event`. The step that opens the quiz in progress again has no origin: its events
-    name the quiz they repeat."""
+    """Whether `step` wrote `event`. The step that opens the quiz in progress again has no origin, so it is matched
+    by the quiz its events repeat."""
     if isinstance(step.get("origin"), str):
         return _origin(event) == step["origin"]
     return bool(step.get("quiz")) and _payload(event).get("replayed_quiz") == step["quiz"]
@@ -1767,8 +1769,8 @@ def _quiz_payload(event) -> _QuizPayload:
 
 
 def _requests_left(event):
-    """The (id, kind) of every request on the list as this event's save left it, or None when the save did not
-    change the list. A "full" event holds the whole state, so one without the list left it empty."""
+    """The (id, kind) of every request on the list after this event, or None when the event did not change the list.
+    A "full" event holds the whole state, so one without a list means that the list was empty."""
     patch = event.get("patch")
     patch = patch if isinstance(patch, dict) else {}
     if "requests" not in patch and not event.get("full"):
@@ -1784,7 +1786,7 @@ def _origin(event):
 
 
 def _original_text(event):
-    """The time of the action itself: "replayed_from" for an event that was itself replayed."""
+    """When the action was first done: "replayed_from" for an event that was itself replayed."""
     origin = _payload(event).get("replayed_from")
     if isinstance(origin, str) and clock.parse_iso(origin.strip()) is not None:
         return origin.strip()
@@ -1872,7 +1874,7 @@ def _figure_owners(name):
 
 
 def _learners_own(path):
-    """Whether a file is the learner's own making. A difference in a file the engine writes says nothing."""
+    """Whether to tell the learner that the two devices have different versions of this file."""
     key = partkeys.part_key(path)
     if key in (partkeys.CHARTS, partkeys.OTHER):
         return True

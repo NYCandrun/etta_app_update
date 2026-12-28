@@ -1,10 +1,9 @@
-"""How the shared learner record talks to the store: the exact form of each step `sync next` prints,
-the files a read saves, the retry key and the limits of each write call, and what a refusal means.
-Nothing here calls the store.
+"""The steps `sync next` prints so that the tutor can read and write the store (the shared learner
+record's database): the exact form of each step, the files a read saves, the retry key and the limits of
+each write call, and what a refusal means. Nothing here calls the store.
 
-A read or a write is built in two forms, a generic operation that any artifact tool can make and
-Claude Code's exact tool and arguments (code_tool, code_args), and printed in one of them
-(for_surface).
+A read or a write is built in two forms: a generic operation that any artifact tool can make, and
+Claude Code's exact tool and arguments (code_tool, code_args). for_surface keeps the one to print.
 """
 
 import hashlib
@@ -128,8 +127,8 @@ def write_step(artifact, documents, retry_key=None, then=None, if_refused=IF_REF
     """One write call: every document is written whole from its file, all of them or none. `documents`
     are as planned_document makes them; "sha256" is needed only when no `retry_key` is given.
 
-    The tutor confirms the call with the version the reply gives for the head, or, in a call without the
-    head, for the call's last document."""
+    The tutor confirms the call with the version the reply gives for the head (the document that names all
+    the record's parts), or, in a call without the head, for the call's last document."""
     _check_artifact(artifact)
     if not isinstance(documents, (list, tuple)) or not documents:
         raise ValueError("a write holds at least one document")
@@ -182,14 +181,14 @@ def ready_step(**fields):
     return out
 
 
-# The generic form of what "code_args" says for Claude Code's tool.
+# The fields of a step's generic form. CODE_FIELDS say the same for Claude Code's tool.
 GENERIC_FIELDS = ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file")
 CODE_FIELDS = ("code_tool", "code_args")
 
 
 def for_surface(step, surface):
-    """The step as printed for one surface, with one form of the operation, not both. What the engine
-    keeps in step.json is the whole step."""
+    """The step as printed for one surface, with only that surface's form of the operation. step.json keeps
+    both."""
     if surface not in SURFACES:
         raise ValueError("a surface is one of %s, not %r" % (", ".join(SURFACES), surface))
     if not isinstance(step, dict):
@@ -306,7 +305,7 @@ def _is_head_path(path):
 # --- the documents of a save ------------------------------------------------------------------------
 
 def planned_document(path, from_file, expect_version, content):
-    """A document a save will send, as write_step takes it, from the bytes the engine wrote to
+    """One document of a save, in the form write_step takes. `content` is what the engine wrote to
     `from_file`."""
     if isinstance(content, str):
         content = content.encode("utf-8")
@@ -360,8 +359,8 @@ _RETRY_KEY = re.compile(r"%s[0-9a-f]{%d}" % (re.escape(RETRY_KEY_PREFIX), RETRY_
 
 
 def compute_retry_key(documents):
-    """The retry key of a write call, made from each document's path, expected version and file SHA-256,
-    in any order."""
+    """The retry key of a write call. The same documents (path, expected version and file SHA-256) give the
+    same key, in whatever order they come."""
     if not isinstance(documents, (list, tuple)) or not documents:
         raise ValueError("a retry key is for a call of at least one document")
     checked = [_checked_document(item, need_file=False, need_hash=True, need_bytes=False) for item in documents]
@@ -505,13 +504,13 @@ _CODES = {
     "invalid_argument": UNKNOWN, "internal_error": UNKNOWN, "file_not_found": UNKNOWN, "not_found": UNKNOWN,
     "deadline_exceeded": UNKNOWN, "bad_request": UNKNOWN, "server_error": UNKNOWN,
 }
-# A code is a word joined by underscores, not part of a file's path or name.
+# A code is two or more words joined by underscores, and not part of a file's path or name.
 _CODE_TOKEN = re.compile(r"(?<![a-z0-9_./\\-])[a-z]+(?:_[a-z]+)+(?![a-z0-9_/\\-]|\.[a-z0-9])")
 _HTTP_STATUS = re.compile(r"\b(?:status|http|error|code)\b\D{0,10}\b([45]\d\d)\b")
 _STATUS_KINDS = {"409": VERSION_CONFLICT, "412": VERSION_CONFLICT, "413": TOO_LARGE, "429": RATE,
                  "401": NO_ACCESS, "403": NO_ACCESS, "507": STORE_FULL}
-# Words that give the kind away when there is no code, checked in this order. A wrong guess costs more
-# than UNKNOWN does: a wrong reason given to the learner, or a smaller call limit learned.
+# Phrases that show the kind of refusal when there is no code, tried in this order. A wrong guess is worse
+# than UNKNOWN: it gives the learner a wrong reason, or lowers the call limit for nothing.
 _KEYWORDS = (
     (VERSION_CONFLICT, (r"version[ _-]?(?:mismatch|conflict)", r"\bprecondition",
                         r"\balready exists\b", r"\bexpected version\b", r"\bifversion\b")),
@@ -560,7 +559,7 @@ def refusal_code(first_line):
 
 
 def _first_line(text):
-    """The first line of a store's error that holds anything, without quotes around it."""
+    """The first line of a store's error that is not blank, without quotes around it."""
     if not isinstance(text, str):
         return ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -737,8 +736,8 @@ def remove_used(reads, rec, keep_inside=()):
 
     A file is removed only when it held nothing but documents of record `rec` and summary lines, and has
     not changed since it was read. Nothing inside a folder in `keep_inside` (pass the learner's folder)
-    or the skill's own folder is removed. A file that cannot be removed never raises, since a desktop
-    sandbox may forbid it.
+    or the skill's own folder is removed. A file that cannot be removed is listed as kept, with no error,
+    since a desktop sandbox may forbid it.
 
     Returns {"inputs_removed": [paths], "inputs_kept": [{"file", "reason"}]}."""
     if isinstance(reads, dict):
@@ -806,5 +805,5 @@ def _reason_to_keep(read, path, rec, protected):
 
 
 def _real(path):
-    """A path as the system compares paths: links followed, case folded where the system folds it."""
+    """The path in a form that can be compared: links followed and, on Windows, in lower case."""
     return os.path.normcase(os.path.realpath(os.path.abspath(path)))

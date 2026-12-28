@@ -1,9 +1,9 @@
 """The shape of the learner's record: every section, setting and field the engine stores.
 
 Each line of the tables below is one field: Field(name, kind, marks..., default=..., limits=(lowest, highest)).
-A kind is one of the simple kinds, Many(kind) for a list, Keyed(kind) for a table whose names are the record's
-own (concept ids, dates), or a tuple of Fields for a table with named fields.
-A field no table names is reported by undeclared() but is no problem: it may be a newer engine's.
+A kind is one of the constants below (TEXT, WHOLE, ...), Many(kind) for a list, Keyed(kind) for a dict with keys
+of the record's own (concept ids, dates), or a tuple of Fields for a dict with fixed fields.
+undeclared() reports a field that no table names, and problems() does not: a newer engine may have written it.
 """
 
 import copy
@@ -39,8 +39,8 @@ class Keyed:
 
 VALUE = "value"             # None is a wrong value here, and a wrong kind stops commands
 STOPS = "stops"             # may hold None, but a wrong kind of value in the field itself stops commands
-SPARSE = "sparse"           # store.ROW_DEFAULTS: filled in by store.row, left out by store.set_row
-PLAN = "plan"               # session.ROW_DEFAULTS: what the plan reads of a row never written
+SPARSE = "sparse"           # store.ROW_DEFAULTS: store.row fills it in, store.set_row leaves out a default value
+PLAN = "plan"               # session.ROW_DEFAULTS: the plan fills it in when a row lacks it
 SCHEDULE = "schedule"       # quizflow.SCHEDULE_FIELDS: what a quiz changes, and a correction puts back
 TRACKING = "tracking"       # quizflow.TRACKING_FIELDS: what the quiz flow keeps beside them
 
@@ -149,8 +149,8 @@ EXPLAIN = (
     Field("worked", TEXT),
 )
 
-# Keep the order of the lines: it is the order of the fields in every row the engine fills in. Do not mark
-# SPARSE a field that records hold today: store.set_row would leave its default values out of what is saved.
+# Keep the lines in this order: it is the order of the fields in every row the engine fills in. Do not add SPARSE
+# to a field that saved records already hold: store.set_row would stop saving its default value.
 ROW = (
     Field("mastery", NUMBER, SPARSE, PLAN, SCHEDULE, default=0.0),
     Field("ease", NUMBER, SPARSE, PLAN, SCHEDULE, default=constants.EASE_DEFAULT),
@@ -346,8 +346,8 @@ def _lacking(value, kind, mark, where, out):
 
 def _check(value, kind, where, out, stops, itself=None):
     """Add to `out` a (sentence, whether it stops commands, the wrong value) triple for each wrong value.
-    `stops` is about the entries of `value`, and `itself` about `value` when that differs (a field marked
-    STOPS)."""
+    `stops` says whether a wrong entry of `value` stops commands, and `itself` whether `value` being of the wrong
+    kind does; None means the same as `stops`. They differ for a field marked STOPS."""
     itself = stops if itself is None else itself
     if isinstance(kind, tuple):
         if not isinstance(value, dict):

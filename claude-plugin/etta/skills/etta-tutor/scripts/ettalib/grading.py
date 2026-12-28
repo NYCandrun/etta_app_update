@@ -9,7 +9,7 @@ from . import constants, mathq, restate, typed
 from .errors import EttaError
 
 BLANK = "(blank)"
-# An expression still to be worked out. A minus that only leads the answer is a sign, not an operation.
+# Marks an expression still to be worked out. A leading minus is a sign, not an operation.
 _UNWORKED = re.compile(r"[+*/^]|sqrt|\u221a|(?<=.)-")
 _LATEX_FRACTION = re.compile(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}")
 _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"), ("**", "^"),
@@ -17,8 +17,8 @@ _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"
 # An option's id and then its text: "b) 12", "(b) 12", "B. 12", "b: 12".
 _ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
-# The reasons "set_aside" takes, and what the report says about each. "invalid" is not for an answer the
-# key wrongly marked wrong: an override credits that one ("key_error").
+# The reasons "set_aside" takes, and what the report says about each. "invalid" is not for a right answer
+# that the key marked wrong: an override credits that one ("key_error").
 SET_ASIDE = {"repeat": "left out: repeated an earlier question",
              "invalid": "left out: the answer key was wrong"}
 NOT_TRANSFER_NOTE = "counted as an ordinary question"
@@ -55,7 +55,7 @@ def _result(verdict, correct_answer, learner_answer, misconception=None) -> type
 
 
 def credited(objective: typed.KeyedResult) -> typed.KeyedResult:
-    """`objective` marked correct, for a replayed quiz that an earlier, less strict checker credited."""
+    """`objective` marked correct, for an answer in a replayed quiz that an earlier, less strict checker credited."""
     return _result("correct", objective["correct_answer"], objective["learner_answer"])
 
 
@@ -131,8 +131,8 @@ def _grade_fill_in_blank(question: typed.Question, text) -> typed.KeyedResult:
 
 
 def _long_decimal(question: typed.Question, text):
-    """Whether an answer equal to the key only within the checker's tolerance is a decimal that is not
-    the key's own value ("0.8660254038" for sqrt(3)/2). The question may ask for the exact value."""
+    """Whether an answer that matched the key is a decimal the checker cannot show to be exactly equal
+    ("0.8660254038" for sqrt(3)/2). The question may ask for the exact value."""
     said = mathq.exact_value(text) if "." in text else None
     return (said is not None and not mathq.usable_tolerance(question.get("tolerance"))
             and said not in [mathq.exact_value(blank) for blank in question.get("blanks") or []])
@@ -144,11 +144,11 @@ def equals_key(question: typed.Question, text):
 
 def restates_prompt(question: typed.Question, text):
     """Whether a fill-in answer is an expression still to be worked out that the prompt itself
-    shows ("3*4+2^3" for "Compute 3*4+2^3"). An answer written as the key writes it is never one ("3/4"
+    shows ("3*4+2^3" for "Compute 3*4+2^3"). An answer written as the key writes it never counts ("3/4"
     for "Which is larger, 3/4 or 2/3?").
 
-    _stands_in also finds a part of an expression, so it counts only for an answer equal to the key:
-    "x+1/2+1" for a prompt's "(x+1)/2+1" is a mistake, not the prompt typed back."""
+    _stands_in also finds a part of an expression, so it counts only when the answer equals the key:
+    "2+3" for "Compute 2+3*4" is a mistake, not the prompt typed back."""
     blanks = question.get("blanks") or []
     prompt = question.get("prompt")
     answer = _unwrapped(_plain_signs(text))
@@ -272,8 +272,9 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
 
 
 def lowering_marks(question: typed.Question, verdict, judgment) -> typed.LoweringMarks:
-    """The marks a judgment asks for, checked (E_BAD_JUDGMENT). "set_aside" leaves an answer out of the
-    count. "not_transfer" is taken on a wrong answer too: a miss on a transfer question counts for more."""
+    """The "set_aside" and "not_transfer" marks a judgment asks for, or E_BAD_JUDGMENT when one is not allowed.
+    "set_aside" leaves an answer out of the count. A wrong answer may be "not_transfer" too, because a miss
+    on a transfer question counts for more."""
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     out: typed.LoweringMarks = {}
@@ -303,8 +304,8 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
 
 
 def usable_score(value):
-    """Whether a free response may be given this score. A number above 1 is refused, not held to 1: it is
-    a count of points or a percentage."""
+    """Whether a free response may be given this score. A number above 1 is refused, not cut to 1: it is
+    probably a count of points or a percentage."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     return 0 <= value <= 1

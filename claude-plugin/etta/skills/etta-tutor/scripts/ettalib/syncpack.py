@@ -1,6 +1,6 @@
-"""The pack format of the shared learner record (streams, slot documents, the head), and the working
-out of one save: which slots, which expected versions, which calls, which head. Nothing here calls
-the store or writes a file.
+"""The format of the shared learner record, and the planning of one save: which slots, which expected
+versions, which calls, which head. Nothing here writes a file or calls the store (the record's database,
+not store.py).
 
 A part is the files of one key (partkeys.py), packed as one stream:
 
@@ -15,20 +15,22 @@ compressed as a whole (xz where Python has lzma, zlib otherwise) and base64 enco
 "deleted" is empty except in the reserved key "loose". This engine never writes a "loose" part, but
 a load applies one, last.
 
-The base64 text is cut into slices, each one slot document of at most SLICE_MAX_BYTES:
+The base64 text is cut into slices, each stored in a slot: a document of at most SLICE_MAX_BYTES that a
+later save may write again once the head has stopped naming it. A slot document holds
 
     etta       the format number
     rec        the record id
     key, pid   the part's key and part id
     i, n       this slice's number (from 1) and how many slices the part has
     gen, plan  the generation and plan id of the save that wrote it
-    base       the head version that save expected when committing (0 for a first save)
+    base       the head version that save expected to replace (0 for a first save)
     codec, sha the codec, and the SHA-256 of the whole compressed stream
     slice_sha  the SHA-256 of this slice's text
     blob       this slice's base64 text
 
-The head is one document that names the parts and their slots. Every value in it is a whole number or
-text, because the store keeps numbers as doubles:
+The head is the one document that names the parts and their slots. A save writes it in its last call, the
+commit call, and lands only then. The base head of a save is the head it was planned on. Every value in
+a head is a whole number or text, because the store keeps numbers as doubles. A head holds
 
     etta, rec            format number, record id
     learner              {"created_at", "name"}
@@ -39,12 +41,14 @@ text, because the store keeps numbers as doubles:
                          [{"gen", "plan", "seq", "tip"}]
     skill                {"skill", "schema", "curriculum_id", "curriculum"} of the saving device
     parts                {key: {"pid", "sha", "bytes", "files", "slots": [[slot id, version], ...]}}
-                         in slice order; the core's entry also has "date", the learner's local
-                         date of the save that wrote it
-    keep                 kept cores, newest first: [{"date", "pid", "sha", "bytes", "files", "slots"}],
-                         "date" being the study day whose last core this was
+                         in slice order; the entry of the core (the part with state.json) also has
+                         "date", the learner's local date of the save that wrote it
+    keep                 kept cores, to fall back on when the core is damaged, newest first:
+                         [{"date", "pid", "sha", "bytes", "files", "slots"}], "date" being the study
+                         day whose last core this was
     free                 slots no longer named: [[slot id, version, gen at which it was freed]]
-    open                 presence: [{"device", "label", "began", "last_save", "closed" (1 or 0)}]
+    open                 the presence list, one entry for each device that saved lately:
+                         [{"device", "label", "began", "last_save", "closed" (1 or 0)}]
     stored_bytes         bytes of all the slot documents that parts and keep name
     left_out             how many files the saving device keeps to itself (size limits)
     checksum             syncids.head_checksum of every other field
@@ -133,8 +137,7 @@ def older_record(version):
 
 
 def older_data(head):
-    """The data format a head says its record was last saved in, when this engine no longer reads it,
-    else None."""
+    """The data format a head names, when this engine no longer reads it, else None."""
     skill = head.get("skill") if isinstance(head, dict) else None
     version = _whole(skill.get("schema")) if isinstance(skill, dict) else None
     return version if store.older_schema({"schema_version": version}) else None
@@ -197,8 +200,8 @@ def sha256_hex(data):
 
 
 def document_text(doc):
-    """The one way every document is written. The text is ASCII, so its length is its size in bytes, never
-    less than the store counts."""
+    """The JSON text a document is stored as. It is ASCII, so its length is its size in bytes, and that is
+    never less than the size the store counts."""
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
@@ -327,8 +330,8 @@ def pack_files(key, files, deleted=(), codec=None):
 
 
 def read_folder_files(home, paths):
-    """These files of an Etta folder, as pack_files takes them. A file that is gone, a link or anything
-    but an ordinary file raises E_BAD_FILE."""
+    """Read these files of an Etta folder into the form pack_files takes. A missing file, a link or
+    anything else but an ordinary file raises E_BAD_FILE."""
     out = []
     for path in paths:
         rel = partkeys.clean_path(path)
@@ -407,8 +410,8 @@ def entry_document(rec, learner):
 # --- the head -------------------------------------------------------------------------------------
 
 def read_head(data, rec=None, created_at=None):
-    """Check a head as read from the store, and return it with whole doubles made integers. Fields it
-    does not know are ignored (the checksum still covers them).
+    """Check a head read from the store, and return it with 3.0 made 3 (the store keeps numbers as
+    doubles). Unknown fields are ignored, but the checksum covers them.
 
     `rec` and `created_at`, when given, are what this folder's link says: another record's head raises
     E_SYNC_WRONG_RECORD. A newer format raises E_SYNC_NEWER_FORMAT, and any other fault Damaged."""
@@ -446,8 +449,9 @@ def read_head(data, rec=None, created_at=None):
 
 
 def stored_head_text(head):
-    """The head as the store holds it: as it is while it fits in one document, else with "parts" packed
-    (its JSON, zlib, base64) and PACKED_HEAD_FORMAT. The checksum stays that of the plain head."""
+    """The text the head is stored as. A head too large for one document has its "parts" packed (JSON,
+    zlib, base64) and PACKED_HEAD_FORMAT as its format number. Its checksum is still that of the head
+    before packing."""
     text = document_text(head)
     return text if len(text) <= C.SLICE_MAX_BYTES else packed_head_text(head)
 
@@ -479,7 +483,8 @@ def _bad_head(problem):
 
 
 def _check_head_fields(head):
-    """A slot may be named only once in the whole head: `named` holds the slots seen so far."""
+    """Raise Damaged when a field is wrong. No slot may be named twice in the whole head: `named` holds the
+    slots seen so far."""
     _check_head_save_fields(head)
     _check_head_chain(head)
     _check_head_skill(head)
@@ -588,11 +593,11 @@ def _check_head_presence(head):
 
 def make_head(rec, learner, gen, plan, device, saved_at, seq, tip, parts, keep=(), free=(), chain=(),
               skill=None, open_list=(), left_out=0):
-    """A new head with its checksum, checked as a reader would check it (ValueError when it would not
-    pass). `chain` is the base head's chain; this head goes in front of it.
+    """A new head with its checksum. Raises ValueError when read_head would not accept it. `chain` is the
+    base head's chain; this head goes in front of it.
 
-    Top-level fields of the base head that this engine does not know (a later version's) are not carried
-    over: what they said may not be true once this save lands."""
+    Top-level fields of the base head that this engine does not know (a later version's) are not copied:
+    they may no longer be true after this save."""
     keep = [dict(entry) for entry in keep]
     head = {
         "etta": C.SYNC_FORMAT,
@@ -663,8 +668,8 @@ _SliceSeat = collections.namedtuple("_SliceSeat", "slot number count")
 
 
 def unpack_part(rec, key, entry, docs):
-    """The files of one part, every check made. `entry` is the head's entry for the part (or a kept
-    core's, with key "core"); `docs` maps slot ids to the slot documents as read.
+    """Check one part and unpack its files. `entry` is the head's entry for the part (or a kept core's,
+    with key "core"); `docs` maps slot ids to the slot documents as read.
 
     Returns {"key", "pid", "files": [{"path", "size", "sha256", "mtime_ns" (text), "data"}], "deleted":
     [paths]}. Raises Damaged, E_SYNC_NEWER_FORMAT or E_SYNC_NEEDS_LZMA."""
@@ -691,7 +696,7 @@ def unpack_part(rec, key, entry, docs):
 
 def _checked_slice(rec, key, entry, raw_doc, seat, codec):
     """One slice of a part, checked: (its base64 text as bytes, its codec). `codec` is the codec of the
-    slices before it (None for the first): every slice of a part names the same one."""
+    slices before it (None for the first): every slice of a part must name the same one."""
     pid = entry.get("pid")
     slot, number, count = seat
     if raw_doc is None:
@@ -835,9 +840,9 @@ def slot_problems(head, listed):
 
 
 def reusable_slots(base_head, avoid=()):
-    """[[slot id, recorded version]] of the free slots a save on this base head may reuse, oldest freed
-    first: only those freed below the base head's generation, so that a device still reading one head
-    behind finds all its parts. Slots in `avoid` (those of a failed plan) are never reused."""
+    """The free slots a save on this base head may reuse, as [[slot id, recorded version]], longest free
+    first. The slots the base head itself freed are left out, so that a device still reading the head
+    before it finds all its parts. So are the slots in `avoid` (those of a failed plan)."""
     if base_head is None:
         return []
     avoid = set(avoid)
@@ -848,9 +853,9 @@ def reusable_slots(base_head, avoid=()):
 
 
 def find_strays(head, listed):
-    """Stray documents in a full listing of a record ({document id: (version, data)}): slots that the head
-    neither names nor lists as free. "base" is the head version the save that wrote it expected, or
-    None when the document does not say."""
+    """The stray documents in `listed`, a full listing of a record ({document id: (version, data)}): slots
+    that the head neither names nor lists as free. In the reply, "base" is the head version expected by
+    the save that wrote the slot, or None when the document does not say."""
     known = set(named_slots(head))
     known.update(item[0] for item in (head or {}).get("free", []))
     out = []
@@ -864,8 +869,8 @@ def find_strays(head, listed):
 
 
 def adoptable_strays(strays, head_version):
-    """[[slot id, version]] of the strays the next save may adopt into "free": only those whose save
-    expected a head version below `head_version`, the current one. Versions only rise, so that save
+    """The strays the next save may add to "free", as [[slot id, version]]: only those written by a save
+    that expected a head version below `head_version`, the current one. Versions only rise, so that save
     can never commit."""
     return [[item["slot"], item["version"]] for item in strays
             if item.get("base") is not None and item.get("version") is not None and item["version"] >= 1
@@ -877,8 +882,8 @@ def adoptable_strays(strays, head_version):
 # `gen` is the generation the new head gets.
 _SaveBase = collections.namedtuple("_SaveBase", "head version first gen parts")
 
-# The limits of one call, and what the commit call always holds besides slices (`fixed_bytes` leaves out
-# the head).
+# The limits of one call, and what the commit call always holds besides slices. `fixed_documents` counts
+# the head; `fixed_bytes` does not.
 _SaveLimits = collections.namedtuple("_SaveLimits", "documents bytes entry_in_commit fixed_documents fixed_bytes")
 
 
@@ -888,7 +893,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
     """Work out one save: the slot documents, their slots and expected versions, the calls, and the new
     head.
 
-      base_head, base_version   the head this folder last loaded or confirmed, and its version in the
+      base_head, base_version   the head this folder last loaded or saved, and its version in the
                      store; None and 0 for a first save
       streams        {key: stream} (pack_files) for every key whose files changed
       gone           keys whose files are all gone: dropped from the head. Keys this folder does
@@ -896,7 +901,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
       day            the learner's local date of this save (YYYY-MM-DD), which decides what goes
                      into "keep"; by default the date of saved_at
       drop_free      slots of a failed plan: dropped from "free" and never reused
-      adopt          [[slot id, version]] strays to adopt into "free" (adoptable_strays)
+      adopt          [[slot id, version]] strays to add to "free" (adoptable_strays)
       reuse          False: new slots only
       reuse_outside_commit   reused slots may be written before the commit call
       skip_unchanged a stream whose checksum equals the base part's is not written again
@@ -906,9 +911,10 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
 
       "slots"        one entry a slice: "expect" is the version the write expects (None: create
                      only), "version" the one the new head records
-      "calls"        lists of store paths: the earlier calls, then the commit call, whose last path
-                     is the head
-      "entry", ...   the directory entry, on a first save only; else None
+      "calls"        lists of store paths, one for each write call. The commit call is last, and the
+                     head is its last path
+      "entry", ...   the directory entry (the document that lists this learner in the store), on a
+                     first save only; else None
       "head_expect"  the head's expected version, or None: create only
       "freed", "reused", "adopted", "dropped"   [[slot id, version]]
       "kept"         the core entries this save moved into the head's "keep" list"""
@@ -1040,8 +1046,9 @@ def _slot_maker(taken, new_ids, rng):
 
 
 def _save_limits(docs_budget, bytes_budget, first, entry_text):
-    """Where a call takes one document only, the directory entry goes alone in the first call: it is
-    written create-only, so a second device's first save is still refused, there or at its head."""
+    """A first save writes the directory entry in its commit call or, where a call takes one document only,
+    alone in the first call. The entry and the head are both create-only, so a second device's first save
+    is still refused, at one or the other."""
     entry_in_commit = first and docs_budget > 1
     fixed_documents = 2 if entry_in_commit else 1
     fixed_bytes = len(entry_text) if entry_in_commit else 0
@@ -1109,9 +1116,9 @@ def _slot_pairs(slots):
 
 def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_ids, new_slot,
             reuse_outside_commit, gen, day, gone, drop_free, adopt):
-    """Slots for the slices (the first `early` go in earlier calls) and the new head's parts, kept cores
-    and free slots. Called for each try at fitting the commit call, so nothing given is changed but
-    through new_slot."""
+    """Give each slice a slot, and work out the new head's parts, kept cores and free slots. The first
+    `early` slices go in calls before the commit call. plan_save may call this several times, so it
+    changes nothing it is given, except through new_slot."""
     assigned = _slots_for_slices(slices, early, eligible, new_ids, new_slot, reuse_outside_commit)
     reused = [[slot, expect] for slot, expect, was_reused in assigned if was_reused]
     reused_ids = set(slot for slot, _ in reused)
@@ -1128,7 +1135,7 @@ def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_i
         if key == partkeys.CORE:
             new_entry["date"] = day
             if old is not None:
-                # The last core of an earlier study day is kept, in the place of one already kept for that day.
+                # Keep the last core of an earlier study day, in place of any core already kept for that day.
                 old_date = old.get("date") or (base_head.get("saved_at", "")[:10])
                 if old_date != day:
                     for entry in [entry for entry in keep if entry["date"] == old_date]:
@@ -1158,9 +1165,9 @@ def _assign(base_head, base_parts, writing, pids, slices, early, eligible, new_i
 def _slots_for_slices(slices, early, eligible, new_ids, new_slot, reuse_outside_commit):
     """[(slot id, expected version or None, whether reused)], one for each slice in order.
 
-    Free slots are reused only in the commit call unless `reuse_outside_commit`, so a save that stops
-    before its commit leaves every free slot at its recorded version. `new_ids` are the ids an earlier
-    try made, used first."""
+    Unless `reuse_outside_commit`, free slots are reused only in the commit call: a save that stops before
+    it then leaves every free slot at its recorded version. `new_ids` are the ids an earlier try made,
+    used first."""
     pool = list(eligible)
     fresh = iter(list(new_ids))
     assigned = []

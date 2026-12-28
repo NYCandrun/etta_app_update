@@ -2,7 +2,7 @@
 
 state["requests"] is [{"id", "kind": "lesson" or "testout", "date"}], in the order asked. A lesson wanted
 without its prerequisites also has "skip_prerequisites": true.
-`drop` and `drop_met` change only the state: the command that met a request saves it.
+`drop` and `drop_met` change only the state; the caller saves it.
 """
 
 from . import constants as C
@@ -108,16 +108,16 @@ def drop(state, cid, kind):
 
 
 def unquizzed(state, cur):
-    """The concepts with a request and no recorded quiz yet, taken before a quiz is graded (`drop_met`)."""
+    """The concepts with a request and no recorded quiz yet. Call this before grading a quiz, for `drop_met`."""
     return [item.get("id") for item in state.get("requests") or []
             if isinstance(item, dict) and cur.has(item.get("id"))
             and store.row(state, item["id"])["attempts"] == 0]
 
 
 def drop_met(state, cur, before, taken=None):
-    """Take off the list the requests a quiz just graded has met, and return them. `before` is what
-    `unquizzed` gave before the grading, and `taken` the concept of a test-out just sat, or None. A lesson
-    asked for on a concept already quizzed outlives its reviews."""
+    """Take the requests that the quiz just graded has met off the list, and return them. `before` is what
+    `unquizzed` returned before the grading, and `taken` the concept of a test-out just taken, or None. A
+    lesson asked for on a concept already quizzed stays on the list after a review."""
     met = []
     for item in state.get("requests") or []:
         if not isinstance(item, dict) or not cur.has(item.get("id")):

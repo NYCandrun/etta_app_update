@@ -1,8 +1,7 @@
-"""The dictionaries of a quiz, declared for a reader and a type checker: the engine checks nothing against them.
+"""Type declarations for a quiz's dictionaries, for readers and type checkers: nothing checks them at run time.
 
-A field of a class with `total=False` may be missing. Where some fields are always there, they are in a
-class of their own whose name ends in "Always". The learner's state and a history event's own fields are in
-shape.py.
+A field of a class with `total=False` may be missing. The fields that are always there are then in a base class
+whose name ends in "Always". The learner's state and the fields common to all history events are in shape.py.
 """
 
 from typing import Any, Dict, List, Optional, TypedDict, Union
@@ -81,7 +80,7 @@ class PublicQuestion(_PublicQuestionAlways, total=False):
 class _PendingQuizAlways(TypedDict):
     quiz_id: str
     kind: str                           # one of constants.QUIZ_KINDS
-    concept: Optional[str]              # None for a placement check and for a sheet
+    concept: Optional[str]              # None for a placement check and for a sheet (quizflow.SHEET_KINDS)
     title: str
     created_at: str                     # ISO, UTC, as every time below
     date: str                           # the learner's local day of `quiz new`
@@ -244,7 +243,7 @@ class Credited(TypedDict):
 
 
 class LeftForLater(TypedDict):
-    """What a pass on a subject's capstone does not credit because it rests on a later subject."""
+    """What a pass on a subject's capstone does not credit because it needs a later subject."""
     ids: List[str]
     titles: List[str]
     waits_for: List[str]
@@ -326,7 +325,7 @@ class QuizRecord(_QuizRecordAlways, _QuizSometimes, total=False):
     """quizzes/YYYY-MM/<quiz id>.json: one recorded quiz, written again at each correction and relabel."""
 
 
-# For a helper of both `quiz record` and `quiz amend`: "score", "passed", "log" and "review" may be missing.
+# For helpers that both `quiz record` and `quiz amend` use: "score", "passed", "log" and "review" may be missing.
 EitherQuiz = Union[QuizBeingGraded, QuizRecord]
 
 # A record that may lack fields, or an empty table where none could be read.
@@ -334,7 +333,7 @@ PartialRecord = Dict[str, Any]
 
 
 # --- the payloads of the quiz events -------------------------------------------------------
-# The "payload" of each event in the history. A replay adds the fields of Replayed to any of them.
+# A payload also has the fields of Replayed when a replay wrote the event.
 
 class Replayed(TypedDict, total=False):
     replayed_from: str
@@ -412,7 +411,7 @@ class _GradedPayloadAlways(TypedDict):
 
 
 class GradedPayload(_GradedPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_record, testout_failed or quiz_amend event. The last three fields are a quiz_amend's."""
+    """The payload of a quiz_record, testout_failed or quiz_amend event. Only a quiz_amend has the last three fields."""
     concepts: List[str]                 # a sheet only: the concepts graded by this command
     amended: Dict[str, WasAmended]      # EVERY question amended so far, not only this correction's
     log_n: int                          # the log entry this event committed

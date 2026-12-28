@@ -20,7 +20,7 @@ _SIGNS = {"\u2212": "-", "\u00d7": "*", "\u00b7": "*", "\u22c5": "*", "\u00f7": 
 _GREEK_PI = "\u03c0"
 _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
-# With thousands separators it does not start with 0: "0,125" is a decimal comma or two numbers, never 125.
+# A number with thousands separators cannot start with 0: "0,125" is a decimal comma or two numbers, never 125.
 _WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+")
 # "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
 # "(2,000)" can only be the number.
@@ -36,7 +36,7 @@ _MIXED_DIGITS_MAX = 15
 _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
 _LETTER_GAP = re.compile(r"(?<=[A-Za-z]) +(?=[A-Za-z])")
 _KEPT_GAP = re.compile("%s|%s" % (_DIGIT_GAP.pattern, _LETTER_GAP.pattern))
-# The longest value `_ExactParser` carries: the bits of its numerator and denominator together.
+# The largest fraction `_ExactParser` works with, in bits of numerator and denominator together.
 _EXACT_BITS_MAX = 4096
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
 # Four units in the last place, relative to a number's size.
@@ -51,8 +51,8 @@ DEPTH_MAX = 32
 def evaluate(text, finite_steps=False):
     """The value of a numeric expression or a mixed number ("1 1/2" is 1.5), or None if `text` is neither.
 
-    With `finite_steps` also None when a number or a step was infinite, undefined or too small to hold,
-    from which floating point carries on (1/(1/0) is 0, sqrt(-1)^0 is 1)."""
+    With `finite_steps`, also None when a number or a step was infinite, undefined or too small for a float.
+    Floating point would carry on to a wrong value (1/(1/0) is 0, sqrt(-1)^0 is 1)."""
     tokens = _tokenize(_bare(text))
     if not tokens:
         return None
@@ -278,8 +278,8 @@ class _Parser:
 
 
 class _ExactParser(_Parser):
-    """The same grammar worked out in exact fractions. None, as on any failure, for what has no exact
-    value here (pi, e, a square root, a fractional power) and for one longer than _EXACT_BITS_MAX."""
+    """The same grammar, worked out in exact fractions. A value with no exact fraction here (pi, e, a square
+    root, a fractional power) or longer than _EXACT_BITS_MAX is a failure, so it gives None."""
 
     def seen(self, value):
         return value if _bits(value) <= _EXACT_BITS_MAX else None
@@ -339,7 +339,7 @@ def _sqrt(value):
 
 
 def _power(base, exponent):
-    """0^0 is NaN: in calculus it is an indeterminate form, and an answer left at it is not the limit."""
+    """base^exponent. 0^0 is NaN, not 1: in calculus it is an indeterminate form, so it is not a finished answer."""
     if base == 0 and exponent == 0:
         return math.nan
     try:
@@ -377,10 +377,10 @@ def _text_form(text):
 def _close(x, y):
     """Whether two numbers agree to MATH_TOLERANCE, relative to their size.
 
-    There is no absolute allowance, which would accept any small number for any other (0 for G),
-    except when `y`, the accepted value, is exactly 0, for float residue such as sqrt(2)^2 - 2.
-    Two different whole numbers are never close (1000000008 is not 1000000007), unless float
-    rounding itself can make the gap: 8.2*10^15 comes out as 8199999999999999."""
+    An absolute tolerance would accept any small number for any other (0 for G). One is used only when `y`,
+    the accepted value, is exactly 0, to allow float residue such as sqrt(2)^2 - 2.
+    Two different whole numbers are never close (1000000008 is not 1000000007), unless float rounding
+    alone can explain the difference: 8.2*10^15 comes out as 8199999999999999."""
     if x == y:
         return True
     diff = abs(x - y)
@@ -422,7 +422,7 @@ def compare(answer, accepted, tolerance=None):
                   ("2pi", "3 4"), or the texts match only when case ("5 mW" for "5 MW") or a space
                   between two letters is ignored, or the key is exactly 0 and the answer a tiny number
 
-    `tolerance` is a fill-in question's relative tolerance; None keeps the exact rule (`_close`)."""
+    `tolerance` is a fill-in question's relative tolerance. None allows only for rounding (`_close`)."""
     answer = "" if answer is None else str(answer)
     if not answer.strip():
         return "incorrect"
@@ -452,9 +452,9 @@ def compare(answer, accepted, tolerance=None):
 
 
 def _exact_match(exact, accepted, relative, tolerance):
-    """`_number_match` for two exact fractions, because a float loses a small part beside a large one:
-    "(10^16 + 2.5) - 10^16" is 2.0 and exactly 5/2. Without a tolerance, two whole numbers that differ
-    never match: there is no float rounding here."""
+    """`_number_match` for two exact fractions. A float loses a small part beside a large one:
+    "(10^16 + 2.5) - 10^16" comes out as 2.0, not 5/2. Without a tolerance, two whole numbers that differ
+    never match, because fractions have no rounding to allow for."""
     if exact == accepted:
         return "correct"
     if accepted == 0:
@@ -464,7 +464,7 @@ def _exact_match(exact, accepted, relative, tolerance):
         allowed = fractions.Fraction(min(float(tolerance), constants.TOLERANCE_MAX)) * abs(accepted)
     elif exact.denominator == accepted.denominator == 1:
         return None
-    # In fractions throughout: an exact value may be too large to turn back into a float.
+    # Compared as fractions: an exact value may be too large for a float.
     crumb = _EXACT_TOLERANCE * max(abs(exact), abs(accepted))
     return "correct" if abs(exact - accepted) <= allowed + crumb else None
 
@@ -511,7 +511,7 @@ def within_tolerance(value, accepted, tolerance):
     if not usable_tolerance(tolerance):
         return False
     allowed = min(float(tolerance), constants.TOLERANCE_MAX) * abs(accepted)
-    # Exactly at the edge counts, whatever floating point makes of the subtraction.
+    # An answer exactly at the edge counts, even when float rounding puts it just outside.
     crumb = constants.MATH_TOLERANCE * max(abs(value), abs(accepted))
     return abs(value - accepted) <= allowed + crumb
 

@@ -22,7 +22,7 @@ DEFAULT_RUBRIC = "Grade for correctness and completeness."
 KINDS_NEEDING_TRANSFER = ("standard", "review", "testout")
 # Transfer questions the plan asks for; constants.QUIZ_MIX holds the same numbers.
 USUAL_TRANSFER = {"standard": 2, "testout": 2}
-# With this many multiple-choice questions, a right option always in one place draws a warning.
+# From this many multiple-choice questions on, a right option always in the same place draws a warning.
 SAME_PLACE_MIN = 4
 KINDS_WITH_CONCEPTS = ("placement", "mixed", "milestone")
 # Questions about each planned concept of a sheet, give or take PER_CONCEPT_SLACK.
@@ -39,8 +39,8 @@ OPTION_KEYS = ("id", "text", "isCorrect", "misconception")
 OPTION_KEYS_ALSO_READ = ("is_correct",)
 COMMON_WRONG_KEYS = ("answer", "misconception")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
-# A fill-in is compared by value ("sqrt(50)" is accepted for 5*sqrt(2)), so a prompt that asks for a form draws a
-# warning, unless it asks for one number or one part of the result.
+# A fill-in is compared by value ("sqrt(50)" is accepted for 5*sqrt(2)), so a prompt that asks for a form, such as
+# "simplify", draws a warning, unless it asks for one number or one part of the result.
 _FORM_WORDS = re.compile(r"\b(simplify|simplified (?:form|fraction)|simplest (?:\w+ )?(?:form|terms)|"
                          r"lowest terms|reduced? (?:the )?(?:form|fraction)|"
                          r"reduce \$?(?:\d+ ?/ ?\d+|\\[dt]?frac)|as a (?:single power|power of)|"
@@ -55,7 +55,7 @@ _NEAREST_PLACES = {"tenth": 1, "hundredth": 2, "cent": 2, "thousandth": 3, "whol
                    "integer": 0, "degree": 0, "dollar": 0}
 _NEAREST = re.compile(r"\bnearest\s+(%s)\b" % "|".join(_NEAREST_PLACES), re.IGNORECASE)
 _EXACT = re.compile(r"exact", re.IGNORECASE)
-# For the loose fingerprint. Without the sign, because the spacing around a minus varies with the wording.
+# For loose_fingerprints. The sign is left out, because the spacing around a minus varies with the wording.
 _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 # "2,100" may be the two values 2 and 100; "2,000" can only be two thousand.
 _MAY_BE_A_LIST = re.compile(r",[1-9]")
@@ -72,8 +72,8 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
     `expect_concepts`: a placement check's probe ids, or a sheet's planned concept ids.
     `phase_of(concept_id)`: the curriculum phase. The id is None on a quiz about one concept.
     `tagged`: the concept ids a capstone test-out's questions may name. None: questions name no concept.
-    `repeats_refused`: False for a quiz already recorded, which a replay brings in again. What a check added since
-    then finds is then a warning."""
+    `repeats_refused`: False when a replay sends in a quiz already recorded. Repeated questions, and what newer checks
+    find, are then only warnings."""
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
                         "Use one of: %s." % ", ".join(constants.QUIZ_KINDS))
@@ -135,8 +135,8 @@ def question_fingerprints(questions: List[typed.Question], keep_case=False):
 
 
 def loose_fingerprints(questions: List[typed.Question]):
-    """One fingerprint per question of what stays the same when it is copied under new wording. None where that is
-    too little to tell a copy from a new question."""
+    """One fingerprint per question of what a reworded copy keeps: numbers, options, chart and answer. None where
+    there is too little of that to tell a copy from a new question."""
     out: List[Optional[str]] = []
     for question in questions:
         numbers = sorted(_number_key(found) for found in _PROMPT_NUMBER.findall(str(question.get("prompt", ""))))
@@ -202,7 +202,7 @@ def _question_list(raw, problems):
 
 
 def _each_key_once(pairs):
-    """For json.loads, which would keep the last value of a repeated key without a word."""
+    """A json.loads hook that refuses a repeated key. By itself json.loads silently keeps the last value."""
     out = {}
     for key, value in pairs:
         if key in out:
@@ -224,12 +224,12 @@ def _without_code_fence(text):
 # --- one question --------------------------------------------------------------
 
 def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
-    """(canonical question, problems, warnings). With a problem the question is unfinished. `fresh` is validate's
-    `repeats_refused`."""
+    """(canonical question, problems, warnings). The question is incomplete when there are problems. `fresh` is
+    validate's `repeats_refused`."""
     problems, warnings = [], []
     if not isinstance(item, dict):
         return None, ["not a JSON object"], warnings
-    newer = problems if fresh else warnings     # for a check added after quizzes were recorded
+    newer = problems if fresh else warnings     # for checks that quizzes already recorded may fail
     _unknown_keys(item, QUESTION_KEYS, QUESTION_KEYS_ALSO_READ, "", newer)
 
     qtype = _repair_type(item, problems)
@@ -255,12 +255,12 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
         if tolerance is not None:
             question["tolerance"] = tolerance
             if not measured:
-                # A physics answer is a measured quantity and keeps its usual 1%.
+                # A measured physics answer keeps its usual 1% tolerance.
                 precision = _precision_warning(question["prompt"], question["blanks"], tolerance)
                 if precision:
                     warnings.append(precision)
         elif measured and not _EXACT.search(question["prompt"]):
-            # Not for a key of exactly 0: a relative tolerance does nothing for it.
+            # An accepted answer of 0 is skipped: a relative tolerance does nothing for it.
             numbers = [blank for blank in question["blanks"] if mathq.numeric_value(blank) not in (None, 0)]
             if numbers:
                 warnings.append('blank "%s" has no "tolerance": if this is a measured quantity, an answer '
@@ -301,7 +301,7 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
     question["is_transfer"] = _is_transfer(item)
     flag = item["is_transfer"] if "is_transfer" in item else item.get("isTransfer")
     if flag is not None and not isinstance(flag, bool):
-        # Only a real true counts: "true" in quotes would silently make an ordinary question.
+        # Only JSON true counts: "true" in quotes would silently make an ordinary question.
         newer.append('"is_transfer" must be true or false, not %s' % json.dumps(flag))
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
@@ -471,7 +471,7 @@ def _repair_tolerance(item, blanks, problems, warnings):
 
 
 def _repair_chart(raw, problems, warnings):
-    """A copy of the chart spec as written, once it has passed the checks `quiz new` will draw it under, else None."""
+    """A copy of the chart spec as written, or None when it has a fault or cannot be drawn."""
     spec, found, noticed = chart.check(raw)
     if spec is not None and not found:
         found, drawn = chart.drawn_faults(spec, figure=True)
@@ -495,7 +495,7 @@ def _is_transfer(item):
 
 
 def _repair_options(raw_options, problems, warnings, newer=None):
-    """`newer`: see _repair_question."""
+    """The options that can be used. `newer`: see _repair_question."""
     newer = problems if newer is None else newer
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
@@ -634,8 +634,9 @@ def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
 # --- the quiz as a whole -------------------------------------------------------
 
 def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings, fresh=True):
-    """What only the whole quiz can show. Counts are over `items`, every question as written: `questions` holds only
-    those without a problem. A recorded quiz (not `fresh`) is not compared with its plan."""
+    """The checks that need the whole quiz. Counts use `items`, every question as written, because `questions` holds
+    only those without a problem. A quiz already recorded (not `fresh`) skips the warnings about too few transfer
+    questions and a right option always in one place."""
     count = len(items)
     _target, minimum, maximum = constants.QUIZ_KINDS[kind]
     if count < constants.MIN_QUESTIONS:

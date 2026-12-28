@@ -1,5 +1,6 @@
 """Saving a linked folder to the shared learner record: the save plan, its write steps, and what
-happens after each reply. Nothing here calls the store or writes outside .etta-sync/.
+happens after each reply. Nothing here writes outside .etta-sync/ or calls the store (the shared
+record's database, not store.py). syncpack.py explains part, slot, head, base head and commit call.
 
 Every function `sync next` calls returns a dict whose "action" says what to do next:
 
@@ -35,14 +36,14 @@ THEN = "then"
 
 CANNOT_STORE_FULL = "store_full"
 CANNOT_NO_ACCESS = "no_access"
-CANNOT_TOO_LARGE = "too_large"          # even one document a call is too large for this surface
+CANNOT_TOO_LARGE = "too_large"          # the store refused even a call of one document
 CANNOT_HEAD_TOO_LARGE = "head_too_large"    # the head no longer fits in one document or one call
 CANNOT_REFUSED = "refused"              # the store keeps refusing, or SAVE_ATTEMPTS tries did not land
 CANNOT_RECORD_MISSING = "record_missing"
 CANNOT_KINDS = (CANNOT_STORE_FULL, CANNOT_NO_ACCESS, CANNOT_TOO_LARGE, CANNOT_HEAD_TOO_LARGE, CANNOT_REFUSED,
                 CANNOT_RECORD_MISSING)
 
-# Refusals for size do not count: each learns a smaller limit, so they end.
+# A try refused for its size does not count: each one lowers the call limit, so they come to an end.
 SAVE_ATTEMPTS = C.SYNC_SAVE_ATTEMPTS
 
 PLAN_KIND = "etta-save"
@@ -70,8 +71,8 @@ THEN_NEXT = "sync next"
 CALL_MARK_CHARS = 8
 
 # --- every field of out/plan.json --------------------------------------------------------------
-# MADE: the field is there from the moment a plan is made; one without it comes with a reply.
-# shape.VALUE: the field is never null.
+# MADE marks a field every new plan has. Any other is added after a reply, or is there only in some cases.
+# shape.VALUE marks a field that is never null.
 
 MADE = "made"
 
@@ -163,13 +164,13 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
     """Plan a save of what changed in this folder since its base head, write its documents and
     out/plan.json, and return the first write step.
 
-      began    when this sitting began, for the presence list; by default what step.json says
-      closed   the presence list says this sitting is closed (`sync next --closing`)
+      began    when this sitting began, for the head's presence list; by default what step.json says
+      closed   mark this sitting closed in the presence list (`sync next --closing`)
       force    save a head even when no file changed
       strays   stray documents a full listing found (syncpack.find_strays)
 
-    Otherwise the result is "nothing", "then" (an earlier save's outcome is unknown, or a load is
-    half applied) or "cannot"."""
+    When no save can be planned the result is "nothing", "cannot" or "then" (an earlier save's outcome is
+    unknown, or an interrupted load must be finished first)."""
     now = now or clock.now()
     _finish_recording(home, now)
     try:
@@ -185,7 +186,7 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
         state = store.load(home)
     advice = _advice(home, base)
     found = syncstate.scan(home, base=base)
-    # The head's entries stay as they are for keys not held here and for weeks with an unreadable quiz record.
+    # Keys not held here, and weeks with an unreadable quiz record, keep the entries the head has for them.
     not_held = set(found["not_held"])
     held = set(kept_shared(home, found, base))
     changed = [key for key in found["changed"] if key not in not_held and key not in held]
@@ -233,11 +234,11 @@ def plan(home, state=None, now=None, began=None, closed=False, force=False, stra
 
 
 def kept_shared(home, found, base):
-    """{key: [paths]} of the weeks of quiz records a save must leave as the shared record holds them,
-    because a quiz record here cannot be read: sending the week would replace the record's good copy.
+    """The weeks of quiz records a save must not send, because a quiz record in them cannot be read here:
+    sending the week would replace the shared record's good copy. As {key: [unreadable paths]}.
 
-    With a trusted index, a damaged file unchanged since the base is the copy the record holds too, so
-    it holds nothing back."""
+    With a trusted index, an unreadable file unchanged since the base does not count: the shared record
+    holds the same copy."""
     out = {}
     if base is None:
         return out
@@ -299,8 +300,8 @@ def _line_holding(lines, seq):
 
 
 def adoptable(strays, base_head, base_version, drop_free=()):
-    """[[slot id, version]] of the strays this save may adopt into "free": unknown to the base head, not
-    dropped by this plan, and written by a save that can never commit."""
+    """The strays this save may add to "free", as [[slot id, version]]: unknown to the base head, not in
+    `drop_free`, and written by a save that can never commit."""
     if not strays or base_head is None:
         return []
     known = set(syncpack.named_slots(base_head))
@@ -401,8 +402,8 @@ def _planned_calls(made, documents):
 
 
 def _send(home, record, number):
-    """The call is marked sent before its step is returned, so that a turn that ends here can still be
-    settled (`sync next --check`)."""
+    """Mark a call sent in plan.json, then return its write step. The mark comes first, so that a save whose
+    session stops here can still be settled (`sync next --check`)."""
     call = record["calls"][number]
     call["status"] = CALL_SENT
     record["awaiting"] = None
@@ -428,12 +429,13 @@ def call_mark(call):
 # --- after a reply -------------------------------------------------------------------------
 
 def confirm(home, version, now=None, call=None):
-    """`sync next --wrote <version> [--call <mark>]`: exactly the version the plan expects confirms the
-    call in flight; any other makes the next step a read of the head.
+    """`sync next --wrote <version> [--call <mark>]`: the version the plan expects confirms the call in
+    flight (printed, not yet answered). Any other version makes the next step a read of the head.
 
-    In a save of several calls the report must name its call, since a new document's version is 1 in
-    every call. One that names a call already confirmed is the same report run twice: the call in
-    flight is printed again under its own retry key, so making it a second time changes nothing."""
+    A save of several calls needs `call`, since the version alone does not tell them apart: a new
+    document's version is 1 in every call. When `call` is already confirmed, the same command was run
+    twice. The call in flight is then printed again with its own retry key, so making it a second time
+    changes nothing."""
     record = _pending(home)
     if record is None:
         return _result(NOTHING, reason="No save is waiting for a reply.")
@@ -463,8 +465,8 @@ def confirm(home, version, now=None, call=None):
 
 
 def lost(home, retry_keys=True):
-    """`sync next --lost`: no reply came. With `retry_keys` the same call is first sent again under its
-    key, for which the store gives back the first result if it made the call."""
+    """`sync next --lost`: no reply came. With `retry_keys` the call is first sent again with its retry key:
+    if the store had already made it, the store gives back the first result."""
     record = _pending(home)
     if record is None:
         return _result(NOTHING, reason="No save is waiting for a reply.")
@@ -515,9 +517,9 @@ def refused(home, first_line, now=None, state=None, closed=False, force=False):
 
 
 def settle(home, head_data, head_version, now=None, state=None, closed=False, force=False):
-    """Decide a save from the record's head as just read (`head_data` and `head_version` are None when
-    the read found none). `closed` and `force` are what the save was planned with. A head that fails
-    syncstate.check_head raises before anything is written."""
+    """Decide whether the save in out/ landed, from the record's head as just read (`head_data` and
+    `head_version` are None when the read found none), and go on from there. `closed` and `force` are what
+    the save was planned with. A head that fails syncstate.check_head raises before anything is written."""
     head = None
     if head_data is not None:
         head = syncstate.check_before_load(home, head_data)
@@ -533,7 +535,7 @@ def settle(home, head_data, head_version, now=None, state=None, closed=False, fo
     if head is not None and head["plan"] == plan_id:
         return _record_landed(home, record, head, head_version, now, behind=False)
     if head is not None and plan_id in [link.get("plan") for link in head["chain"]]:
-        # Another device has saved on top of this save: record the head this plan wrote, and hand back the
+        # Another device has saved on top of this save: record the head this plan wrote, and return the
         # newer one to load.
         return _record_landed(home, record, _own_head(home, record), record["head_version"], now, behind=True,
                               newer=head, newer_version=head_version)
@@ -557,9 +559,9 @@ def _refusal_line(record):
 
 
 def _settle_unmoved(home, record, now, state, closed, force):
-    """The head did not move, so the save did not land. If a version was refused all the same, a reused
-    slot's recorded version was wrong or a new document was already there: the next plan uses new
-    slots only."""
+    """The head is still the base head, so the save did not land: finish it, plan it again or give up. If a
+    version was refused all the same, a reused slot's recorded version was wrong or a new document was
+    already there: the next plan uses new slots only."""
     why = (record.get("awaiting") or {}).get("why") or WHY_CHECK
     if why == WHY_CONFLICT:
         if record.get("fresh_slot_replans", 0) >= 1:
@@ -586,8 +588,8 @@ def _settle_unmoved(home, record, now, state, closed, force):
 
 
 def resume(home):
-    """Go on with a save of several calls from its first call not confirmed, with that call's own content
-    and retry key: if the store had already made it, it gives back the first result or refuses on the
+    """Go on with a save of several calls from its first unconfirmed call, sent with the same content and
+    retry key. If the store had already made that call, it gives back the first result or refuses the
     expected versions, so nothing is written twice."""
     record = _pending(home)
     if record is None or record.get("outcome") != syncstate.OUTCOME_UNKNOWN:
@@ -628,8 +630,8 @@ def pending(home):
 # --- recording a save that landed --------------------------------------------------------------
 
 def _record_landed(home, record, head, version, now, behind, newer=None, newer_version=None):
-    """Record a save that landed. The order keeps a crash safe: base.json, then index.json, then out/
-    cleared."""
+    """Record a save that landed: write base.json, then index.json, then clear out/. After a crash partway,
+    this order lets `sync next --check` or _finish_recording do the rest."""
     syncstate.write_base(home, head, version, syncstate.HOW_SAVED, now=now)
     packed = _read_packed(home, record["plan"])
     if packed is not None:
@@ -728,8 +730,9 @@ def _in_flight(record):
 
 
 def _read_head(home, record, why, refused_because=None):
-    """Ask for a read of the head, remembering why. With `refused_because`, the plan is marked refused.
-    write_plan sets the outcome back to unknown, so a plan already refused is marked again."""
+    """Keep in plan.json why the head is being read, and return the step that reads it. With
+    `refused_because`, the plan is also marked refused. A plan already refused is marked again, because
+    write_plan sets the outcome back to unknown."""
     record["awaiting"] = {"why": why}
     if refused_because is not None:
         record["refused_kind"] = why
@@ -752,7 +755,7 @@ def _mark_refused(home, record, reason, fresh_slots=False, unknown=False, commit
 
     `fresh_slots`: the next plan uses new slots only. `commit_landed` False: the head shows that the
     commit call did not land. `counted` False: this try does not count toward SAVE_ATTEMPTS. `reset`:
-    the tries start again from nothing."""
+    the counts of tries go back to 0."""
     maybe = _maybe_written(record, commit_landed, fresh_slots)
     tries = record.get("attempts", 1) - (0 if counted else 1)
     record["next"] = {
@@ -769,8 +772,8 @@ def _mark_refused(home, record, reason, fresh_slots=False, unknown=False, commit
 
 
 def _maybe_written(record, commit_landed, fresh_slots):
-    """The reused slots this plan may have written: those of every call done, and of a call sent and not
-    answered, unless it is the commit call and the head shows it did not land."""
+    """The reused slots this plan may have written: those of every call done or sent, except a sent commit
+    call the head shows did not land. With `fresh_slots`, those of every call."""
     maybe = []
     for call in record["calls"]:
         if call["status"] == CALL_DONE:
@@ -784,7 +787,7 @@ def _maybe_written(record, commit_landed, fresh_slots):
 
 
 def _give_up(home, record, reason, why):
-    """Stop trying this save ("cannot"). The tries then count from nothing, so a later save tries afresh."""
+    """Stop trying this save ("cannot"), and set the counts of tries back to 0 for a later save."""
     _mark_refused(home, record, reason, commit_landed=False, reset=True)
     return _cannot(home, CANNOT_REFUSED, why)
 
@@ -796,8 +799,8 @@ def _reused(call):
 
 
 def _advice(home, base):
-    """What the refused plan in out/ (if any) asks of the next plan (PLAN_NEXT). On another base only the
-    slots to drop still count."""
+    """What the refused plan in out/, if any, asks of the next plan (PLAN_NEXT). When the base has changed
+    since, only its slots to drop still count."""
     advice = {"drop_free": [], "reuse": True, "omit_entry": False, "attempts": 0, "fresh_slot_replans": 0,
               "unknown_refusals": 0}
     record = _pending(home)
@@ -816,8 +819,9 @@ def _advice(home, base):
 
 
 def _settle_unreadable(home, head, head_version):
-    """out/plan.json cannot be read, so it is dropped. Had that save landed, the head would not be the one
-    this folder last saw; the answer is then "moved", and the folder loads the record and replays."""
+    """Settle a save whose out/plan.json cannot be read, and clear out/. If the head is still the one this
+    folder last saw, the save did not land. If not, it may have: the answer is then "moved", so the folder
+    loads the record and replays its work."""
     base = syncstate.read_base(home, damaged_as_missing=True)
     syncstate.clear_out(home)
     unmoved = (head is None and base is None) or (
@@ -839,7 +843,8 @@ def _result(action, **fields):
 
 
 def _cannot(home, kind, reason, error=None):
-    """A "cannot" result. The sitting file is offered in a chat, where the working copy can vanish."""
+    """A "cannot" result. "sitting_file" is True in a chat, where the working copy can vanish: the learner
+    is then offered a file of the sitting."""
     chat = syncstate.working_copy_name(home) is not None
     out = _result(CANNOT, kind=kind, reason=reason, say=say_cannot(kind, chat), sitting_file=chat)
     if error is not None:
