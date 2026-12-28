@@ -325,6 +325,7 @@ class WhatALearnerAsksFor(unittest.TestCase):
 
     def test_what_a_learner_reads_in_a_report_is_written_to_them(self):
         # The quiz report of a nervous beginner said "wrote idk; cause unclear".
+        self.assertNotIn("cause unclear", reference_section("judging.md", "## Verifying and judging"))
         self.assertIn("The learner reads both in the quiz report: write the note to them, kindly.",
                       reference_section("judging.md", "## Verifying and judging"))
 
