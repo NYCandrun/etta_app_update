@@ -36,8 +36,6 @@ VOID = {"meta", "br", "hr", "img", "input", "link", "path", "line", "rect", "cir
 
 
 class PageCheck(HTMLParser):
-    """Parses a page, recording its tags and text and any nesting mistake."""
-
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.open, self.errors, self.tags, self.attributes, self.text = [], [], [], [], []
@@ -73,7 +71,6 @@ def parse(page):
 
 
 def visible(page):
-    """The words a reader sees, with every run of white space as one space."""
     return " ".join(" ".join(parse(page).text).split())
 
 
@@ -142,10 +139,6 @@ class SmallCase(DashboardMixin, SmallHomeCase):
     def title(self, cid):
         return self.cur.meta(cid)["title"]
 
-
-# =============================================================================
-# The page as a whole
-# =============================================================================
 
 class HtmlTest(SmallCase):
     def test_writes_both_files_and_reports_them(self):
@@ -229,14 +222,12 @@ class HtmlTest(SmallCase):
         self.assertIn(NASTY_PATTERN.lower(), seen)
         self.assertIn("physics <b>& more</b>", seen)
         self.assertIn("Clear <i>steps</i>", seen)
-        # A Markdown viewer may render HTML.
         self.assertNotIn("<script", text)
         self.assertNotIn("<b>", text)
         self.assertNotIn("<i>", text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)
 
     def test_no_text_of_the_record_or_the_curriculum_reaches_a_page_as_markup(self):
-        """Every free text of the record and every curriculum title gets a tag added, which must come out escaped."""
         marker = '<zz9 onload="x">'
 
         def marked(value, key=None):
@@ -304,7 +295,7 @@ class HtmlTest(SmallCase):
         seen = visible(page)
         self.assertIn("Goal: physics", seen)
         self.assertIn("Working toward Pre-Calculus", seen)
-        self.assertIn("Eager Learner · 1,130 XP", seen)       # 1130 XP is level 2 (400 for the first level)
+        self.assertIn("Eager Learner · 1,130 XP", seen)
         self.assertIn("Day streak 5", seen)
         self.assertIn("Study today about 18 min", seen)
         self.assertIn("estimated from your activity", seen)
@@ -318,7 +309,7 @@ class HtmlTest(SmallCase):
         for match in re.finditer(r"(\S+) (\d+) min\b", seen):
             # Every measured figure says "about"; the daily goal is the learner's own setting.
             self.assertIn(match.group(1), ("about", "goal"), seen[max(0, match.start() - 40):match.end()])
-        self.assertIn("This week 2 of 4 study days · about 43 min", seen)     # 18 today, 25 two days ago
+        self.assertIn("This week 2 of 4 study days · about 43 min", seen)
         self.assertIn("- Study today: about 18 of 30 minutes (estimated)", text)
         self.assertIn("- This week: 2 of 4 study days, about 43 minutes (estimated)", text)
 
@@ -433,7 +424,7 @@ class HtmlTest(SmallCase):
         self.assertIn("No reviews are scheduled", page)
         self.assertNotIn("fc-title", page)                   # no forecast chart
         self.assertNotIn("pt-title", page)                   # no progress chart yet
-        self.assertIn("map-title", page)                     # the subject map is always there
+        self.assertIn("map-title", page)
         self.assertNotIn("Pick up where you left off", page)
         self.assertIn("No mistake patterns recorded yet", page)
         self.assertIn("No mistake patterns recorded yet", text)
@@ -453,9 +444,9 @@ class HtmlTest(SmallCase):
         _, page, text = self.generate()
         svg = svg_with_title(page, "fc-title")
         self.assertIn("<desc", svg)
-        self.assertIn("Today: 1", svg)                         # alg_009 is overdue
-        self.assertIn("%s: 1" % dashboard._day_label(day(3), 3), svg)   # alg_004
-        self.assertEqual(svg.count('class="col"'), 2)          # one column per day that has reviews
+        self.assertIn("Today: 1", svg)
+        self.assertIn("%s: 1" % dashboard._day_label(day(3), 3), svg)
+        self.assertEqual(svg.count('class="col"'), 2)
         forecast = section(page, "Reviews coming up")
         self.assertIn("Show as a table", forecast)
         self.assertEqual(forecast.count("<tr>"), 15)           # header row and 14 days
@@ -566,10 +557,6 @@ class HtmlTest(SmallCase):
         self.assertIn("Submitted Model a Line", visible(page))
 
 
-# =============================================================================
-# The cards of the page
-# =============================================================================
-
 class ResumeTest(SmallCase):
     def pending(self, **fields):
         quiz = {"quiz_id": "q-20261220-140000-alg_003", "kind": "standard", "concept": "alg_003",
@@ -629,7 +616,6 @@ class ResumeTest(SmallCase):
         with mock.patch.object(quizflow, "status", side_effect=AttributeError("a programming error")):
             with self.assertRaises(AttributeError):
                 self.generate()
-        # An EttaError, or a file that cannot be opened, still leaves the page whole.
         for fault in (EttaError("E_PENDING_CORRUPT", "The quiz cannot be read.", "Discard it."), OSError("busy")):
             with mock.patch.object(quizflow, "status", side_effect=fault):
                 self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]))
@@ -683,7 +669,6 @@ class SubjectMapTest(SmallCase):
         self.assertIn("stroke-width:2.5", css[css.index(".map .s-completed .box"):])
 
     def test_the_count_in_a_completed_box_can_be_read(self):
-        """Its box is filled, so the gray that is dark enough on the page is not dark enough there."""
         css = dashboard.CSS
         dark = css.index("@media (prefers-color-scheme:dark)")
         ink = re.search(r"\.map \.s-completed text\.meta\{fill:var\((--[a-z0-9]+)\)\}", css)
@@ -716,8 +701,7 @@ class SubjectMapTest(SmallCase):
         place, width, height, layer, prereqs = dashboard._map_layout(view["domains"])
         self.assertEqual([layer[d] for d in ("algebra", "trigonometry", "precalculus", "single_variable_calculus",
                                              "multivariable_calculus", "linear_algebra")], [0, 1, 2, 3, 4, 4])
-        # Algebra > precalculus is implied through trigonometry, so it is not drawn. Given the full list, its arrow
-        # skips a layer and goes around the box between.
+        # Given the full list, the arrow from algebra to precalculus skips a layer and goes around the box between.
         edges = dashboard._map_edges(place, width, layer, prereqs)
         skipping = [e for e in edges if e["lane"] is not None]
         self.assertEqual([(e["from"], e["to"]) for e in skipping], [("algebra", "precalculus")])
@@ -732,15 +716,12 @@ class SubjectMapTest(SmallCase):
             _, _, _, layer, prereqs = dashboard._map_layout(domains)
             return dashboard._direct_steps(prereqs, layer)
 
-        # A diamond keeps its four sides and loses the diagonal; a real skip of a layer stays.
         self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["a"]), ("d", ["a", "b", "c"])]),
                          {"a": [], "b": ["a"], "c": ["a"], "d": ["b", "c"]})
         self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("x", []), ("d", ["c", "x", "a"])]),
                          {"a": [], "b": ["a"], "c": ["b"], "x": [], "d": ["c", "x"]})
         self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("d", ["a"])])["d"], ["a"])
-        # The order given is kept.
         self.assertEqual(steps([("a", []), ("b", []), ("c", ["b", "a"])])["c"], ["b", "a"])
-        # Subjects that list one another (faulty data) keep an arrow.
         circle = steps([("a", ["b", "c"]), ("b", ["a", "c"]), ("c", ["a", "b"])])
         self.assertTrue(all(circle[name] for name in "abc"), circle)
         self.assertEqual(steps([("a", ["b"]), ("b", ["a"])]), {"a": ["b"], "b": ["a"]})
@@ -785,7 +766,6 @@ class SubjectMapTest(SmallCase):
 
 
 def drawn_arrows(domains):
-    """[(from, to)] for the arrows the subject map draws."""
     place, width, _, layer, prereqs = dashboard._map_layout(domains)
     edges = dashboard._map_edges(place, width, layer, dashboard._direct_steps(prereqs, layer))
     return [(edge["from"], edge["to"]) for edge in edges]
@@ -831,7 +811,7 @@ class ProgressSeriesTest(SmallCase):
         self.finish_onboarding()
         self.commit_on(-18, alg_003=dict(attempts=1, mastery=0.9), alg_004=dict(attempts=1, mastery=0.6))
         self.commit_on(-11, alg_004=dict(attempts=2, mastery=0.85), trig_001=dict(attempts=1, mastery=0.5))
-        self.update_row("alg_007", attempts=1, mastery=0.95)   # today, not yet saved
+        self.update_row("alg_007", attempts=1, mastery=0.95)
 
     def series(self, weeks=dashboard.PROGRESS_WEEKS):
         return dashboard.progress_series(self.home, self.state, self.cur, TODAY, weeks)
@@ -908,10 +888,9 @@ class ProgressSeriesTest(SmallCase):
         self.assertEqual(out, own)
 
     def test_an_event_marked_full_carries_every_row(self):
-        """Such an event gives the rows that the history before it lacks."""
         self.finish_onboarding()
         self.commit_on(-18, alg_003=dict(attempts=1, mastery=0.9), alg_005=dict(attempts=1, mastery=0.95))
-        os.remove(self.path("history", "2026-12", "%s.jsonl" % day(-18)))     # a hole in the history
+        os.remove(self.path("history", "2026-12", "%s.jsonl" % day(-18)))
         self.state["_history_behind"] = True      # as transfer._commit_zip_import asks for a whole-state event
         self.commit_on(-11, alg_004=dict(attempts=1, mastery=0.85))
         self.assertIs(self.events()[-1].get("full"), True)
@@ -919,11 +898,11 @@ class ProgressSeriesTest(SmallCase):
 
     def test_an_event_dated_after_today_counts_in_this_week(self):
         self.finish_onboarding()
-        self.commit_on(5, alg_003=dict(attempts=1, mastery=0.9))   # the clock moved back since
+        self.commit_on(5, alg_003=dict(attempts=1, mastery=0.9))
         self.update_row("alg_003", attempts=0, mastery=0.0)
         out = self.series()
         self.assertEqual(out["weeks"][-1], "2026-12-14")
-        self.assertEqual(out["completed"][-1], 0)                     # this week comes from the state
+        self.assertEqual(out["completed"][-1], 0)
 
     def test_chart_table_and_markdown(self):
         self.three_weeks()
@@ -939,7 +918,7 @@ class ProgressSeriesTest(SmallCase):
         self.assertIn("Nov 30, 2026 1 75%", seen)
         self.assertIn("Algebra 3 (+3 since Nov 23)", seen)
         self.assertIn("Pre-Calculus 0 no quizzes yet", seen)
-        self.assertEqual(progress.count('class="spark"'), 2)          # algebra and trigonometry were started
+        self.assertEqual(progress.count('class="spark"'), 2)
         self.assertIn("Algebra, average mastery: 75% in the week of Nov 30, 2026, 90% now", progress)
         self.assertIn("## Progress over time", text)
         self.assertIn("| Dec 7, 2026 | 2 | 75% |", text)
@@ -975,7 +954,7 @@ class BadgesAndXpTest(SmallCase):
         badges = visible(section(page, "Badges"))
         self.assertIn("2 of %d earned." % len(listed), badges)
         self.assertIn("%s · earned %s" % (second["name"], dashboard._long_date(TODAY - timedelta(days=1))), badges)
-        self.assertLess(badges.index(second["name"]), badges.index(first["name"]))   # newest first
+        self.assertLess(badges.index(second["name"]), badges.index(first["name"]))
         third = listed[2]
         self.assertIn("%s Locked: %s" % (third["name"], third["requirement"]), badges)
         for badge in listed[2:]:
@@ -1000,7 +979,6 @@ class BadgesAndXpTest(SmallCase):
         self.mixed_learner()
         self.assertEqual([(b["name"], b["earned"], b["requirement"]) for b in dashboard._badges(self.state)],
                          [(b["name"], b["earned"], b["requirement"]) for b in gamify.badges(self.state)])
-        # A damaged state: a date that cannot be read is not shown, and "earned" without a date still counts.
         entries = [{"id": "a", "name": "A", "earned": "2026-12-01", "requirement": "r"},
                    {"id": "b", "name": "B", "earned": None, "requirement": "do b", "progress": "1 of 3"},
                    {"id": "c", "name": "C", "earned": True, "requirement": "do c"},
@@ -1072,7 +1050,6 @@ class MarkdownTest(SmallCase):
         self.assertEqual(dashboard._m("wrote 2*x*y as 2*x+y when asked for [a,b]"),
                          "wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]")
         self.assertEqual(dashboard._m("use `x` \\ y"), "use \\`x\\` \\\\ y")
-        # Underscores inside words are not emphasis.
         self.assertEqual(dashboard._m("alg_003 and v_0"), "alg_003 and v_0")
         self.mixed_learner()
         row = self.state["concepts"]["alg_004"]
@@ -1082,10 +1059,6 @@ class MarkdownTest(SmallCase):
         self.assertIn("wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]", text)
         self.assertIn("wrote 2*x*y as 2*x+y when asked for [a,b]", self.generate()[1])
 
-
-# =============================================================================
-# Numbers for chat
-# =============================================================================
 
 class SummaryTest(SmallCase):
     def summary(self):
@@ -1134,7 +1107,7 @@ class SummaryTest(SmallCase):
         path |= set(self.cur.closure("precalculus"))
         self.assertEqual(target["total"], len(path))
         self.assertEqual(target["description"], "every subject up to and including Pre-Calculus")
-        self.assertEqual(target["completed"], 4)      # alg_003 and alg_009 are on this path too
+        self.assertEqual(target["completed"], 4)
 
     def test_the_path_is_described_on_the_page(self):
         self.mixed_learner()
@@ -1146,7 +1119,7 @@ class SummaryTest(SmallCase):
 
     def test_held_drops_when_a_review_is_long_overdue(self):
         self.mixed_learner()
-        self.state["settings"]["route"] = "direct"        # the path is what linear algebra builds on
+        self.state["settings"]["route"] = "direct"
         self.learner_target("linear_algebra")
         self.complete("alg_004", due=-2)
         self.assertEqual(self.summary()["target"]["held"], 3)
@@ -1210,7 +1183,7 @@ class SummaryTest(SmallCase):
         self.assertEqual(dashboard.PATTERNS_SHOWN, 8)
         self.assertTrue(all(entry["note"] for entry in shown))
         by_label = {entry["pattern"]: entry for entry in shown}
-        self.assertEqual(by_label["pattern 1"]["note"], "what went wrong in pattern 1")    # the newest one
+        self.assertEqual(by_label["pattern 1"]["note"], "what went wrong in pattern 1")
         self.assertEqual(out["patterns_more"], 2)
         self.assertEqual(out["mistakes_total"], 12)      # ten, one of them twice, and one more elsewhere
         _, page, text = self.generate()
@@ -1252,8 +1225,6 @@ class MasteryWordsTest(unittest.TestCase):
 
 
 class ProjectionTest(DashboardMixin, SmallHomeCase):
-    """Whole curriculum as the path; home created 99 days before TODAY unless a test says otherwise."""
-
     learner = {"name": "Ada", "goal": "physics", "target": None}
     created = datetime(2026, 9, 12, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -1278,12 +1249,12 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
     def test_projection_from_the_last_84_days(self):
         ids = self.path_ids(12)
         for cid in ids[:7]:
-            self.complete(cid, on=-10)        # started and completed inside the window
+            self.complete(cid, on=-10)
         for cid in ids[7:10]:
-            self.complete(cid, on=-90)        # completed, but before the window
+            self.complete(cid, on=-90)
         self.place(ids[10])                    # placed: counts as completed, not as pace,
         self.update_row(ids[10], lesson_started=day(-2))   # even with a lesson begun since
-        self.update_row(ids[11], attempts=2, mastery=0.5, lesson_started=day(-3))   # not completed
+        self.update_row(ids[11], attempts=2, mastery=0.5, lesson_started=day(-3))
         target = self.target()
         remaining = len(self.cur.ids()) - 11
         expected = TODAY + timedelta(days=math.ceil(remaining * 84 / 7))
@@ -1296,7 +1267,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
     def test_window_edges(self):
         ids = self.path_ids(3)
         self.complete(ids[0], on=-83)          # day 84 of the window, counted
-        self.complete(ids[1], on=-84)          # one day too old
+        self.complete(ids[1], on=-84)
         self.complete(ids[2], on=0)
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
@@ -1331,29 +1302,27 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("No concepts completed in the last 84 days", target["projection_note"])
 
     def test_a_concept_without_a_known_start_is_not_counted(self):
-        """Imported or tested-out rows reviewed many times carry no first-worked date."""
         ids = self.path_ids(3)
         self.complete(ids[0], on=-3, lesson_started=None, lesson_done=None, attempts=4)
         self.complete(ids[1], on=-3, lesson_started=None, lesson_done=None, attempts=1)   # one quiz: dated by it
-        self.complete(ids[2], on=-3, lesson_started=day(-90))                             # begun long ago
+        self.complete(ids[2], on=-3, lesson_started=day(-90))
         self.assertIn("1 concept completed in the last 84 days", self.target()["projection_note"])
 
     def test_the_completion_date_counts_when_the_quiz_flow_recorded_one(self):
         ids = self.path_ids(3)
-        self.complete(ids[0], on=-3, lesson_started=day(-90), completed_on=day(-3))    # begun long ago, finished now
+        self.complete(ids[0], on=-3, lesson_started=day(-90), completed_on=day(-3))
         self.complete(ids[1], on=-3, attempts=4, lesson_started=None, completed_on=day(-5))
-        self.complete(ids[2], on=-3, completed_on=day(-90))                            # finished long ago
+        self.complete(ids[2], on=-3, completed_on=day(-90))
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_a_check_that_confirms_a_placed_topic_is_not_progress(self):
-        # A placed topic was never counted as remaining, so passing its check is not progress.
         ids = self.path_ids(9)
         for cid in ids[:4]:
             self.complete(cid, on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3),
                           lesson_started=None, lesson_done=None)
         self.assertIsNone(self.target()["projected_finish"])
         self.assertIn("No concepts completed in the last 84 days", self.target()["projection_note"])
-        self.complete(ids[4], on=-3, completed_on=day(-3))              # a lesson and its quiz
+        self.complete(ids[4], on=-3, completed_on=day(-3))
         self.assertIn("1 concept completed in the last 84 days", self.target()["projection_note"])
         # its check was failed, so it was taught and completed again
         self.complete(ids[5], on=-3, seeded=True, checked_on=day(-6), completed_on=day(-3), attempts=2,
@@ -1384,16 +1353,10 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("Not enough data yet", self.target()["projection_note"])
 
 
-# =============================================================================
-# On the shipped curriculum: properties only
-# =============================================================================
-
 class ShippedCurriculumTest(DashboardMixin, HomeCase):
     created = NOW - timedelta(weeks=90)
 
     def everything_touched(self):
-        """The largest page the curriculum can produce: every concept quizzed and due today, every project submitted
-        many times, every badge earned."""
         self.finish_onboarding()
         mistakes = [{"date": day(-n), "q": "q" * 300, "a": "a" * 160, "correct": "c" * 160,
                      "pattern": "pattern %d %s" % (n, "p" * 100), "note": "n" * 200} for n in range(5)]
@@ -1425,7 +1388,6 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertEqual(section(page, "Curriculum").count('<li><span class="mark'), len(self.cur.ids()))
         svg = svg_with_title(page, "map-title")
         self.assertEqual(svg.count("<g class=\"s-"), len(self.cur.domains()))
-        # Only the direct steps are drawn, not one arrow per listed prerequisite.
         self.assertEqual(svg.count('class="edge"'), 12)
         for entry in self.cur.domains():
             self.assertIn(dashboard._e(entry["display_name"].split()[0]), svg)
@@ -1453,7 +1415,6 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
                          [], "no arrow has to be led round a box")
         self.assertTrue(all(layer[target] - layer[source] == 1 for source, target in arrows))
 
-        # Every listed prerequisite is still reached along the arrows, and no arrow is invented.
         def reached(name):
             found = set()
             for source, target in arrows:

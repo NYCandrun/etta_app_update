@@ -1,5 +1,4 @@
-"""projects.py: what is open, what a change unlocks, the brief, and recording an evaluation. Runs on the small
-curriculum of test_surfaces_support."""
+"""projects.py: what is open, what a change unlocks, the brief, and recording an evaluation."""
 
 import copy
 import os
@@ -46,7 +45,6 @@ class ListingTest(SmallHomeCase):
             self.assertGreaterEqual(item["n_missing"], len(item["missing"]))
 
     def test_to_learn_counts_the_prerequisites_still_ahead_as_well(self):
-        # Model a Line also needs Order of Operations and Real Numbers.
         listed = projects.listing(self.state, self.cur, TODAY)
         for item in listed:
             self.assertGreaterEqual(item["n_to_learn"], item["n_missing"], item["id"])
@@ -72,7 +70,7 @@ class ListingTest(SmallHomeCase):
         self.assertEqual((item["status"], item["missing"]), ("locked", ["Inequalities"]))
         self.assertEqual(projects.available(self.state, self.cur, TODAY), [])
 
-        self.place("alg_005")   # a placed (seeded, unverified) concept counts as completed
+        self.place("alg_005")
         item = projects.listing(self.state, self.cur, TODAY)[0]
         self.assertEqual((item["status"], item["missing"], item["n_missing"]), ("available", [], 0))
         self.assertEqual([p["id"] for p in projects.available(self.state, self.cur, TODAY)], [PID])
@@ -236,7 +234,7 @@ class RecordTest(RecordCase):
             {"concept_id": "alg_005", "pattern": "sign_error", "note": "flipped the inequality"},
             {"concept_id": "alg_004", "pattern": "skips <b>steps</b> `quickly`"}])
         mistakes = store.row(self.state, "alg_005")["mistakes"]
-        self.assertEqual([m["pattern"] for m in mistakes], ["sign_error", "older_one"])   # newest first
+        self.assertEqual([m["pattern"] for m in mistakes], ["sign_error", "older_one"])
         newest = mistakes[0]
         self.assertEqual(newest["date"], day(0))
         self.assertEqual(newest["q"], "Project: " + TITLE)
@@ -323,11 +321,11 @@ class RecordTest(RecordCase):
     def test_a_pass_stays_a_pass_and_keeps_the_best_score(self):
         self.record(score=90)
         later = self.record(score=60)
-        self.assertFalse(later["passed"])            # this attempt
-        self.assertEqual(later["status"], "passed")  # the project
+        self.assertFalse(later["passed"])
+        self.assertEqual(later["status"], "passed")
         self.assertEqual((self.state["projects"][PID]["score"], self.state["projects"][PID]["attempts"]), (90, 2))
         stays = "the project stays passed, with 90 as its best score"
-        for text in (later["say"], self.feedback(later), self.record(score=60)["say"]):   # the last: sent again
+        for text in (later["say"], self.feedback(later), self.record(score=60)["say"]):
             self.assertIn(stays, text)
             self.assertNotIn("not a pass yet", text)
             self.assertNotIn("Not passed yet", text)
@@ -339,7 +337,7 @@ class RecordTest(RecordCase):
         for key in ("next_step", "corections"):
             self.assertIn('unknown key "%s"' % key, caught.exception.message)
         self.assertNotIn(PID, self.state["projects"])
-        with store.replay_origin(NOW):   # a review from a newer Etta: the fields this one knows are kept
+        with store.replay_origin(NOW):
             self.assertTrue(self.record(next_step=["Redo step 2"])["passed"])
 
     def test_level_is_reported_only_when_it_changes(self):
@@ -349,7 +347,6 @@ class RecordTest(RecordCase):
         self.assertNotIn("level", self.record(score=85))
 
     def test_a_first_pass_that_stays_on_the_level_reports_none(self):
-        # The level object also holds the XP into the level, which changes at every first pass.
         out = self.record(score=82)
         self.assertEqual([grant["amount"] for grant in out["xp"]], [C.PROJECT_XP])
         self.assertNotIn("level", out)
@@ -357,7 +354,6 @@ class RecordTest(RecordCase):
     def test_recording_counts_as_a_study_day(self):
         self.assertIsNone(self.state["streak"]["last_active"])
         self.record(score=30)
-        # previous_active is the study day before the last one: none yet.
         self.assertEqual(self.state["streak"], {"current": 1, "longest": 1, "last_active": day(0),
                                                 "previous_active": None})
 
@@ -417,7 +413,6 @@ class RecordTest(RecordCase):
         self.assertNotIn("headline", self.state["projects"][PID]["submissions"][0])
 
     def test_finished_work_is_recorded_though_a_concept_has_slipped(self):
-        # `brief` refuses a locked project, but `record` does not, so finished work is never lost.
         self.update_row("alg_005", mastery=0.5)
         self.assertTrue(self.record(score=86)["passed"])
 
@@ -426,7 +421,7 @@ class RecordTest(RecordCase):
         self.update_row("alg_005", mastery=0.5)
         item = projects.listing(self.state, self.cur, TODAY, self.home)[0]
         self.assertEqual((item["status"], item["n_missing"]), ("available", 1))
-        self.assertEqual(projects.available(self.state, self.cur, TODAY), [])   # nothing to offer anew
+        self.assertEqual(projects.available(self.state, self.cur, TODAY), [])
         opened = [{"id": PID, "title": item["title"]}]
         self.assertEqual(status.payload(self.home, self.state, self.cur, TODAY, NOW)["projects_available"], opened)
         view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
@@ -486,7 +481,6 @@ class SubmissionsJournalTest(RecordCase):
         self.record(score=55)
         self.record(score=82, strengths=[])
         journal = self.state["projects"][PID]["submissions"]
-        # Each entry also keeps a digest of the review, to recognize the same review sent again.
         self.assertEqual([{key: value for key, value in entry.items() if key != "digest"} for entry in journal], [
             {"date": day(0), "score": 82, "status": "pass", "feedback": "feedback-%s-2.md" % day(0)},
             {"date": day(0), "score": 55, "status": "revise", "feedback": "feedback-%s.md" % day(0),
@@ -525,7 +519,7 @@ class ProjectBadgeTest(RecordCase):
     def setUp(self):
         super().setUp()
         from ettalib import gamify
-        gamify.check_badges(self.state, self.cur, TODAY)   # what the earlier quizzes already earned
+        gamify.check_badges(self.state, self.cur, TODAY)
         self.earlier = dict(self.state["badges"])
 
     def test_the_first_pass_earns_the_first_project_badge(self):

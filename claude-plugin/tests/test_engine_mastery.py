@@ -1,5 +1,3 @@
-"""mastery.py: the mastery score and the forgetting curve."""
-
 import math
 import unittest
 
@@ -48,7 +46,6 @@ class Basics(unittest.TestCase):
 
     def test_decay_formula_and_ease_floor(self):
         self.assertAlmostEqual(mastery.decayed(0.8, C.DECAY_TAU_DAYS, 1.0), 0.8 * math.exp(-1))
-        # ease under 1 is treated as 1
         self.assertAlmostEqual(mastery.decayed(0.8, C.DECAY_TAU_DAYS, 0.5), 0.8 * math.exp(-1))
         self.assertAlmostEqual(mastery.decayed(0.8, -3, 2.5), 0.8)
         self.assertEqual(mastery.decayed(1.7, None, 2.5), 1.0)
@@ -110,19 +107,17 @@ class Formula(unittest.TestCase):
                 score = mastery.composite(window(right, n - right - 2, 1, 1)
                                           if n - right >= 2 else window(right, n - right))
                 self.assertEqual(score, math.floor(score * scale + 0.5) / scale)
-        # 0.75 * 14/15 + 0.25 is 0.95 on paper, but not in floats without the rounding.
         self.assertEqual(mastery.composite(window(12, 1, 2, 0)), 0.95)
 
     def test_round_mastery_rounds_half_away_from_zero(self):
         self.assertEqual(mastery.round_mastery(0.79995), 0.8)
         self.assertEqual(mastery.round_mastery(0.79994), 0.7999)
-        self.assertEqual(mastery.round_mastery(0.12345), 0.1235)   # round() would give 0.1234
+        self.assertEqual(mastery.round_mastery(0.12345), 0.1235)
         self.assertTrue(mastery.at_gate(0.79995))
         self.assertFalse(mastery.at_gate(0.79994))
 
     def test_monotonic_over_every_window_up_to_twenty_answers(self):
-        # Mastery depends only on four counts, so every window is covered. A right answer in place of a wrong one
-        # must never lower it.
+        # Mastery depends only on four counts, so every window is covered.
         checked = 0
         for n in range(1, C.WINDOW + 1):
             for n_transfer in range(0, n + 1):
@@ -156,7 +151,6 @@ class Formula(unittest.TestCase):
             self.assertEqual(mastery.composite(window(n, 0)), C.MIN_EVIDENCE_CAP, "n=%d" % n)
             self.assertFalse(mastery.at_gate(mastery.composite(window(n, 0))))
         self.assertEqual(mastery.composite(window(C.MIN_EVIDENCE_ROWS, 0)), 1.0)
-        # the cap only lowers: a weak short window keeps its own score
         self.assertEqual(mastery.composite(window(2, 2)), 0.5)
 
     def test_transfer_rows_rule(self):
@@ -227,17 +221,15 @@ class Shown(unittest.TestCase):
 
 class RetryTransferNeeded(unittest.TestCase):
     def test_eight_of_ten_with_a_transfer_miss_needs_one(self):
-        first = window(7, 1, 1, 1)                              # 0.725
+        first = window(7, 1, 1, 1)
         self.assertEqual(mastery.retry_transfer_needed(first, 4), 1)
 
     def test_seven_of_ten_needs_five_questions_three_of_them_in_a_new_setting(self):
-        first = window(6, 2, 1, 1)                              # 0.65
+        first = window(6, 2, 1, 1)
         self.assertIsNone(mastery.retry_transfer_needed(first, 4))
         self.assertEqual(mastery.retry_transfer_needed(first, 5), 3)
 
     def test_more_questions_in_a_new_setting_can_hurt_so_the_search_starts_at_none(self):
-        # One wrong transfer answer is too little to count on its own; a right one beside it would make the transfer
-        # term a half and pull mastery down.
         thin = window(5, 1, 0, 1)
         self.assertEqual(mastery.retry_transfer_needed(thin, 4), 0)
         plain = mastery.composite(thin + [1] * 4)
@@ -250,8 +242,6 @@ class RetryTransferNeeded(unittest.TestCase):
 
 
 class Outlook(unittest.TestCase):
-    """What perfect answers could still do for a concept that is not complete."""
-
     def test_none_once_the_concept_is_complete(self):
         self.assertIsNone(mastery.outlook(window(8, 0, 2, 0), True))
 
@@ -274,12 +264,11 @@ class Outlook(unittest.TestCase):
         self.assertEqual(found["perfect_quizzes_needed"], 2)
 
     def test_a_review_that_completes_even_with_one_miss(self):
-        found = mastery.outlook([1, 1, 1], False)               # capped at 0.79: too few answers
+        found = mastery.outlook([1, 1, 1], False)
         self.assertEqual(found["review"]["completes_with"], "4 of 5 with the transfer question right")
         self.assertEqual(found["retry"]["n_transfer"], 0)
 
     def test_two_passed_quizzes_are_enough_whatever_the_window_holds(self):
-        # The second pass in a row completes the concept.
         all_wrong = window(0, 20)
         self.assertEqual(mastery.outlook(all_wrong, False)["perfect_quizzes_needed"], 2)
         self.assertEqual(mastery.outlook(all_wrong, False, review_n=1)["perfect_quizzes_needed"], 2)

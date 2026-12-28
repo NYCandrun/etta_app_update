@@ -52,7 +52,7 @@ EXCLUDE_DIRS = {"__pycache__", "node_modules"}
 EXCLUDE_FILES = {".DS_Store"}
 EXCLUDE_GLOBS = ("*.pyc", "*.pyo")
 SKILL_ROOT_EXCLUDE_DIRS = {"evals"}                  # as skill-creator's package_skill.py
-DEV_DIRS = {"tests", "tools", "docs", "dist"}        # never shipped, at any depth
+DEV_DIRS = {"tests", "tools", "docs", "dist"}
 DEV_FILE_GLOBS = ("test_*.py",)
 REQUIRED = (".claude-plugin/plugin.json", "README.md", SKILL_REL + "/SKILL.md",
             SKILL_REL + "/" + ENGINE_REL, SKILL_REL + "/data/placement.json",
@@ -73,7 +73,6 @@ class Refused(Exception):
 # --- what goes in ------------------------------------------------------------------------
 
 def excluded(rel):
-    """True for a file that goes in no package (a build leftover or a skill eval). `rel` is its path in the plugin."""
     parts = rel.split("/")
     if any(part in EXCLUDE_DIRS for part in parts[:-1]):
         return True
@@ -86,7 +85,6 @@ def excluded(rel):
 
 
 def collect(plugin_dir, out_dir):
-    """[(path relative to the plugin, absolute path)] sorted by path, after the layout checks."""
     problems = []
     plugin_dir = os.path.realpath(plugin_dir)
     if not os.path.isdir(plugin_dir):
@@ -160,7 +158,6 @@ def check_manifest(plugin_dir):
 
 
 def engine_version(plugin_dir):
-    """SKILL_VERSION in ettalib/constants.py, or None when it cannot be read."""
     path = os.path.join(plugin_dir, *(SKILL_REL + "/scripts/ettalib/constants.py").split("/"))
     try:
         with open(path, encoding="utf-8") as handle:
@@ -173,7 +170,6 @@ def engine_version(plugin_dir):
 # --- the skill validator -------------------------------------------------------------------
 
 def frontmatter(text):
-    """Top-level keys of a SKILL.md frontmatter as {key: text}, or None if there is none."""
     match = re.match(r"^---\n(.*?)\n---", text, re.DOTALL)
     if not match:
         return None
@@ -243,7 +239,6 @@ def extra_skill_files(skill_dir):
 
 
 def builtin_validate(skill_dir):
-    """Problems with SKILL.md under the validator's rules."""
     path = os.path.join(skill_dir, "SKILL.md")
     try:
         with open(path, "rb") as handle:
@@ -282,8 +277,6 @@ def builtin_validate(skill_dir):
 
 
 def validate_skill(skill_dir, validator, by_option=True):
-    """Run the built-in check, then the outside validator (`validator`: its path, "none", or None when
-    nothing was named; `by_option` is False when the environment named it). Returns a line for the report."""
     problems = builtin_validate(skill_dir)
     if problems:
         raise Refused(["SKILL.md fails validation: " + p for p in problems])
@@ -308,7 +301,6 @@ def validate_skill(skill_dir, validator, by_option=True):
 # --- the curriculum is the build of its source ----------------------------------------------
 
 def check_curriculum(skill_dir):
-    """(number of data files, the build's notes). Refused when the shipped data differs from a fresh build."""
     data = os.path.join(skill_dir, "data")
     shipped_dir = os.path.join(data, "curriculum")
     if not os.path.isdir(shipped_dir) or not os.path.isfile(os.path.join(data, "placement.json")):
@@ -353,7 +345,6 @@ def same_bytes(a, b):
 # --- writing ---------------------------------------------------------------------------------
 
 def write_zip(path, entries):
-    """entries: [(name in the archive, source file, mode)], written in the order given."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, source, mode in entries:
             info = zipfile.ZipInfo(name, date_time=ZIP_TIME)
@@ -370,7 +361,6 @@ def mode_for(rel_in_skill):
 
 
 def build(plugin_dir=DEFAULT_PLUGIN_DIR, out_dir=DEFAULT_OUT, validator=None, say=print):
-    """Check, then write the packages. Returns {file name: (size, entries, sha256)}."""
     plugin_dir = os.path.abspath(plugin_dir)
     out_dir = os.path.abspath(out_dir)
     by_option = bool(validator)

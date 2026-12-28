@@ -49,8 +49,6 @@ def _standing(state, cur, request, today):
 
 
 def spent(state, request):
-    """Whether this is a test-out request whose concept has since been quizzed. A stored list can still
-    hold one."""
     return request.get("kind") == "testout" and store.row(state, request.get("id"))["attempts"] > 0
 
 
@@ -60,7 +58,7 @@ def _waiting(state):
 
 
 def add(home, state, cur, cid, kind, today, now, skip_prerequisites=False):
-    """Put a request on the list and save it. A lesson and a test-out on one concept replace each other."""
+    """A lesson and a test-out on one concept replace each other."""
     requests = _waiting(state)
     if any(item.get("id") == cid and item.get("kind") == kind
            and bool(item.get("skip_prerequisites")) == skip_prerequisites for item in requests):
@@ -106,7 +104,7 @@ def drop(state, cid, kind):
 
 
 def unquizzed(state, cur):
-    """The concepts with a request and no recorded quiz yet. Call this before grading a quiz, for `drop_met`."""
+    """Call this before grading a quiz, for `drop_met`."""
     return [item.get("id") for item in state.get("requests") or []
             if isinstance(item, dict) and cur.has(item.get("id"))
             and store.row(state, item["id"])["attempts"] == 0]

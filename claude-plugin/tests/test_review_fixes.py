@@ -32,7 +32,6 @@ def at(text):
 
 
 def day(n, hour=15):
-    """An ISO time n days after START."""
     return (at(START) + timedelta(days=n, hours=hour - 15)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -62,7 +61,6 @@ class HomeCase(unittest.TestCase):
         return os.path.join(self.home, *parts)
 
     def commit_row(self, when, cid="alg_001", **fields):
-        """One load, change and commit, as a separate command would do it."""
         state = store.load(self.home)
         row = store.row(state, cid)
         row.update(fields)
@@ -112,7 +110,6 @@ class TailWithAHole(HomeCase):
         code, doctor = self.etta("doctor", now=day(6, 18))
         self.assertIn("hole in the history log", doctor["home"]["state"])
         self.assertIs(doctor["healthy"], False)
-        # The next save records the whole state, so the log can rebuild it again.
         self.commit_row(day(6, 19), cid="alg_009", attempts=1)
         self.assertTrue(json.loads(open(self.day_files()[-1]).read().splitlines()[-1]).get("full"))
         self.assertNotIn("_log_gap", store.load(self.home))
@@ -132,18 +129,17 @@ class TailWithAHole(HomeCase):
         self.assertNotIn("_log_gap", loaded)
 
     def test_a_second_hole_after_a_whole_state_event_does_not_throw_that_event_away(self):
-        # A hole on each side of a whole-state event, which alone holds everything up to its own change.
         self.build_six_days()
         with open(self.path("backups", "state-%s.json" % day(2)[:10]), "rb") as handle:
             old_snapshot = handle.read()
         before_hole = store.load(self.home)
-        before_hole["_history_behind"] = True          # day 7's event records the whole state
+        before_hole["_history_behind"] = True
         store.set_row(before_hole, "alg_007", dict(store.row(before_hole, "alg_007"), attempts=7))
         store.commit(self.home, before_hole, "test", {}, now=at(day(7)))
         for n in range(8, 11):
             self.commit_row(day(n), cid="alg_%03d" % n, attempts=n)
         with open(self.path("state.json"), "wb") as handle:
-            handle.write(old_snapshot)                 # seq 2
+            handle.write(old_snapshot)
         future = time.time() + 3600
         os.utime(self.path("state.json"), (future, future))
         for lost in (3, 9):
@@ -158,7 +154,6 @@ class TailWithAHole(HomeCase):
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
 
     def drop_patch(self, n):
-        """Take the patch out of the one event of day n's file. Returns the event's number."""
         (path,) = [path for path in self.day_files() if path.endswith(day(n)[:10] + ".jsonl")]
         with open(path, encoding="utf-8") as handle:
             (line,) = handle.read().splitlines()
@@ -183,7 +178,7 @@ class TailWithAHole(HomeCase):
     def test_past_an_event_without_its_patch_a_whole_state_event_is_a_new_start(self):
         self.build_six_days()
         before_hole = store.load(self.home)
-        before_hole["_history_behind"] = True          # day 7's event records the whole state
+        before_hole["_history_behind"] = True
         store.set_row(before_hole, "alg_007", dict(store.row(before_hole, "alg_007"), attempts=7))
         store.commit(self.home, before_hole, "test", {}, now=at(day(7)))
         self.commit_row(day(8), cid="alg_008", attempts=8)
@@ -197,8 +192,6 @@ class TailWithAHole(HomeCase):
 
 
 class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
-    """The newest lesson's event has lost its patch: a history without it says the lesson was never done."""
-
     def setUp(self):
         super().setUp()
         self.assertEqual(self.etta("placement", "skip", now=day(0, 16))[0], 0)
@@ -327,7 +320,7 @@ class MissingMarker(HomeCase):
         self.assertTrue(os.path.isfile(self.path("etta.json")))
 
     def test_init_points_back_to_the_record(self):
-        os.remove(self.path("state.json"))       # only the log and backups are left
+        os.remove(self.path("state.json"))
         with self.assertRaises(EttaError) as caught:
             store.init_home(self.home, SETTINGS, LEARNER)
         self.assertEqual(caught.exception.code, "E_ALREADY_INITIALIZED")
@@ -352,7 +345,6 @@ class WorkingCopies(HomeCase):
         missing = {item["missing"]: item["count"] for item in whole["left_out"] if "missing" in item}
         self.assertEqual(missing, {"quiz_records": 1})
         self.assertIs(whole["complete"], False)
-        # A working copy: the state and today's day file only.
         for path in self.day_files()[:-1]:
             os.remove(path)
         out = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
@@ -396,13 +388,12 @@ class WorkingCopies(HomeCase):
         self.assertIn("quizzes/2026-12/%s.json" % QUIZ_ID, caught.exception.fix)
 
     def test_a_new_day_file_on_a_day_that_already_has_events_is_warned_about(self):
-        self.commit_row(day(1, 9), attempts=1)            # the learner's day file for day 1
+        self.commit_row(day(1, 9), attempts=1)
         today_file = self.day_files()[-1]
-        os.remove(today_file)                              # a working copy made without it
+        os.remove(today_file)
         state = self.commit_row(day(1, 10), attempts=2)
         self.assertEqual(len(state["_warnings"]), 1)
         self.assertIn("instead of copying it over", state["_warnings"][0])
-        # An ordinary first change of a new day.
         state = self.commit_row(day(2, 9), attempts=3)
         self.assertNotIn("_warnings", state)
 
@@ -540,11 +531,9 @@ class PublicPageCounts(unittest.TestCase):
 
     @staticmethod
     def said(number):
-        """A count as the pages write it: 1,650."""
         return "{:,}".format(number)
 
     def word(self, number):
-        """A small count as a word, as the pages write the number of subjects."""
         (word,) = [word for word, value in NUMBER_WORDS.items() if value == number]
         return word
 
@@ -572,7 +561,6 @@ class PublicPageCounts(unittest.TestCase):
                    said(totals["projects"])),
                 "Every one of the %s concepts is written out the same way." % said(totals["concepts"])):
             self.assertIn(line, self.readme)
-        # Nowhere does the page give another number for one of these counts.
         for pattern, key in ((r"\*\*([\d,]+)\*\* concepts \|", "concepts"),
                              (r"([\d,]+) concepts in ", "concepts"),
                              (r"one of the ([\d,]+) concepts", "concepts"),
@@ -634,7 +622,6 @@ class PublicPageCounts(unittest.TestCase):
                           for subject in self.subjects])
 
     def test_the_public_pages_say_nothing_of_testing(self):
-        # Tests, bug reports and the like stay in this repository, off the public pages.
         said = re.compile(r"\{\{tests\}\}|\btest (suite|run)|\btests\b|\b(is|not|un) ?tested\b|\bsimulations\b|\baudit"
                           r"|\bbugs?\b|\bmeasured\b|only the first steps", re.I)
         for name in sorted(os.listdir(PUBLIC_DIR)):
@@ -655,7 +642,6 @@ class PublicPageCounts(unittest.TestCase):
 
     @staticmethod
     def file_of(domain):
-        """The name of the built file that holds a subject, without its ending."""
         folder = os.path.join(_paths.DATA_DIR, "curriculum")
         for name in sorted(os.listdir(folder)):
             if name == "index.json" or not name.endswith(".json"):

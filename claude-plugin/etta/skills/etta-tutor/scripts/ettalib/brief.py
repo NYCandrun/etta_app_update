@@ -1,7 +1,4 @@
-"""The tutoring brief: what the tutor reads before teaching or quizzing one concept.
-
-It never changes the state and never writes a file; of the learner's files it reads only the quiz records.
-"""
+"""The tutoring brief: what the tutor reads before teaching or quizzing one concept."""
 
 import copy
 import math
@@ -89,11 +86,9 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     lead = relearn or reteach or refresh or (after_check and purpose in LESSON_PURPOSES + ("review",))
 
     mistakes = _mistakes_shown(row, lead)
-    # A prerequisite never started that keeps this concept locked is already named under learner.blocked_by.
     shaky = [item for item in _shaky_prerequisites(state, cur, cid, today)
              if not (item["reason"] == "not started" and item["id"] in info["blocked_by"])]
     struggle = session.struggling(state, cur, cid)
-    # `places` caches the answers of _capstone_places, which _learner and _route share.
     situation = {"relearn": relearn, "reteach": reteach, "refresh": refresh, "capstone": capstone,
                  "last": last, "for": for_concept, "today": today, "after_check": after_check,
                  "warm_start": _warm_start(state, cur, cid, row, home), "testout": testout,
@@ -134,7 +129,6 @@ def _band(state, cur, cid, today, row, testout, after_check):
 
 
 def _mistakes_shown(row, lead):
-    """The newest few recorded mistakes in full and, for a re-teach (`lead`), the older ones in a short form."""
     mistakes = [_mistake(mistake) for mistake in row["mistakes"][:C.MISTAKES_IN_BRIEF]]
     if lead:
         mistakes += [_mistake(mistake, short=True)
@@ -169,7 +163,7 @@ def leads_to(state, cur, cid, today):
 
 
 def _mistake(mistake, short=False):
-    """One stored mistake, its fields put back in reading order (saved JSON is alphabetical)."""
+    """The fields are put back in reading order (saved JSON is alphabetical)."""
     out = {field: mistake.get(field) for field in MISTAKE_FIELDS}
     out["day"] = _day(out["date"])
     if short:
@@ -198,7 +192,6 @@ def _concept(state, cur, cid, concept, today, capstone):
     out["error_patterns"] = concept["error_patterns"]
     prerequisites = concept["prerequisites"]
     if capstone:
-        # A capstone rests on most of its subject: the plan lists the modules instead.
         out["n_prerequisites"] = len(prerequisites)
     else:
         found = session.statuses(state, cur, today, ids=prerequisites[:PREREQS_SHOWN])
@@ -258,7 +251,6 @@ def _dated(entry):
 
 
 def _with_score(entry, record, cid):
-    """Add the "score" in answers ("8 of 10") to a `recent` entry. From the percent alone, a tutor makes up a count."""
     score = record.get("score") if isinstance(record.get("score"), dict) else {}
     right, total = score.get("correct"), score.get("total")
     if record.get("kind") in MULTI_CONCEPT_KINDS:
@@ -269,7 +261,7 @@ def _with_score(entry, record, cid):
 
 
 def _share(record, cid):
-    """(right, counted) for this concept's questions in a quiz on several; (0, 0) when a result is missing."""
+    """(right, counted) for this concept's questions in a quiz on several."""
     results = {r.get("id"): r for r in record.get("results") or [] if isinstance(r, dict)}
     mine = [q for q in record.get("questions") or [] if isinstance(q, dict) and q.get("concept_id") == cid]
     if not all(q.get("id") in results for q in mine):
@@ -296,8 +288,6 @@ def _placed_by(records, cur, row):
 
 
 def _last_quiz(records, row, cid):
-    """The last recorded quiz on this concept, or None: {"date", "percent"}, the date alone when the record is
-    not found."""
     quiz_id = row.get("last_quiz")
     if not quiz_id:
         return None
@@ -432,8 +422,7 @@ def _route(state, cur, cid, today, places):
 
 
 def _capstone_places(state, cur, capstone, places):
-    """The concepts a pass on this capstone's test-out would place, and the capstone itself unless it depends on a
-    later subject. `places` is the cache."""
+    """The concepts a pass on this capstone's test-out would place. `places` is the cache."""
     if capstone not in places:
         found = set(placement.subject_credit_ids(state, cur, capstone))
         if capstone not in placement.subject_left_out(cur, capstone, state)["ids"]:
@@ -443,7 +432,6 @@ def _capstone_places(state, cur, capstone, places):
 
 
 def _open_testout(state, cur, domain, today):
-    """The capstone whose test-out can place this subject today, else None."""
     capstone = session.subject_testout(state, cur, domain)
     return None if capstone and session.testout_waits(state, cur, capstone, today) else capstone
 
@@ -483,11 +471,10 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     if missed_twice:
         plan["missed_twice_today"] = True
     if purpose == "testout":
-        # A test-out claims the concept is already known, so it is never pitched at beginner level.
         pitch = _at_least(pitch, "mid")
         n_questions, mix = _testout_plan(state, cur, cid, row, plan, notes, situation, n_questions, mix)
     elif purpose == "check":
-        pitch = "mid"       # the concept itself, not beyond it
+        pitch = "mid"
         target = _check_target(state, cur, cid, situation["for"])
         if target:
             plan["for"] = target
@@ -568,7 +555,6 @@ def _one_band_down(pitch, purpose, row, capstone):
 
 
 def _retry_plan(row, info, mistakes, notes, have_transfer):
-    """(n_questions, mix) of a retry. Adds to `notes`."""
     attempted = row["attempts"] > 0
     if not attempted:
         return RETRY_TARGET, dict(QUIZ_MIX["retry"])
@@ -701,8 +687,7 @@ def _credit_note(cur, cid, credited):
 
 
 def _would_unlock(state, cur, cid, placed, today):
-    """Titles of the concepts that would become available if those in `placed` were held. Concepts of later
-    subjects than `cid`'s come first."""
+    """Concepts of later subjects than `cid`'s come first."""
     trial = dict(state)
     trial["concepts"] = copy.deepcopy(state.get("concepts") or {})
     for each in placed:
@@ -753,7 +738,6 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
     if situation["relearn"]:
         plan["relearn"] = True
         if not situation["after_check"]:
-            # After a failed check the note above is the whole instruction.
             notes.append("Re-teach from the recorded mistakes first: for each one, show where it goes wrong "
                          "and the right method, then a fresh example; then a review quiz.")
     elif situation["reteach"]:
@@ -869,8 +853,6 @@ def _correct_needed(total):
 
 
 def _module_titles(cur, domain, skip=()):
-    """The subject's module titles in order, leaving out a module that holds only its capstone or concepts in
-    `skip`."""
     titles = []
     for entry in cur.domains():
         if entry["domain"] != domain:
@@ -932,13 +914,12 @@ def _at_most(band, ceiling):
 
 
 def _date_of(quiz_id):
-    """The date a quiz id carries ("q-YYYYMMDD-..."), as "YYYY-MM-DD", or None."""
+    """The date a quiz id carries ("q-YYYYMMDD-...")."""
     stamp = str(quiz_id)[2:10]
     return "%s-%s-%s" % (stamp[:4], stamp[4:6], stamp[6:8]) if stamp.isdigit() else None
 
 
 def _day(value, weekday=True):
-    """"Tuesday, January 5" for "YYYY-MM-DD" ("January 5" without the weekday); None when it is not a date."""
     when = clock.parse_date(value)
     if when is None:
         return None
@@ -971,7 +952,7 @@ def _percent(fraction):
 
 
 def _without_empty(value):
-    """A copy with None, "", [] and {} removed at every depth. 0 and False are kept."""
+    """0 and False are kept."""
     if isinstance(value, dict):
         cleaned = {key: _without_empty(item) for key, item in value.items()}
         return {key: item for key, item in cleaned.items() if item not in (None, "", [], {})}

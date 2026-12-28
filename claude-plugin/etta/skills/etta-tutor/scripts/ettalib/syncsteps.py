@@ -1,9 +1,8 @@
-"""The steps `sync next` prints so that the tutor can read and write the store (the shared learner
-record's database): the exact form of each step, the files a read saves, the retry key and the limits of
-each write call, and what a refusal means. Nothing here calls the store.
+"""The steps `sync next` prints so that the tutor can read and write the store (the shared learner record's
+database). Nothing here calls the store.
 
-A read or a write is built in two forms: a generic operation that any artifact tool can make, and
-Claude Code's exact tool and arguments (code_tool, code_args). for_surface keeps the one to print.
+A read or a write is built in two forms: a generic operation that any artifact tool can make, and Claude Code's exact
+tool and arguments (code_tool, code_args). for_surface keeps the one to print.
 """
 
 import hashlib
@@ -26,12 +25,12 @@ STEP_READY = "ready"
 OP_LIST = "list"
 OP_QUERY = "query"
 OP_GET = "get"
-OP_WRITE = "write"      # documents from files, all of them or none
+OP_WRITE = "write"
 
 NEW = "new"             # the expected version of a document that must not exist yet (create-only)
 
-SURFACE_CODE = "code"   # Claude Code: the step's code_tool and code_args are called exactly as printed
-SURFACE_CHAT = "chat"   # a claude.ai chat: the generic form, made with the chat's own artifact tool
+SURFACE_CODE = "code"   # Claude Code
+SURFACE_CHAT = "chat"   # a claude.ai chat
 SURFACES = (SURFACE_CODE, SURFACE_CHAT)
 
 # Claude Code's artifact tools, by the short names their schemas give them.
@@ -46,7 +45,6 @@ QUERY_OPERATORS = ("==", "!=", "<", "<=", ">", ">=", "in", "not-in", "array-cont
                    "eq", "ne", "lt", "lte", "gt", "gte")
 _VALUE_LIST_OPERATORS = ("in", "not-in")
 
-# What the tutor runs after a step, with the text in angle brackets filled in.
 THEN_NEXT = "sync next"
 THEN_SAVED = "sync next --saved <the file the read saved>"
 IF_MORE = "sync next --saved <the file the read saved> --cursor <the nextCursor the reply gives>"
@@ -70,8 +68,7 @@ def list_step(artifact, collection, cursor=None, then=THEN_SAVED, if_more=IF_MOR
 
 def query_step(artifact, collection, where, cursor=None, then=THEN_SAVED, if_more=IF_MORE,
                if_nothing=IF_NOTHING_SAVED):
-    """A read of the documents in `collection` that match every filter in `where`, a list of [field,
-    operator, value]. A page after the first must repeat the same `where`."""
+    """A page after the first must repeat the same `where`."""
     _check_artifact(artifact)
     _check_collection(collection)
     filters = _checked_where(where)
@@ -97,7 +94,6 @@ def query_steps(artifact, collection, field, values, also=(), then=THEN_SAVED, i
 
 
 def split_values(values, size=None):
-    """`values` without repeats, in their first order, in groups of at most `size`."""
     size = C.STORE_IN_FILTER_MAX_VALUES if size is None else size
     if isinstance(size, bool) or not isinstance(size, int) or size < 1:
         raise ValueError("a group holds at least one value, not %r" % (size,))
@@ -181,14 +177,11 @@ def ready_step(**fields):
     return out
 
 
-# The fields of a step's generic form. CODE_FIELDS say the same for Claude Code's tool.
 GENERIC_FIELDS = ("documents", "retry_key", "collection", "where", "limit", "path", "cursor", "save_to_file")
 CODE_FIELDS = ("code_tool", "code_args")
 
 
 def for_surface(step, surface):
-    """The step as printed for one surface, with only that surface's form of the operation. step.json keeps
-    both."""
     if surface not in SURFACES:
         raise ValueError("a surface is one of %s, not %r" % (", ".join(SURFACES), surface))
     if not isinstance(step, dict):
@@ -268,7 +261,6 @@ def _copy(value):
 # --- store paths ----------------------------------------------------------------------------------
 
 def _segments(path):
-    """The parts of a store path between its slashes, or None when it is not a plain path."""
     if not isinstance(path, str) or not path or path.startswith("/") or path.endswith("/"):
         return None
     parts = path.split("/")
@@ -305,8 +297,6 @@ def _is_head_path(path):
 # --- the documents of a save ------------------------------------------------------------------------
 
 def planned_document(path, from_file, expect_version, content):
-    """One document of a save, in the form write_step takes. `content` is what the engine wrote to
-    `from_file`."""
     if isinstance(content, str):
         content = content.encode("utf-8")
     if not isinstance(content, (bytes, bytearray)):
@@ -359,8 +349,7 @@ _RETRY_KEY = re.compile(r"%s[0-9a-f]{%d}" % (re.escape(RETRY_KEY_PREFIX), RETRY_
 
 
 def compute_retry_key(documents):
-    """The retry key of a write call. The same documents (path, expected version and file SHA-256) give the
-    same key, in whatever order they come."""
+    """The same documents (path, expected version and file SHA-256) give the same key, in whatever order they come."""
     if not isinstance(documents, (list, tuple)) or not documents:
         raise ValueError("a retry key is for a call of at least one document")
     checked = [_checked_document(item, need_file=False, need_hash=True, need_bytes=False) for item in documents]
@@ -453,7 +442,6 @@ def stated_call_limit(first_line):
 
 
 def _whole_number(value):
-    """An integer from an integer or a whole double, else None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -531,8 +519,6 @@ _KEYWORDS = (
 
 
 def classify_refusal(first_line):
-    """The kind of refusal (a key of REFUSAL_WORDS) for the first line of a store's error: by the error code it names,
-    else by an HTTP status, else by the words used."""
     line = _first_line(first_line).lower()
     if not line:
         return UNKNOWN
@@ -557,7 +543,6 @@ def refusal_code(first_line):
 
 
 def _first_line(text):
-    """The first line of a store's error that is not blank, without quotes around it."""
     if not isinstance(text, str):
         return ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -576,7 +561,6 @@ _UNREADABLE = object()
 
 
 def read_saved(path, collection=None, allow_too_large=False):
-    """What parse_saved returns for a file an artifact tool saved, with "file", the file's absolute path."""
     if not isinstance(path, str) or not path:
         raise ValueError("a saved file is given by its path, not %r" % (path,))
     try:
@@ -592,16 +576,12 @@ def read_saved(path, collection=None, allow_too_large=False):
 
 
 def parse_saved(raw, name="the saved file", collection=None, allow_too_large=False):
-    """The documents in the bytes of a saved file: one JSON object a line with id, data, version and
-    updatedAt, or one JSON value holding one or a list of them.
+    """The documents in the bytes of a saved file: one JSON object a line with id, data, version and updatedAt, or
+    one JSON value holding one or a list of them. A line with tooLarge and no data is a document the store would not
+    send back in a listing.
 
-    A line with tooLarge and no data is a document the store would not send back in a listing. That
-    raises E_SYNC_TOO_LARGE, whose `documents` lists the paths, unless `allow_too_large`.
-
-    Returns {"documents": [{"id", "path", "data", "version", "updatedAt"}], "skipped" (how many other
-    lines there were), "summaries" (how many of those were only a tool's summary), "too_large" (the
-    paths), "bytes"}. "path" is None when the tool gave a bare id and no `collection` is given;
-    "version" is a whole number from 1, or None."""
+    Returns {"documents": [{"id", "path", "data", "version", "updatedAt"}], "skipped" (how many other lines there
+    were), "summaries" (how many of those were only a tool's summary), "too_large" (the paths), "bytes"}."""
     if isinstance(raw, str):
         raw = raw.encode("utf-8")
     if not isinstance(raw, (bytes, bytearray)):
@@ -655,8 +635,8 @@ def _left_out(too_large, name):
 
 
 def newest_by_id(reads):
-    """The documents of one or more parsed reads, by id. Of an id read more than once (pages read while a
-    save landed), the highest version wins, and of equal versions the one read last."""
+    """Of an id read more than once (pages read while a save landed), the highest version wins, and of equal versions
+    the one read last."""
     if isinstance(reads, dict):
         reads = [reads]
     out = {}
@@ -802,5 +782,4 @@ def _reason_to_keep(read, path, rec, protected):
 
 
 def _real(path):
-    """The path in a form that can be compared: links followed and, on Windows, in lower case."""
     return os.path.normcase(os.path.realpath(os.path.abspath(path)))

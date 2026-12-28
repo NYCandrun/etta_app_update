@@ -1,8 +1,5 @@
-"""The instructions Claude follows (SKILL.md, references/, commands/, agents/) and the pages in public/ name only
-what the engine and the package have, and still state the rules a tutor must act on.
-
-These tests show that the words are there, not that a tutor acts on them: tools/teaching_check tries that.
-"""
+"""The instructions Claude follows (SKILL.md, references/, commands/, agents/) and the pages in public/ name only what
+the engine and the package have, and still state the rules a tutor must act on."""
 
 import ast
 import glob
@@ -22,7 +19,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from test_hardening import code_names, codes_in, engine_files, error_sites, parse  # noqa: E402
 
-REPLIES = os.path.join(_paths.DESIGN_DIR, "REPLIES.md")       # the reply contract, with every error code
+REPLIES = os.path.join(_paths.DESIGN_DIR, "REPLIES.md")
 
 
 def _engine():
@@ -59,7 +56,6 @@ def docs():
 
 
 def code_spans(text):
-    """Inline code spans and the lines of fenced blocks."""
     spans = []
     for block in re.findall(r"```[^\n]*\n(.*?)```", text, re.DOTALL):
         spans.extend(line for line in block.split("\n") if line.strip())
@@ -200,7 +196,6 @@ class ErrorCodes(unittest.TestCase):
         self.assertEqual(sorted(set(listed) - self.RAISED), [], "listed and not raised")
 
     def test_codes_the_tutor_must_act_on_are_in_the_table(self):
-        # The codes whose right response is not obvious from the reply's `fix` alone.
         table = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## When things go wrong", 1)[1]
         for code in ("E_BUSY", "E_ANSWERS_IN", "E_TESTOUT_LIMIT", "E_TESTOUT_TOO_FAR", "E_PENDING_CORRUPT",
                      "E_BAD_JUDGMENT", "E_STATE_UNRECOVERABLE", "E_UNKNOWN_QUIZ",
@@ -396,7 +391,8 @@ class Onboarding(unittest.TestCase):
 
 
     def test_what_ap_calculus_asks_for_waits_on_calculus_alone(self):
-        # A request does not bring in a topic's prerequisites, so the list has to name them all.
+        # A request does not bring in a topic's prerequisites, so the list has to name all that
+        # Calculus does not cover.
         from ettalib import constants, curriculum
         cur = curriculum.default()
         text = " ".join(read(os.path.join(SKILL_DIR, "references", "onboarding.md")).split())
@@ -404,8 +400,8 @@ class Onboarding(unittest.TestCase):
         named = list(dict.fromkeys(named))
         self.assertEqual(named, ["diffeq_001", "diffeq_002", "diffeq_004", "diffeq_005", "diffeq_008", "diffeq_010",
                                  "precalc_013", "precalc_014"])
-        asked = sorted(named, key=cur.position)       # the engine serves each once its prerequisites are held
-        self.assertGreaterEqual(constants.REQUESTS_KEPT - len(asked), 4)      # and leave room for the learner's own
+        asked = sorted(named, key=cur.position)
+        self.assertGreaterEqual(constants.REQUESTS_KEPT - len(asked), 4)      # leaves room for the learner's own
         calculus = cur.domain_concepts("single_variable_calculus")
         route = set(calculus) | {need for cid in calculus for need in cur.ancestors(cid)}
         for place, cid in enumerate(asked):
@@ -517,8 +513,6 @@ class Decisions(unittest.TestCase):
 
 
 class WorkedQuizExample(unittest.TestCase):
-    """A tutor copies the examples in quizzes.md and judging.md, so they must obey the rules beside them."""
-
     @classmethod
     def setUpClass(cls):
         from ettalib import constants, grading
@@ -535,7 +529,6 @@ class WorkedQuizExample(unittest.TestCase):
 
     @classmethod
     def example(cls, heading, text=None):
-        """The first fenced JSON example of one section of quizzes.md (or of the text given)."""
         import json
         section = (text or cls.text).split("\n" + heading + "\n", 1)[1].split("\n## ", 1)[0]
         return json.loads(section.split("```json\n", 1)[1].split("```", 1)[0])
@@ -559,7 +552,7 @@ class WorkedQuizExample(unittest.TestCase):
 
     def test_the_example_rubric_keeps_a_wrong_final_answer_under_the_passing_score(self):
         for word in ("rate", "fee"):
-            best = (self.total - self.points_for(word)) / self.total   # everything else right
+            best = (self.total - self.points_for(word)) / self.total
             self.assertLess(best, self.passing_score,
                             "an answer with the wrong %s can score %.2f, which counts as right" % (word, best))
 
@@ -587,8 +580,6 @@ class WorkedQuizExample(unittest.TestCase):
 
 
 def skill_section(heading):
-    """The text of one SKILL.md section, up to the next heading of the same or a higher level, with its whitespace
-    collapsed."""
     text = read(os.path.join(SKILL_DIR, "SKILL.md"))
     marker = "\n" + heading + "\n"
     if marker not in text:
@@ -659,7 +650,6 @@ def reference(name):
 
 
 def reference_section(name, heading):
-    """The text of one section of a reference file, with its whitespace collapsed."""
     text = read(os.path.join(SKILL_DIR, "references", name))
     marker = "\n" + heading + "\n"
     if marker not in text:
@@ -951,7 +941,6 @@ class SharedRecord(unittest.TestCase):
         cls.storage = read(os.path.join(SKILL_DIR, "references", "storage.md"))
 
     def steps(self):
-        """One step of each kind, as `sync next` prints it for Claude Code (the fullest form)."""
         from ettalib import syncsteps
         documents = [{"path": "etta/rec1/p/head", "from_file": os.path.abspath(os.sep + "head.json"),
                       "expect_version": 3, "sha256": "0" * 64},
@@ -1229,7 +1218,6 @@ class Pointers(unittest.TestCase):
         return name if name == "SKILL.md" else "references/" + name.split("/")[-1]
 
     def named(self, name):
-        """The headings of a file and the bold words that open a line of it, in lower case."""
         text = self.raw[name]
         found = re.findall(r"(?m)^#{1,3} (?:\d+\. )?(.+)$", text)
         found += re.findall(r"(?m)^(?:[-|] |\d+\. )?\*\*([^*]+)\*\*", text)
@@ -1273,10 +1261,10 @@ class WhatASittingReads(unittest.TestCase):
     """Limits in bytes, with a little room. Raise one only as a decision, not to fit a sentence in."""
 
     SKILL_MD = 36750
-    FIRST_LESSON = 61000               # SKILL.md and teaching.md
-    FIRST_QUIZ_WRITTEN = 58000         # SKILL.md and quizzes.md
-    FIRST_QUIZ_REVIEWED = 72500        # and judging.md, read when the answers are in
-    A_SHARED_RECORD_SITTING = 15000    # sync.md, on top of the rest
+    FIRST_LESSON = 61000
+    FIRST_QUIZ_WRITTEN = 58000
+    FIRST_QUIZ_REVIEWED = 72500
+    A_SHARED_RECORD_SITTING = 15000
     ONE_REFERENCE = 30000              # characters: where a shell begins to cut what it prints
 
     def size(self, *names):
@@ -1358,11 +1346,10 @@ class ThePublicClaudePage(unittest.TestCase):
         cls.page = " ".join(read(os.path.join(PUBLIC_DIR, "CLAUDE-page.md")).split())
         cls.skill = read(os.path.join(SKILL_DIR, "SKILL.md"))
 
-    # Every quoted phrase in the page must be in one of these.
-    IN_THE_SKILL = ("Voice", "First, every time", "Finding the record")     # headings of SKILL.md
-    IN_A_REFERENCE = {"Folder modes": "storage.md"}                         # heading: its file
-    OF_THE_PAGE = ("When the person wants something else",)                 # the page's own heading
-    SAID_BY_THE_TUTOR = ("Have you used Etta before?",)                     # words SKILL.md gives
+    IN_THE_SKILL = ("Voice", "First, every time", "Finding the record")
+    IN_A_REFERENCE = {"Folder modes": "storage.md"}
+    OF_THE_PAGE = ("When the person wants something else",)
+    SAID_BY_THE_TUTOR = ("Have you used Etta before?",)
     SAID_BY_A_PERSON = ("What is this?",)
 
     def test_every_quoted_phrase_is_accounted_for(self):
@@ -1397,7 +1384,6 @@ class ThePublicClaudePage(unittest.TestCase):
         folders = {os.path.dirname(name) + "/" for name in packaged} | {tool.DOWNLOADS_FOLDER + "/", "etta/"}
         named = set(re.findall(r"`([^`\s]+)`", self.page))
         files = {name for name in named if "/" in name or name.endswith(".md") or name.endswith(".json")}
-        # A repository, a clone of this one, and a learner's folder under each of its names.
         files -= {"NYCandrun/etta_app_update", "~/etta", "~/Etta", "~/Etta-record"}
         self.assertGreaterEqual(len(files), 9)
         for name in sorted(files):
@@ -1430,8 +1416,6 @@ class ThePublicClaudePage(unittest.TestCase):
 
 
 class WhereTheRecordIsKept(unittest.TestCase):
-    """Five descriptions say where a learner's record is kept, and must agree."""
-
     PLACES = re.compile(r"\b(?:kept|keeping the learner's record|lives) in a folder on "
                         r"(?:your own|their) (?:device|computer)\b[^.]*? or in (?:your|their) Claude account\b")
 
@@ -1493,7 +1477,6 @@ class ThePublicIndex(unittest.TestCase):
         cls.packaged = [rel for rel, _path in _package_tool().collect(PLUGIN_DIR, os.path.join(PUBLIC_DIR, "x"))]
 
     def named_as(self, rel):
-        """How the index names one packaged file, or None when it needs no line of its own."""
         name = rel.split("/")[-1]
         if rel in (".claude-plugin/plugin.json", "README.md"):
             return "etta/" + rel
@@ -1508,7 +1491,7 @@ class ThePublicIndex(unittest.TestCase):
         if rel == self.SKILL + "scripts/etta.py":
             return "scripts/etta.py"
         if rel == self.SKILL + "scripts/ettalib/__init__.py":
-            return None                         # empty: it only makes the folder a package
+            return None
         if rel.startswith(self.SKILL + "scripts/ettalib/") or rel.startswith(self.SKILL + "data/curriculum/"):
             return name
         if rel == self.SKILL + "data/placement.json":
@@ -1528,7 +1511,7 @@ class ThePublicIndex(unittest.TestCase):
         named = {"etta/commands/", "etta/agents/", "etta/skills/etta-tutor/", "references/", "scripts/ettalib/",
                  "data/curriculum/"}
         self.assertEqual(sorted(named - self.spans), [])
-        # These hold only files the index names one by one. A new folder is not among them.
+        # These hold only files the index names one by one.
         self.assertEqual(sorted(folder for folder in folders
                                 if not any(("etta/" + folder + "/").endswith(name) for name in named)),
                          ["", ".claude-plugin", "skills/etta-tutor/data", "skills/etta-tutor/scripts"])
@@ -1617,8 +1600,8 @@ class TheReviewersMap(unittest.TestCase):
 
 
 class PlainEnglish(unittest.TestCase):
-    """No review codes or shorthand in what people read. The curriculum is not scanned, because L1 to L5 there are the
-    Lagrange points of physics, nor the research folder, where L1, L3 and so on are line numbers."""
+    """The curriculum is not scanned, because L1 to L5 there are the Lagrange points of physics, nor the research
+    folder, where L1, L3 and so on are line numbers."""
 
     PATTERNS = (
         (re.compile(r"\b(?:QZ|ENG|REC|INST)-[0-9]+\b"), "a review finding code"),

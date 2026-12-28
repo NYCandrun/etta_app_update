@@ -27,7 +27,6 @@ SPREAD = ("alg_001", "alg_006", "alg_019")      # one concept in each module of 
 
 
 def labeled(quiz, wrong):
-    """Judgments for `quiz` that give each wrong answer its own error pattern: `wrong` is {question id: pattern}."""
     out = judgments_for(quiz, tuple(wrong))
     for qid, pattern in wrong.items():
         out["judgments"].setdefault(qid, {}).update(error_pattern=pattern, note="seen in the working")
@@ -35,19 +34,16 @@ def labeled(quiz, wrong):
 
 
 def seen(mistakes):
-    """[(pattern, times seen)] for a row's kept mistakes, in order."""
     return [(mistake["pattern"], mistake.get("count", 1)) for mistake in mistakes]
 
 
 def tagged(quiz, concepts=SPREAD):
-    """`quiz` with every question naming the concept it tests, in turn from `concepts`."""
     return [dict(question, concept_id=concepts[index % len(concepts)])
             for index, question in enumerate(quiz)]
 
 
 @contextlib.contextmanager
 def unwritable(*endings):
-    """Inside the block, a file whose path ends in one of `endings` cannot be written."""
     real = store._write_file
 
     def fail(path, data):
@@ -62,14 +58,12 @@ def unwritable(*endings):
 class Case(AuditCase):
 
     def sit_labeled(self, wrong, cid=FIRST, kind="standard", quiz=None, now=START):
-        """A whole quiz in which each wrong answer gets its own label: `wrong` is {id: pattern}."""
         quiz = standard_quiz() if quiz is None else quiz
         self.new(cid, kind, quiz, now)
         self.submit(answers_for(quiz, tuple(wrong)), now)
         return self.record(labeled(quiz, wrong), now=now)
 
     def reload(self):
-        """Load the state from disk again, as each separate command does."""
         self.state = store.load(self.home)
 
     def record_of(self, quiz_id):
@@ -82,8 +76,6 @@ class Case(AuditCase):
 # --- a relabel, then an amendment ----------------------------------------------------------
 
 class RelabelThenAmend(Case):
-    """A standard quiz, 8 of 10, with q9 and q10 wrong under two different labels."""
-
     def setUp(self):
         super().setUp()
         self.quiz_id = self.sit_labeled({"q9": "first_error", "q10": "second_error"})["quiz_id"]
@@ -122,7 +114,7 @@ class RelabelThenAmend(Case):
         row = self.row()
         noted = {"date": TODAY, "q": "Project: Order Matters", "a": "(project work)",
                  "correct": "(see feedback)", "pattern": "first_error"}
-        row["mistakes"] = store.merge_mistakes([noted], row["mistakes"])     # as a project review does
+        row["mistakes"] = store.merge_mistakes([noted], row["mistakes"])
         store.set_row(self.state, FIRST, row)
         store.commit(self.home, self.state, "project_record", {"project": "alg_proj_01"}, later(minutes=20))
         self.assertEqual(seen(self.row()["mistakes"]), [("first_error", 2), ("second_error", 1)])
@@ -155,8 +147,6 @@ class MistakesFromBeforeTheQuiz(Case):
         self.assertHealthy()
 
     def relabeled_then_a_later_quiz(self):
-        """A quiz with one mistake, a later quiz with two under other labels, then the first
-        quiz's mistake relabeled. Returns the later quiz's id."""
         first = self.sit_labeled({"q9": "first_error"})
         review = self.sit_labeled({"q1": "second_error", "q2": "third_error"}, kind="review",
                                   quiz=choice_quiz("V 122", 5), now=later(days=1))
@@ -188,7 +178,7 @@ class MistakesFromBeforeTheQuiz(Case):
         row = self.row()
         noted = {"date": TODAY, "q": "Project: Order Matters", "a": "(project work)",
                  "correct": "(see feedback)", "pattern": "project_error"}
-        row["mistakes"] = store.merge_mistakes([noted], row["mistakes"])     # as a project review does
+        row["mistakes"] = store.merge_mistakes([noted], row["mistakes"])
         store.set_row(self.state, FIRST, row)
         store.commit(self.home, self.state, "project_record", {"project": "alg_proj_01"}, later(minutes=20))
         self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=40))
@@ -239,9 +229,6 @@ class MistakesFromBeforeTheQuiz(Case):
 
 
 class RelabelThenAmendOnACapstoneTestOut(Case):
-    """A failed test-out on the Algebra capstone: q1 and q2 name alg_001 and are wrong under two
-    labels, q3 (no concept named) is wrong under the first of them, and q4 is wrong too."""
-
     def setUp(self):
         super().setUp()
         quiz = choice_quiz("CT", 10, 2)
@@ -269,10 +256,6 @@ class RelabelThenAmendOnACapstoneTestOut(Case):
 
 
 class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
-    """A failed test-out on the Algebra capstone has a wrong q1 that names alg_001, so alg_001 keeps the mistake. A quiz
-    on alg_001 itself then has two wrong answers. Last, the test-out's q1 is credited, which takes its mistake off
-    alg_001."""
-
     def setUp(self):
         super().setUp()
         quiz = choice_quiz("CT", 10, 2)
@@ -288,7 +271,6 @@ class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("second_error", 1), ("third_error", 1)])
 
     def test_it_does_not_come_back_after_two_separate_corrections_of_the_later_quiz(self):
-        # The later quiz keeps a copy of the row from before it, which still holds first_error.
         self.amend(self.quiz_id, {"q9": KEY_ERROR}, now=later(days=1, hours=2))
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("third_error", 1)])
         self.amend(self.quiz_id, {"q10": KEY_ERROR}, now=later(days=1, hours=3))
@@ -301,10 +283,6 @@ class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
 
 
 class ACorrectionOfATestOutThatPutNoMistakeOnTheConcept(Case):
-    """A quiz on alg_001 has two wrong answers under one label. A failed test-out on the Algebra capstone then has a
-    right q1 that names alg_001, so it keeps a copy of alg_001's mistakes and adds none. Last, the quiz's q9, the
-    label's example, is credited, and the row shows q10."""
-
     def setUp(self):
         super().setUp()
         self.quiz_id = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
@@ -333,8 +311,6 @@ class ACorrectionOfATestOutThatPutNoMistakeOnTheConcept(Case):
 
 
 class RelabelThenAmendOnASheet(Case):
-    """A mixed sheet over three concepts, with two wrong answers on the first of them."""
-
     def setUp(self):
         super().setUp()
         self.concepts = [FIRST, SECOND, "alg_003"]
@@ -352,15 +328,13 @@ class RelabelThenAmendOnASheet(Case):
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("corrected_error", 1)])
 
 
-# --- an answer over the limit --------------------------------------------------------------
-
 class LongAnswer(Case):
 
     def setUp(self):
         super().setUp()
         self.quiz = standard_quiz()
         self.new(quiz=self.quiz)
-        self.long = "Step by step. " * 300 + "So the final answer is 10."      # the conclusion comes last
+        self.long = "Step by step. " * 300 + "So the final answer is 10."
         self.assertGreater(len(self.long), C.ANSWER_MAX_CHARS)
 
     def test_submit_refuses_it_and_writes_nothing(self):
@@ -432,8 +406,6 @@ class RepeatedQuestion(Case):
 
 
 class CapstoneTestOutCoverage(Case):
-    """Warnings only: none of these quizzes is refused."""
-
     def start(self, quiz, cid=CAPSTONE):
         return apart_from_same_place(self.new(cid, "testout", quiz)["warnings"], len(quiz))
 
@@ -467,9 +439,6 @@ class CapstoneTestOutCoverage(Case):
 
 
 class CapstoneTestOutCoverageOnTheShippedCurriculum(Case):
-    """The shipped Algebra has more modules than a test-out has questions. Ten questions can reach ten of them, so a
-    test-out that covers five or more draws no warning."""
-
     cur = curriculum.default()
 
     def quiz_over(self, n_modules, tag):
@@ -492,8 +461,6 @@ class CapstoneTestOutCoverageOnTheShippedCurriculum(Case):
         self.assertEqual(self.new(capstone, "testout", quiz)["warnings"], [same_place(10)])
 
 
-# --- what a second submit is for -------------------------------------------------------------
-
 class SecondSubmit(Case):
 
     def test_the_instructions_say_what_a_second_submit_is_for(self):
@@ -515,14 +482,13 @@ class SecondSubmit(Case):
 # --- the files of an amendment could not be written ------------------------------------------------
 
 class TwoFolders(Case):
-    """The same steps in two folders: the test's own, where a file cannot be written and the command is sent
-    again, and a control folder where nothing fails. The clock is passed in, so that their files can be compared."""
+    """The same steps in two folders: the test's own, where a file cannot be written and the command is sent again, and
+    a control folder where nothing fails."""
 
     AMEND_AT = later(minutes=10)
     AGAIN_AT = later(minutes=25)
 
     def sitting(self):
-        """The quiz that is amended. Returns its record reply."""
         raise NotImplementedError
 
     def setUp(self):
@@ -540,12 +506,10 @@ class TwoFolders(Case):
         self.assertEqual(tree(self.home), tree(self.control_home))
 
     def in_control(self, changes, now=None):
-        """The amendment in the control folder. Returns its reply."""
         return quizflow.amend(self.control_home, store.load(self.control_home), self.cur, self.quiz_id,
                               changes, now or self.AMEND_AT)
 
     def fails(self, changes, *endings):
-        """The amendment in this folder, with the files ending in `endings` unwritable. Returns the error."""
         self.reload()
         with unwritable(*endings):
             error = self.assertRaisesCode("E_WRITE_FAILED", self.amend, self.quiz_id, changes, self.AMEND_AT)
@@ -553,15 +517,12 @@ class TwoFolders(Case):
         return error
 
     def again(self, changes):
-        """The same command sent again, later. Returns its reply."""
         self.reload()
         reply = self.amend(self.quiz_id, changes, self.AGAIN_AT)
         self.reload()
         return reply
 
     def assertSameAsControl(self, reply=None, expected=None):
-        """Every file matches the control folder's byte for byte, and `reply` matches `expected` but for the fields in
-        `passing`."""
         self.assertEqual(tree(self.home), tree(self.control_home))
         if reply is not None:
             passing = ("dirty", "saved_earlier", "minutes_today", "goal_met")
@@ -578,9 +539,6 @@ class TwoFolders(Case):
 
 
 class FailedTestOutAmendedIntoAPass(TwoFolders):
-    """A test-out on alg_010 with seven unstarted prerequisites: 6 of 8, q7 and q8 wrong under
-    one label. Amending q7 makes it a pass that places the prerequisites."""
-
     CHANGE = {"q7": KEY_ERROR}
 
     def sitting(self):
@@ -642,7 +600,6 @@ class FailedTestOutAmendedIntoAPass(TwoFolders):
             self.assertIn("was saved at %s (q7, basis key_error; the result became 7 of 8, 88%%)"
                           % clock.iso(self.AMEND_AT), error.message)
             self.assertIn("Send that same correction again first", error.fix)
-        # The same question with another result is not the saved change either.
         self.assertRefusedUnchanged("E_BAD_AMEND", self.amend, self.quiz_id, {"q7": {"basis": "repeat"}},
                                     self.AGAIN_AT)
         self.again(self.CHANGE)
@@ -701,9 +658,6 @@ class FailedTestOutAmendedIntoAPass(TwoFolders):
 
 
 class FailedSubjectTestOutAmendedIntoAPass(TwoFolders):
-    """A test-out on the Algebra capstone, 7 of 10, every question naming its concept. Amending
-    q1 makes it a pass that places the whole subject."""
-
     CHANGE = {"q1": KEY_ERROR}
 
     def sitting(self):
@@ -739,8 +693,6 @@ class FailedSubjectTestOutAmendedIntoAPass(TwoFolders):
 
 
 class PassAmendedIntoAFail(TwoFolders):
-    """A passed test-out on alg_010, 8 of 10, that a repeated question brings under the pass."""
-
     CHANGE = {"q3": REPEAT}
 
     def sitting(self):
@@ -762,8 +714,6 @@ class PassAmendedIntoAFail(TwoFolders):
 
 
 class StandardQuizAmended(TwoFolders):
-    """A standard quiz, 7 of 10 (a fail), with three wrong answers under one label."""
-
     CHANGE = {"q9": KEY_ERROR}
 
     def sitting(self):
@@ -806,8 +756,6 @@ class StandardQuizAmended(TwoFolders):
 
 
 class MixedSheetAmended(TwoFolders):
-    """A mixed sheet over three concepts, with one wrong answer on each of the first two."""
-
     CHANGE = {"q1": KEY_ERROR}
 
     def sitting(self):
@@ -828,8 +776,6 @@ class MixedSheetAmended(TwoFolders):
 
 
 class RecordingAQuizWhenAFileFails(Case):
-    """`quiz record` writes its files before it saves, so after a failed write the same command starts over."""
-
     def test_a_failed_record_file_is_recorded_again_in_full(self):
         quiz = standard_quiz()
         self.new(quiz=quiz)
@@ -847,12 +793,7 @@ class RecordingAQuizWhenAFileFails(Case):
 
 
 class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
-    """When the save of `quiz record` fails, the quiz's record file is in the folder while the quiz still waits to
-    be recorded."""
-
     def not_saved(self, cid, kind, quiz, wrong):
-        """Sit `quiz` up to a `quiz record` whose save fails after its files are written.
-        Returns (the quiz's id, the judgments to send again)."""
         self.new(cid, kind, quiz)
         self.submit(answers_for(quiz, wrong))
         quiz_id = store.read_pending(self.home)["quiz_id"]
@@ -901,7 +842,6 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
         self.assertHealthy()
 
     def test_a_copy_left_over_from_a_recorded_quiz_does_not_stand_in_the_way(self):
-        # The quiz is recorded; only its copy in progress could not be removed.
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz, ("q9",)))
@@ -910,7 +850,6 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
         store.write_pending(self.home, pending)
         self.reload()
         self.assertEqual(self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=5))["score"]["correct"], 10)
-        # The same holds once a later quiz is the concept's last one.
         store.set_row(self.state, FIRST, dict(self.row(), last_quiz="q-20261221-170000-alg_001",
                                               quiz_ids=["q-20261221-170000-alg_001", quiz_id]))
         store.commit(self.home, self.state, "test_setup", {}, later(minutes=6))
@@ -918,8 +857,6 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
 
 
 class ReplayAfterARepeatedAmendment(replay_support.ReplayCase):
-    """A sitting set aside holds a quiz, its amendment whose record file could not be written, and the repeat."""
-
     def test_the_correction_is_carried_once(self):
         at = replay_support.at
         change = {"q1": dict(KEY_ERROR)}
@@ -940,12 +877,7 @@ class ReplayAfterARepeatedAmendment(replay_support.ReplayCase):
         self.assertHealthy()
 
 
-# --- through the command line ----------------------------------------------------------------
-
 class ThroughTheCommandLine(cli_support.CliCase):
-    """A real failure of the file system: a folder sits where the engine writes the quiz's report. The report is
-    written before the record, so the record is not written either."""
-
     def test_an_amendment_whose_files_cannot_be_written(self):
         self.placed()
         cid = cli_support.FIRST

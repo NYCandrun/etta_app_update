@@ -63,8 +63,7 @@ NOT_REACHED = {
 
 
 def parser_tree(engine):
-    """{command path: {"options": {option: choices or None}, "positionals": [...]}} from the engine's own parser, or
-    None when it cannot be read."""
+    """{command path: {"options": {option: choices or None}, "positionals": [...]}} from the engine's own parser."""
     try:
         done = subprocess.run([sys.executable, "-B", "-c", WALK_PARSER, engine], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=120)
@@ -74,7 +73,6 @@ def parser_tree(engine):
 
 
 def source_codes(engine):
-    """{error code: how many places in the source name it}."""
     found = {}
     paths = [os.path.join(engine, "etta.py")]
     library = os.path.join(engine, "ettalib")
@@ -159,7 +157,6 @@ def _without_shared(argv):
 
 
 def report(recording, engine):
-    """The coverage of a recording, as Markdown."""
     tree = parser_tree(engine) if engine else None
     codes_in_source = source_codes(engine) if engine else {}
     commands, options, values, codes, where = reached(recording, tree)

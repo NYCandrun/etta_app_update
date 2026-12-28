@@ -54,7 +54,6 @@ NOT_RECORDED = [
     "\"written_in_the_engine_folder\".",
 ]
 
-# A masked value is not compared, so a change in it goes unnoticed.
 MASKS = [
     "the modification time of the stand-in lock file in the scenario 'damage: locks, leftovers and things in "
     "the way'. The scenario writes that file itself, to stand for another command that is still running. The "
@@ -70,7 +69,6 @@ def load_scenarios():
 
 
 def play_one(job):
-    """Play one scenario (in a worker process). Returns (name, its recording, surprises, seconds, folder if kept)."""
     name, engine, salt, parent, keep = job
     spec = load_scenarios()[name]
     started = time.time()

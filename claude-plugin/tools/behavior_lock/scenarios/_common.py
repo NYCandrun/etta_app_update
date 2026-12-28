@@ -1,5 +1,3 @@
-"""Helpers shared by several scenario files."""
-
 from lockkit.quizkit import Learner
 
 WEEKLY_VIEWS = (("progress",), ("badges",), ("forecast",), ("mistakes",), ("dashboard",), ("project", "list"))
@@ -7,8 +5,6 @@ WEEKLY_VIEWS = (("progress",), ("badges",), ("forecast",), ("mistakes",), ("dash
 
 def study_day(t, learner, n, new_limit=2, hour=15, minute=0, mixed=True, views=None, domain=None, minutes=None,
               milestone=True):
-    """One day of study: the milestone review if it is due, the day's plan, and on every seventh day the weekly views.
-    Returns what Tutor.study returns."""
     t.day(n, hour=hour, minute=minute)
     status = t.ok("status")
     if milestone and (status.get("milestone") or {}).get("due"):
@@ -22,7 +18,6 @@ def study_day(t, learner, n, new_limit=2, hour=15, minute=0, mixed=True, views=N
 
 
 def capstone_of(t, domain):
-    """(the id of a subject's capstone, the ids of all its concepts)."""
     outline = t.ok("outline", domain)
     capstone, every = None, []
     for module in outline.get("modules") or []:
@@ -34,7 +29,6 @@ def capstone_of(t, domain):
 
 
 def test_out_of(t, domain, marks=None, name_concepts=False):
-    """A test-out on a subject's capstone. With `name_concepts` every question names the concept it tests."""
     capstone, every = capstone_of(t, domain)
     spread = every[::max(1, len(every) // 10)][:10] if name_concepts else None
     return capstone, t.testout(capstone, marks=marks, concept_ids=spread)

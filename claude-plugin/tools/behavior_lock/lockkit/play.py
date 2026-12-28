@@ -1,7 +1,6 @@
 """What a scenario is written with: a Tutor that takes the place of the real tutor (the language model).
 
-It writes the files a tutor writes and runs the engine through its command line, on its own clock. `ok` and
-`refused` say what a scenario expects; when the engine answers otherwise, a "surprise" step is recorded and the
+`ok` and `refused` say what a scenario expects; when the engine answers otherwise, a "surprise" step is recorded and the
 scenario goes on.
 """
 
@@ -28,8 +27,7 @@ class Spec(object):
 
 
 def scenario(name, tz=DEFAULT_TZ, also_tz=(), weight=1):
-    """Register a scenario. `also_tz` names time zones to play it again in, as "<name>@<zone>". `weight` is a rough
-    guess of how long it runs: longer ones are started first."""
+    """`weight` is a rough guess of how long a scenario runs: longer ones are started first."""
     def register(function):
         for zone in (tz,) + tuple(also_tz):
             full = name if zone == tz else "%s@%s" % (name, zone)
@@ -56,7 +54,7 @@ class Tutor(object):
         self.box = sandbox
         self.clock = START
         self.pace = PACE_SECONDS
-        self.home = None            # the current learner's folder
+        self.home = None
         self.device = None          # the syncplay.Device that saves each change, or None
         self.files = 0
         self.sheets = 0
@@ -65,7 +63,6 @@ class Tutor(object):
     # --- time ---------------------------------------------------------------------------------
 
     def day(self, n, hour=15, minute=0):
-        """Move the clock to day `n` (day 0 is the scenario's first day), at this time (UTC)."""
         moment = START.replace(hour=hour, minute=minute) + timedelta(days=n)
         if moment <= self.clock:
             raise ValueError("the clock only moves forward: day %d %02d:%02d is not after %s" % (n, hour, minute, self.clock))
@@ -97,7 +94,6 @@ class Tutor(object):
         return os.path.join(self.home, *parts)
 
     def write(self, content, name=None):
-        """Write one of the tutor's files in the work folder, outside every learner's folder, and return its path."""
         self.files += 1
         path = os.path.join(self.box.work, name or "f%04d.json" % self.files)
         self._write(path, content)
@@ -116,7 +112,6 @@ class Tutor(object):
             handle.write(data)
 
     def put(self, path, content, note=None, mtime=None):
-        """Write a file anywhere in the sandbox. `mtime` (a datetime) sets its time."""
         self._write(path, content)
         if mtime is not None:
             stamp = int(mtime.timestamp()) * 10 ** 9
@@ -133,7 +128,6 @@ class Tutor(object):
         return json.loads(self.read(path))
 
     def change_json(self, path, change, note, indent=1):
-        """Rewrite a JSON file: `change(value)` alters the value in place or returns a new one."""
         value = self.read_json(path)
         changed = change(value)
         value = value if changed is None else changed
@@ -166,7 +160,6 @@ class Tutor(object):
         self.box.touched("the scenario made the link %s" % self.box.rel(path), self.clock)
 
     def did(self, note):
-        """Record that the scenario changed files in some other way; `note` says how."""
         self.box.touched(note, self.clock)
 
     def exists(self, path):
@@ -240,15 +233,11 @@ class Tutor(object):
         self.box.note({"kind": "surprise", "after_command": self.box.commands, "wanted": wanted, "got": got})
 
     def expect(self, condition, what):
-        """Record a surprise unless `condition` holds."""
         if not condition:
             self.surprise(what, got="it did not hold")
         return bool(condition)
 
-    # --- starting a learner -------------------------------------------------------------------------
-
     def begin(self, name="Desk", place=False, profile=None, **settings):
-        """A new learner in the folder `name`: init, then placement skipped unless `place`."""
         self.use(name)
         argv = ["init"]
         values = {"goal_minutes": 30, "days_per_week": 5, "utc_offset": 0}
@@ -275,11 +264,7 @@ class Tutor(object):
 
     def sit(self, cid, kind, quiz=None, marks=None, felt=None, felt_in_file=None, save_first=None, n=None,
             transfers=None):
-        """A whole quiz: quiz new, quiz submit, quiz record. Returns the record's Reply.
-
-        `marks` is {question id: mark} (see quizkit). `felt` goes on the command line, `felt_in_file` in the judgments
-        file. `save_first` names question ids answered and saved before the rest.
-        """
+        """`marks` is {question id: mark} (see quizkit)."""
         marks = dict(marks or {})
         if quiz is None:
             quiz = quizkit.usual(kind, self.new_sheet(), n=n, transfers=transfers)
@@ -302,7 +287,6 @@ class Tutor(object):
         return self.ok(*argv)
 
     def learn(self, cid, marks=None, brief=True, felt=None, **lesson):
-        """A lesson and its first quiz. `lesson` may give rungs, worked and notes (a text)."""
         if brief:
             self.ok("brief", cid, "--for", "lesson")
         self.ok("lesson", "start", cid)
@@ -338,8 +322,6 @@ class Tutor(object):
         return self.sit(cid, "testout", quiz=quiz, marks=marks)
 
     def sheet(self, kind, marks=None, marks_for=None):
-        """Plan and take a mixed or milestone sheet. Returns (concept ids, the record's Reply).
-        `marks_for(concept id, its question ids)` may return marks for that concept's share."""
         planned = self.run("quiz", "plan", "--kind", kind)
         if planned.exit != 0:
             return [], planned
@@ -358,13 +340,8 @@ class Tutor(object):
         quiz = quizkit.sheet(self.new_sheet(), [probe["id"] for probe in probes], 1)
         return self.sit(None, "placement", quiz=quiz, marks=marks)
 
-    # --- a day of study, following the plan -------------------------------------------------------------
-
     def study(self, learner, new_limit=2, mixed=True, most=40, domain=None, minutes=None):
-        """Work through today's plan until it is done. Returns {concept id: the record's Reply}.
-
-        `learner` is a quizkit.Learner. At most `new_limit` new concepts are begun, in at most `most` rounds.
-        """
+        """Work through today's plan until it is done. Returns {concept id: the record's Reply}."""
         done, started = {}, 0
         session = ["session"] + (["--domain", domain] if domain else []) + (["--minutes", minutes] if minutes else [])
         for _ in range(most):
@@ -408,16 +385,13 @@ class Tutor(object):
                 done[cid] = self.retry(cid, marks=learner.marks(self, cid, "retry"))
         return done
 
-    # --- small helpers ------------------------------------------------------------------------------------
-
     def pick(self, *parts):
-        """A pseudo-random whole number that depends only on the parts given."""
         text = "|".join(str(part) for part in parts)
         return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
 
 
 def run_scenario(spec, sandbox):
-    """Play one scenario. An error in its own code ends it with an "aborted" step that is the same on every run."""
+    """An error in the scenario's own code ends it with an "aborted" step that is the same on every run."""
     tutor = Tutor(sandbox)
     try:
         spec.function(tutor)

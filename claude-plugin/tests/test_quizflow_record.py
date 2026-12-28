@@ -17,7 +17,6 @@ REVIEW_KEYS = {"id", "prompt", "verdict", "your_answer", "correct_answer", "feed
 
 
 def badges_said(reply):
-    """How `say` ends when the quiz earned badges."""
     names = [badge["name"] for badge in reply["badges"]]
     if not names:
         return ""
@@ -43,7 +42,7 @@ class RecordRefusals(QuizCase):
 
     def test_every_missing_judgment_is_listed(self):
         answers = answers_for(self.quiz)
-        answers["answers"]["q6"] = "2x + 1"             # the checker cannot read this
+        answers["answers"]["q6"] = "2x + 1"
         self.submit(answers)
         error = self.assertRaisesCode("E_MISSING_JUDGMENT", self.record, {"judgments": {}})
         self.assertIn("q6", error.message)
@@ -96,8 +95,6 @@ class RecordRefusals(QuizCase):
         del judgments["judgments"]["q6"]
         self.assertEqual(self.record(judgments)["score"]["correct"], 9)
 
-    # The file is a plain map of question judgments, or that map under "judgments" with "felt" beside it.
-
     Q1_CREDITED = {"override": "correct", "basis": "key_error", "feedback": "My key was wrong."}
 
     JUDGMENTS_IN_ONE_FORM = ('Put every question\'s judgment inside "judgments", and remove a key that is not a '
@@ -149,7 +146,7 @@ class RecordRefusals(QuizCase):
                 self.assertEqual(self.record(form)["score"], {"correct": 9, "total": 10, "percent": 90})
 
     def test_judgments_that_are_not_an_object_are_refused_not_read_as_none(self):
-        self.submit(answers_for(self.quiz, wrong=("q1",), blank=("q8",)))      # nothing here needs a judgment
+        self.submit(answers_for(self.quiz, wrong=("q1",), blank=("q8",)))
         for value, shown in (([], "[]"), (None, "null"), ("", '""'), (0, "0"), (False, "false"),
                              ([{"q1": self.Q1_CREDITED}], '[{"q1": {"override": "correct", "basis": "key_error", '
                                                           '"feedback": "My key was wrong."}}]')):
@@ -168,12 +165,11 @@ class RecordRefusals(QuizCase):
         self.assertEqual(reply["score"]["correct"], 9)
 
     def judged(self, qid, judgment, wrong=("q1",), blank=(), uncertain=False):
-        """Submit a quiz whose q1 is wrong by the key, and return judgments with this one for `qid`."""
         QuizCase.setUp(self)
         self.new(quiz=self.quiz)
         answers = answers_for(self.quiz, wrong=wrong, blank=blank)
         if uncertain:
-            answers["answers"]["q6"] = "2x + 1"                 # the checker cannot read this
+            answers["answers"]["q6"] = "2x + 1"
         self.submit(answers)
         judgments = {} if blank else {"q8": {"score": 1}}
         if uncertain:
@@ -279,8 +275,7 @@ class RecordRefusals(QuizCase):
         judgments["judgments"].update({"q6": {"error_pattern": "sign slip"}, "q7": {"note": "cause unclear"},
                                        "q8": {"score": 0.2}})
         reply = self.record(judgments)
-        # q1 and q2 chose the option that names a misconception, q6 has a pattern, q7 a note, and q3 is
-        # blank: only the written answer under the pass is left.
+        # q1 and q2 chose the option that names a misconception.
         self.assertEqual(reply["undiagnosed"], {"ids": ["q8"], "next_step": quizflow.UNDIAGNOSED_HINT})
         self.assertIn("basis relabel", quizflow.UNDIAGNOSED_HINT)
         self.assertIn("Solve each again first: one that is right after all is credited with quiz amend, basis "
@@ -323,7 +318,7 @@ class RecordRefusals(QuizCase):
         judgments["judgments"]["q1"] = {"override": "correct"}
         self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
         judgments["judgments"]["q1"] = {"override": "incorrect"}
-        judgments["judgments"]["q2"] = {"verdict": "incorrect"}           # q2 matched the key
+        judgments["judgments"]["q2"] = {"verdict": "incorrect"}
         self.assertRaisesCode("E_BAD_JUDGMENT", self.record, judgments)
         self.assertEqual(self.state["concepts"], {})
         self.assertEqual(self.events("quiz_record"), [])
@@ -346,7 +341,7 @@ class RecordRefusals(QuizCase):
         leftover = self.read("pending/quiz.json")
         self.record(judgments_for(self.quiz))
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
-            handle.write(leftover)                      # as if the deletion never reached this copy
+            handle.write(leftover)
         error = self.assertRaisesCode("E_ALREADY_RECORDED", self.record, judgments_for(self.quiz))
         self.assertIn("quiz discard", error.fix)
         self.assertEqual(self.row()["attempts"], 1)
@@ -479,7 +474,6 @@ class PerfectStandardQuiz(QuizCase):
                                   "date": TODAY,
                                   "score": self.reply["score"], "passed": True,
                                   "review": store.load_quiz_record(self.home, self.reply["quiz_id"])["review"]})
-        # The stored review is whole; the record reply shortens what the key marked right.
         self.assertEqual(stored["review"][0], {"id": "q1", "prompt": "A choose 1", "verdict": "correct",
                                                "your_answer": "second choice"})
         self.assertRaisesCode("E_UNKNOWN_QUIZ", quizflow.review, self.home, "q-20200101-000000-alg_001")
@@ -603,7 +597,6 @@ class Judgments(QuizCase):
 class Mistakes(QuizCase):
 
     def test_answered_mistakes_come_before_blanks_and_the_list_is_capped(self):
-        # q1 and q9 show the same misconception: one entry, counted twice, with the transfer miss as its example.
         reply = self.sit(wrong=("q1", "q9"), blank=("q2",))
         mistakes = self.row()["mistakes"]
         self.assertEqual([m["q"] for m in mistakes], ["A apply 9", "A choose 2"])
@@ -696,7 +689,6 @@ class WhatTheLearnerSees(QuizCase):
         self.assertEqual(by_id["q1"]["correct_answer"], "second choice")
         self.assertEqual(by_id["q7"]["correct_answer"], KEY_NUMBER)
         self.assertEqual(by_id["q1"]["feedback"], KEY_EXPLANATION + " for A choose 1")
-        # A free response has no single right answer to show, even when it was wrong.
         self.assertEqual(by_id["q8"], {"id": "q8", "prompt": "A explain 8", "verdict": "incorrect",
                                        "your_answer": "my reasoning for q8",
                                        "feedback": "The idea is missing."})
@@ -706,7 +698,6 @@ class WhatTheLearnerSees(QuizCase):
         self.new(kind="retry", quiz=quiz, now=later(hours=1))
         self.submit({"q1": "one", "q2": "two", "q3": "", "q4": "four"}, now=later(hours=1))
         reply = self.record({"q1": {"score": 0.2}, "q2": {"score": 0.9}, "q4": {"score": 0.5}}, now=later(hours=1))
-        # The percent counts whole answers; partial credit is listed, not added in.
         self.assertEqual(reply["score"], {"correct": 1, "total": 4, "percent": 25, "partial_credit": [
             {"question": 1, "score": 0.2, "counted": "wrong"}, {"question": 2, "score": 0.9, "counted": "right"},
             {"question": 4, "score": 0.5, "counted": "wrong"}]})
@@ -754,12 +745,10 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(1)})
         self.assertEqual(reply["xp"], [{"amount": C.QUIZ_XP, "reason": "quiz:alg_001"}])
         self.assertEqual(reply["unlocked"], [])
-        # Nothing else is planned today, so next_up names the open retry.
         self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_001", "retry"))
         why = ("8 of your last 10 answers on it were right, but questions that use the idea in a new setting "
                "count extra (1 of the last 2 right): mastery is 73%, and 80% completes the topic.")
         self.assertEqual(reply["gate"], {"cleared": False, "newly": False, "mastery": 0.73, "why": why})
-        # Four right answers, one of them in a new setting, would complete it: 0.81.
         self.assertEqual(reply["retry"], {"available": True, "n": 4, "n_transfer": 1, "needs_transfer": True,
                                           "can_complete": True, "best": 0.8095})
         self.assertEqual(reply["outlook"]["retry"], {"n": 4, "n_transfer": 1, "best": 0.8095, "completes": True})
@@ -815,13 +804,13 @@ class OneUpdatePerQuiz(QuizCase):
         reply = self.sit(quiz=standard_quiz("S"), wrong=everything)
         self.assertEqual(self.row()["attempts"], 1)
         self.assertIs(reply["struggle"]["flag"], True)
-        self.assertEqual(reply["struggle"]["detour"], [])      # alg_001 has no prerequisites
+        self.assertEqual(reply["struggle"]["detour"], [])
 
     def test_a_quiz_started_yesterday_is_dated_the_day_it_is_recorded(self):
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz), now=later(hours=20))
-        reply = self.record(judgments_for(quiz), now=later(hours=20))      # 11:00 the next day
+        reply = self.record(judgments_for(quiz), now=later(hours=20))
         self.assertEqual(self.row()["last_attempt"], day(1))
         self.assertEqual(reply["schedule"]["next_review"], day(1 + 6))
         self.assertIn("quizzes/2026-12/q-20261221-150000-alg_001.json", reply["dirty"])
@@ -846,7 +835,7 @@ class ReviewsOfStartedConcepts(QuizCase):
 class ExperiencePoints(QuizCase):
 
     def test_first_quiz_xp_is_given_exactly_once(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not completed
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))
         self.assertEqual(self.xp(), C.QUIZ_XP)
         reply = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1", "q2", "q3", "q4"))
         self.assertEqual(reply["xp"], [])
@@ -861,7 +850,7 @@ class ExperiencePoints(QuizCase):
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP)
 
     def test_mastered_xp_arrives_when_the_gate_is_first_reached(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))               # 0.725: not yet
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))
         reply = self.sit(kind="review", quiz=choice_quiz("B 102", 5), now=later(days=1))
         self.assertEqual(reply["mastery"]["status_after"], "completed")
         self.assertEqual(reply["xp"], [{"amount": C.REVIEW_XP, "reason": "review:alg_001"},
@@ -923,11 +912,11 @@ class ReviewAndRetry(QuizCase):
 
     def setUp(self):
         super().setUp()
-        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))      # 8 of 10, both transfer questions missed
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
 
     def test_retry(self):
         self.assertEqual(self.row()["interval"], 1)
-        quiz = choice_quiz("R 118", 4, transfers=0)                 # a retry needs no transfer question
+        quiz = choice_quiz("R 118", 4, transfers=0)
         reply = self.sit(kind="retry", quiz=quiz)
         self.assertEqual(reply["kind"], "retry")
         self.assertEqual(reply["score"], {"correct": 4, "total": 4, "percent": 100})
@@ -1009,7 +998,7 @@ class TestOut(QuizCase):
         self.assertIs(self.row(FIRST)["seeded"], False)
 
     def test_a_test_out_the_learner_asked_for_leaves_the_requests_in_the_same_save(self):
-        for days, wrong in enumerate((("q1", "q2", "q3"), ())):   # a fail, then a pass the day after
+        for days, wrong in enumerate((("q1", "q2", "q3"), ())):
             with self.subTest(wrong=wrong):
                 other = {"id": FIRST, "kind": "lesson", "date": TODAY}
                 left = [other] if wrong else []  # a pass places FIRST too
@@ -1237,7 +1226,6 @@ class Placement(QuizCase):
         self.assertEqual((reply["correct"], reply["total"], reply["rung"]), (2, 6, 2))
         seeded = [cid for cid, row in self.state["concepts"].items() if row.get("seeded")]
         self.assertEqual(reply["seeded"], len(seeded))
-        # Two rungs: both modules and everything beneath the two probes.
         expected = set(CUR.module_concepts("alg_m01") + CUR.module_concepts("alg_m02"))
         for probe in ("alg_010", "alg_011"):
             expected.update(CUR.ancestors(probe) + [probe])
@@ -1270,16 +1258,14 @@ class Placement(QuizCase):
         self.record(None)
         self.assertEqual(quiz[0]["concept_id"], "alg_010")
         check = choice_quiz("C 77", 6, 1)
-        check[2] = mc("Probe alg_010")                      # the placement question, word for word
+        check[2] = mc("Probe alg_010")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, cid="alg_010", kind="check", quiz=check,
                                       now=later(days=3))
         self.assertEqual(error.message, "q3 repeats a question word for word from the Placement check of "
                                         "2026-12-21.")
-        # A replay accepts it: its sitting may have been recorded before this rule.
         with store.replay_origin(later(days=3)):
             self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
         quizflow.discard(self.home, self.state, later(days=3))
-        # Another concept's placement question is no repeat, and the placement sheet is not compared as one quiz.
         check[2] = mc("Probe alg_011")
         self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
         self.assertEqual(self.row("alg_010").get("quiz_ids"), None, "nothing new is kept on the row")
@@ -1307,7 +1293,6 @@ class Placement(QuizCase):
         self.assertIn("alg_010", [cid for cid, row in self.state["concepts"].items() if row.get("seeded")])
 
     def test_a_placement_check_takes_no_marks(self):
-        # A placement check has no earlier quiz to repeat and no new setting to judge.
         quiz = self.placement_quiz()
         quiz[0]["is_transfer"] = True
         self.new(cid=None, kind="placement", quiz=quiz)
@@ -1352,7 +1337,7 @@ class OneScoreScale(QuizCase):
         self.assertIn("Partial credit: question 10 earned 0.5 of its credit (counted as wrong).", report)
 
     UNDER_THE_BAR = "just under 0.7"
-    SCORES_AND_HOW_THEY_READ = (       # the score sent, how it counts, how the report shows it
+    SCORES_AND_HOW_THEY_READ = (
         (0.69, "wrong", "0.69"),
         (0.694, "wrong", "0.69"),
         (16 / 23.0, "wrong", UNDER_THE_BAR),
@@ -1384,7 +1369,7 @@ class OneScoreScale(QuizCase):
               "answer earned; it does not change the count or the pass.")
         self.assertNotIn("earned 0.7 of its credit (counted as wrong)", line)
 
-    AT_THE_ENDS = (                    # the score sent, how it counts, how the report shows it
+    AT_THE_ENDS = (
         (0.999, "right", "just under 1"),
         (0.9951, "right", "just under 1"),
         (0.994, "right", "0.99"),
@@ -1424,7 +1409,6 @@ class OneScoreScale(QuizCase):
         self.assertNotIn("Partial credit", self.read("quizzes/2026-12/%s.md" % reply["quiz_id"]))
 
     def test_one_score_under_the_bar_decides_the_quiz_and_the_report_says_which_way(self):
-        # One other miss puts the eight questions at the passing score, so the written score alone decides.
         for score, counted, shown in self.SCORES_AND_HOW_THEY_READ:
             with self.subTest(score=score):
                 QuizCase.setUp(self)
@@ -1478,8 +1462,6 @@ class OneScoreScale(QuizCase):
 
 
 class LoweringMarks(QuizCase):
-    """Marks: "set_aside" leaves a question out of the score; "not_transfer" counts it as an ordinary question."""
-
     def setUp(self):
         super().setUp()
         self.quiz = standard_quiz()
@@ -1567,8 +1549,6 @@ class LoweringMarks(QuizCase):
         self.assertEqual(self.state["concepts"], {})
 
     def test_a_transfer_question_counted_as_ordinary_lowers_mastery(self):
-        # Counting q9 as ordinary leaves one transfer answer, too few to count apart, so mastery is the
-        # plain accuracy: 0.9, not 0.925.
         reply = self.record_with(("q1",), {"q9": {"not_transfer": True}})
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [1, 3])
         self.assertEqual(self.row()["mastery"], 0.9)
@@ -1610,8 +1590,6 @@ class WhatMasteryNeeds(QuizCase):
             self.assertNoDecimal(reply["mastery"]["why"])
             self.assertNoDecimal(reply["say"])
 
-    # Eight questions, q7 and q8 in a new setting: the wrong answers, the score, the pass, the gate
-    # (cleared, newly) and the sentence about the topic.
     FIRST_QUIZZES = (
         ((), 8, True, (True, True),
          "8 of 8 right - a pass, and Real Number System is now complete. Real Number System comes back for "
@@ -1652,8 +1630,6 @@ class WhatMasteryNeeds(QuizCase):
             "mastery is 90%. Real Number System comes back for review on Thursday, December 24."), reply["say"])
 
     def test_after_seven_of_ten_a_five_question_retry_can_still_complete_it(self):
-        # 0.65 now. Four right answers cannot reach the gate in any mix (at best 0.7976); five,
-        # three of them in a new setting, reach exactly 0.80.
         reply = self.sit(wrong=("q1", "q2", "q10"))
         self.assertEqual(reply["retry"], {"available": True, "n": 5, "n_transfer": 3, "needs_transfer": True,
                                           "can_complete": True, "best": 0.8})
@@ -1686,7 +1662,6 @@ class WhatMasteryNeeds(QuizCase):
                          "so mastery rose from 61% to 65%.")
 
     def test_why_names_the_new_settings_when_the_counts_alone_say_the_opposite(self):
-        # Every answer right, and mastery falls: the answers in a new setting that left were the right ones.
         cases = (([3, 3, 3, 1, 1] + [1] * 12 + [0, 3, 2], "88% to 84%."), ([1] * 8 + [2], "89% to 82%."))
         for window, says in cases:
             with self.subTest(window=window):
@@ -1698,7 +1673,7 @@ class WhatMasteryNeeds(QuizCase):
                               "from " + says, reply["mastery"]["why"])
 
     def test_why_before_twenty_answers_names_the_missed_question_in_a_new_setting(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q3",))                        # 0.925, complete
+        self.sit(quiz=standard_quiz("A"), wrong=("q3",))
         reply = self.sit(kind="review", quiz=choice_quiz("V 122", 5), wrong=("q5",), now=later(days=1))
         self.assertEqual(reply["mastery"]["why"],
                          "This quiz added 5 answers (4 right). Nothing has dropped out of your last 20 yet; the "
@@ -1719,9 +1694,7 @@ class WhatMasteryNeeds(QuizCase):
 
 
 class OnlyAMissedQuizTakesCompletionAway(QuizCase):
-    """A quiz that is passed never takes a topic's completion away: its mastery stops at 80%."""
-
-    FULL = [3, 3, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 3, 1, 0, 1, 1, 2]        # 0.825
+    FULL = [3, 3, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 3, 1, 0, 1, 1, 2]
     # Exactly 0.8, with 4 of 5 right in a new setting: a perfect review pushes two of those four out and
     # brings one, and the last 20 then give 0.7875.
     AT_THE_GATE = [1, 1, 1, 3, 3, 0, 1, 1, 1, 3, 0, 1, 1, 1, 3, 1, 1, 1, 0, 2]
@@ -1750,7 +1723,7 @@ class OnlyAMissedQuizTakesCompletionAway(QuizCase):
                          "quiz.")
 
     def test_one_slip_on_a_passed_review_whatever_the_question(self):
-        for wrong in ("q2", "q5"):          # q5 is in a new setting
+        for wrong in ("q2", "q5"):
             with self.subTest(wrong=wrong):
                 QuizCase.setUp(self)
                 self.held()
@@ -1795,7 +1768,7 @@ class OnlyAMissedQuizTakesCompletionAway(QuizCase):
         self.assertEqual(reply["schedule"]["next_review"], day(1))
 
     def test_a_missed_review_after_passed_ones_says_what_had_kept_mastery_up(self):
-        self.held([1, 1, 0, 0, 0] + [1] * 12 + [0] * 3, mastery=C.GATE)     # its last 20 give 0.7
+        self.held([1, 1, 0, 0, 0] + [1] * 12 + [0] * 3, mastery=C.GATE)
         reply = self.review(wrong=("q1", "q2"))
         self.assertEqual(reply["mastery"]["why"],
                          "This quiz added 5 answers (3 right) and 5 older answers left your last 20 (2 "
@@ -1803,13 +1776,13 @@ class OnlyAMissedQuizTakesCompletionAway(QuizCase):
                          "80% to 75%.")
 
     def test_a_rise_from_a_mastery_that_was_kept_up_names_the_new_settings(self):
-        self.held([2, 1, 1, 1, 1] + [1] * 11 + [2, 0, 3, 3], mastery=C.GATE)        # its last 20 give 0.7625
+        self.held([2, 1, 1, 1, 1] + [1] * 11 + [2, 0, 3, 3], mastery=C.GATE)
         self.assertIn("(4 right); the quarter of mastery that is about new settings went up, so mastery rose "
                       "from 80% to 83%.",
                       self.review(wrong=("q1",))["mastery"]["why"])
 
     def test_a_topic_never_complete_is_complete_at_its_second_pass_in_a_row(self):
-        window = [1] * 14 + [0] * 4 + [3, 2]            # mastery 0.6875
+        window = [1] * 14 + [0] * 4 + [3, 2]
         self.held(window, interval=1, due=day(0), last_attempt=day(-1), completed_on=None, streak=0)
         reply = self.review(wrong=("q2",))
         self.assertIs(reply["passed"], True)
@@ -1882,8 +1855,6 @@ class Report(QuizCase):
 
 # --- what a quiz record and its events hold ------------------------------------------------
 
-# The fields each record and event holds, no more and no fewer. test_typed.py holds the classes of
-# ettalib/typed.py to these lists: change the two together.
 CHECK_THE_READERS = ("this is read back by name. Before changing the list here, check the readers: "
                      "replay.py, and quizlog.py for "
                      "the log, the results and the changes; then make the same change in ettalib/typed.py")
@@ -1917,7 +1888,7 @@ PAYLOAD_FIELDS = {
     "quiz_discard": ("concept", "kind", "quiz_id"),
     "quiz_expired": ("concept", "kind", "quiz_id"),
 }
-ON_A_SHEET = ("concepts",)  # added to quiz_new and quiz_record for a mixed sheet
+ON_A_SHEET = ("concepts",)
 # When the pending file cannot be read: all the fields of a quiz_discard event, and what a quiz_expired event adds.
 DAMAGED_DISCARD = ("damaged", "quiz_id")
 WHEN_DAMAGED = ("damaged",)
@@ -1940,7 +1911,6 @@ class ShapeCase(QuizCase):
         return record
 
     def assertEvents(self, quiz_id, types, adds=()):
-        """The quiz's events have these types, in order, each with its fields (and ON_A_SHEET for those in `adds`)."""
         events = [event for event in self.events() if event["payload"].get("quiz_id") == quiz_id]
         self.assertEqual([event["type"] for event in events], list(types))
         for event in events:
@@ -2018,7 +1988,6 @@ class WhatAQuizRecordAndItsEventsHold(ShapeCase):
 class WhatAQuizThatIsNotRecordedLeavesInTheHistory(ShapeCase):
 
     def spoil(self):
-        """Leave a quiz in progress whose file cannot be read (a torn write)."""
         self.new(quiz=standard_quiz("W"))
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-torn')
@@ -2080,7 +2049,6 @@ class WhatAPlacementCheckAndItsEventsHold(ShapeCase):
         self.submit(answers_for(quiz, wrong=("q3", "q4", "q5", "q6")))
         self.record(None)
         self.assertRecord(started["quiz_id"], RECORD_FIELDS["placement"])
-        # The event that records a placement check carries no quiz id.
         self.assertEvents(started["quiz_id"], ("quiz_new", "quiz_submit"))
         placed = self.events("placement")
         self.assertEqual(len(placed), 1)

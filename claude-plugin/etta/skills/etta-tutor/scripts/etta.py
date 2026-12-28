@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
 """Command line for the Etta tutor engine: reads arguments and files, calls ettalib and prints the reply.
 
-    python3 -B etta.py [--home DIR] [--now ISO] <command> ...
-
 Every call prints exactly one JSON object (only --help prints text instead):
   success                        {"ok": true, ...}                              exit 0
   a failure the tutor can fix    {"ok": false, "code", "message", "fix"}        exit 2
   anything unexpected            {"ok": false, "code": "E_INTERNAL", ...}       exit 1
-A failure that comes after the command saved a change also carries "saved": true and "saved_seq".
 
 A command that changes the learner's folder lists the files it wrote under "dirty" and those it deleted under
-"removed" (paths relative to the home), for a tutor working on a copy of the folder. In a folder linked to a
-shared record, replies also carry "sync" (with_sync, sync_brief). The sync modules are imported only inside
-functions, so that a fault in them cannot reach a folder that is not linked.
+"removed" (paths relative to the home), for a tutor working on a copy of the folder. The sync modules are imported
+only inside functions, so that a fault in them cannot reach a folder that is not linked.
 """
 
 import argparse
@@ -24,7 +20,7 @@ import sys
 import traceback
 import zlib
 
-sys.dont_write_bytecode = True   # with or without -B, never write into the skill folder
+sys.dont_write_bytecode = True
 # Under -I or PYTHONSAFEPATH=1 Python does not put the script's folder on the path.
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -44,15 +40,12 @@ SYNC_LINK_FILE = "link.json"
 SYNC_SURFACES = ("code", "chat")
 SYNC_CHOICES = ("combine", "keep-shared", "keep-folder")
 SYNC_KEEPS = ("folder", "shared")
-# Flags whose value may itself begin with "-" (dash_values).
+
+# Options whose value may begin with "-" (see dash_values).
 SYNC_DASH_VALUES = ("--cursor", "--refused", "--saved", "--wrote", "--slug", "--record", "--page-link")
 
 
-# --- one call ----------------------------------------------------------------------------
-
 class Call:
-    """What a command works with. The learner's state is loaded when first asked for."""
-
     def __init__(self, args):
         self.args = args
         self.now = clock.now()
@@ -82,16 +75,13 @@ class Call:
         return clock.today(self.state.get("settings"), self.now)
 
     def use(self, home, state=None):
-        """Point this call at a home the command itself found or created (open, init)."""
         self._home, self._state = home, state
 
     def concept(self, words):
-        """The concept id for an id, or for a title typed as one or more words."""
         return self.cur.resolve(" ".join(words))
 
 
 def find_home(path):
-    """The folder itself, or its Etta subfolder when only that one holds the marker file."""
     path = os.path.abspath(path)
     inner = os.path.join(path, C.HOME_DIR_NAME)
     if not store.is_home(path) and store.is_home(inner):
@@ -123,7 +113,6 @@ class _RepeatedKey(Exception):
 
 
 def _no_repeated_keys(pairs):
-    """An object_pairs_hook: on its own json.loads silently keeps the last of two values for one key."""
     out = {}
     for key, value in pairs:
         if key in out:
@@ -138,7 +127,6 @@ def _repeated_key_error(path, exc):
 
 
 def read_json(path):
-    """The JSON a file holds, made saveable. E_BAD_FILE when it cannot be read or used."""
     text = read_text(path)
     try:
         data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
@@ -164,8 +152,8 @@ PLACE_SHOWN = 80        # characters of a place in a file that an error shows
 
 
 def _not_finite(value, place=""):
-    """The first NaN or infinity in parsed JSON, as (where, the number), or None. No file of the record can be
-    saved with one. `where` is written as "judgments.q8.feedback" or "extra[1].x"."""
+    """The first NaN or infinity in parsed JSON, as (where, the number), or None. `where` is written as
+    "judgments.q8.feedback" or "extra[1].x"."""
     if isinstance(value, float):
         return None if math.isfinite(value) else (place, value)
     if isinstance(value, dict):
@@ -182,8 +170,7 @@ def _not_finite(value, place=""):
 
 
 def saveable(value):
-    """`value` with every lone surrogate replaced by "?". One comes from a cut-off \\uXXXX escape or an odd byte in
-    an argument, and could never be written to disk."""
+    """`value` with every lone surrogate replaced by "?". One could never be written to disk."""
     if isinstance(value, str):
         return value.encode("utf-8", "replace").decode("utf-8")
     if isinstance(value, list):
@@ -194,8 +181,6 @@ def saveable(value):
 
 
 def read_words(path):
-    """Free text from a file: a JSON string, a JSON object holding it under "text", "note" or "value", or simply
-    the file's text."""
     text = read_text(path)
     try:
         data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
@@ -215,7 +200,6 @@ def read_words(path):
 
 
 def read_interests(path):
-    """The learner's interests from a file: JSON (settings.interests_from), or plain text with one on each line."""
     text = read_text(path)
     try:
         data = saveable(json.loads(text, object_pairs_hook=_no_repeated_keys))
@@ -235,7 +219,6 @@ def status_payload(call):
 
 
 def with_upgrade(call, out):
-    """`open`'s reply, after recording a curriculum change the folder has not recorded yet."""
     # Nothing may be saved while a load of the shared record is half moved into the folder.
     saved = None if store.load_unfinished(call.home) else store.record_curriculum_upgrade(
         call.home, call.state, call.now)
@@ -252,8 +235,6 @@ def with_upgrade(call, out):
 
 
 def cmd_open(call):
-    """Find the learner's record (in --home, under each --root, or where store.find_homes looks) and report its
-    status."""
     roots = call.args.root or []
     if call.has_home and not roots:
         return with_cut_import_notice(call, with_upgrade(call, status_payload(call)))
@@ -293,7 +274,6 @@ def with_cut_import_notice(call, out):
 
 
 def cmd_init(call):
-    """Create a new home. The settings and the profile are checked before the folder is probed or created."""
     from ettalib import settings
     args = call.args
     if not args.home:
@@ -329,14 +309,13 @@ def cmd_init(call):
 
 
 def short_path(home):
-    """The folder's last two parts ("Documents/Etta"), without the full path of a sandbox or a device."""
     parts = [part for part in os.path.abspath(home).replace("\\", "/").split("/") if part]
     return "/".join(parts[-2:]) or home
 
 
 def refresh_views(call, out):
-    """Write dashboard.html and PROGRESS.md and add them to the reply's dirty list. Returns the dashboard's file
-    name, or None when they could not be written: only a warning, because the record is already saved."""
+    """Returns the dashboard's file name, or None when dashboard.html and PROGRESS.md could not be written: only a
+    warning, because the record is already saved."""
     from ettalib import dashboard
     try:
         written = dashboard.generate(call.home, call.state, call.cur, call.today, now=call.now)
@@ -350,8 +329,6 @@ def refresh_views(call, out):
     out["dirty"] = dirty
     return dashboard.HTML_FILE
 
-
-# --- commands that only read ---------------------------------------------------------------
 
 def cmd_status(call):
     out = status_payload(call)
@@ -555,7 +532,6 @@ def cmd_set(call):
     from ettalib import settings
     args = call.args
     if args.key in settings.LEARNER_WORDS and args.value is not None:
-        # Learner-typed text never goes on the command line: a shell mangles math and quotes.
         raise usage_error("set %s takes its text from a file, never the command line" % args.key,
                           "Write the learner's words to a file, then: set %s --file <file>." % args.key)
     if (args.value is None) == (args.file is None):
@@ -625,7 +601,7 @@ def cmd_quiz_submit(call):
 
 
 def cmd_quiz_save(call):
-    """Save the answers so far. They also go to a shared record at once: the learner may continue on another device."""
+    """The answers so far also go to a shared record at once: the learner may continue on another device."""
     from ettalib import quizflow
     return with_sync(call, quizflow.save(call.home, call.state, read_json(call.args.file), call.now))
 
@@ -719,8 +695,6 @@ def sync_reply(call, recorded):
 
 
 def sync_brief(call):
-    """open's and status's "sync" field. A damaged link or a bug comes back inside it, so that the learner's status
-    is still shown."""
     try:
         from ettalib import sync
         brief = sync.status_brief(call._home)
@@ -814,8 +788,7 @@ def sync_checks(home):
 # --- health checks -------------------------------------------------------------------------
 
 def cmd_doctor(call):
-    """Can the environment run Etta, and is this learner's folder healthy? Files that a working copy need not
-    hold are reported but do not make it unhealthy."""
+    """Files that a working copy need not hold are reported but do not make the folder unhealthy."""
     from ettalib import quizflow, settings, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
@@ -865,8 +838,7 @@ def cmd_doctor(call):
 
 
 def _report_safety_copies(report, copies):
-    """Add `copies` (store.safety_copies) to doctor's `report`. Returns True, which makes the folder unhealthy, when
-    it holds safety copies and none of them can be read."""
+    """Returns True, which makes the folder unhealthy, when it holds safety copies and none of them can be read."""
     if not copies:
         return False
     report["safety_copies"] = copies
@@ -882,7 +854,6 @@ def _report_safety_copies(report, copies):
 
 
 def _doctor_check(failed, name, check):
-    """The result of one of doctor's checks. When it raises, the error is added to `failed` and the result is None."""
     try:
         return check()
     except Exception as exc:
@@ -897,8 +868,7 @@ def _error_words(exc):
 
 
 def _report_history(report, check, state_known):
-    """Add to doctor's `report` what transfer.record_check (`check`) found about the history. Only holes make the
-    folder unhealthy. A cut-off save leaves an unreadable line, and a working copy need not hold the whole history."""
+    """Only holes in the history make the folder unhealthy: a cut-off save leaves an unreadable line."""
     history = check.get("history")
     if not history:
         return
@@ -939,16 +909,13 @@ def _report_quiz_records(report, check):
 
 
 def _report_learner_files(report, check):
-    """Add counts of files the folder lacks, for information only. "lesson_pages_not_recorded" counts lessons with
-    no page whose record does not say whether there ever was one."""
+    """"lesson_pages_not_recorded" counts lessons with no page whose record does not say whether there ever was one."""
     for key in ("lesson_pages_missing", "project_files_missing", "lesson_pages_not_recorded"):
         if check.get(key):
             report[key] = len(check[key])
 
 
 def _report_state(call, report):
-    """Add what the learner's saved state shows to doctor's `report`; an error on the way goes under "state". Returns
-    the state, or None when it could not be loaded."""
     from ettalib import quizflow
     cur, home = call.cur, call.home
     state = None
@@ -1046,7 +1013,6 @@ def build_parser():
     shared.add_argument("--now", default=argparse.SUPPRESS)
 
     parser = Parser(prog="etta.py", description="The Etta tutor engine.")
-    # A quoted "~/Etta", or one typed in PowerShell, arrives with its "~".
     parser.add_argument("--home", type=os.path.expanduser, help="the learner's Etta folder")
     parser.add_argument("--now", help="pretend the time is this ISO date-time (tests)")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
@@ -1057,7 +1023,6 @@ def build_parser():
         return sub
 
     def group(name, text):
-        """Add a command that has actions of its own (quiz new, sync next). Returns where they are added."""
         sub = commands.add_parser(name, parents=[shared], help=text)
         return sub.add_subparsers(dest="action", metavar="<action>", required=True)
 
@@ -1289,8 +1254,8 @@ def beside_a_cut_import(call):
 
 
 def without_the_list(call, out, listed):
-    """`out`, the reply of a command that succeeded. When `listed` (from beside_a_cut_import) is true, remove the cut
-    import's file list, and add a warning if files it named are still in the folder."""
+    """When `listed` (from beside_a_cut_import) is true, remove the cut import's file list, and add a warning if
+    files it named are still in the folder."""
     if not listed:
         return out
     try:
@@ -1309,9 +1274,8 @@ def without_the_list(call, out, listed):
 
 
 def folder_to_lock(call):
-    """The folder whose lock `run` holds for the whole of this command, or None. A `sync` command locks only a folder
-    that holds .etta-sync/ or, for `sync link`, a record to link. It must write nothing in any other folder, not even
-    a lock file."""
+    """A `sync` command locks only a folder that holds .etta-sync/ or, for `sync link`, a record to link. It must
+    write nothing in any other folder, not even a lock file."""
     handler = call.args.handler
     if handler not in WRITERS or not call.has_home:
         return None
@@ -1382,7 +1346,6 @@ def run(argv):
 
 
 def saved_seq(call):
-    """The seq of the change this command had already saved when it failed, or None. store marks it in the state."""
     state = call._state if call is not None else None
     seq = state.get("_saved_seq") if isinstance(state, dict) else None
     return seq if type(seq) is int else None
@@ -1397,8 +1360,8 @@ def with_saved(call, error):
 
 
 def given_a_file(call):
-    """Whether the command was given a file the tutor wrote. False for `import` and `sync`: they move files of the
-    folder without a save, so BUG_WITH_FILE_FIX could not promise that the record was not changed."""
+    """False for `import` and `sync`: they move files of the folder without a save, so BUG_WITH_FILE_FIX could not
+    promise that the record was not changed."""
     args = vars(call.args) if call is not None else {}
     if args.get("command") in ("import", "sync"):
         return False
@@ -1406,8 +1369,6 @@ def given_a_file(call):
 
 
 def internal_error(exc, fix, call=None):
-    """The E_INTERNAL error object. "where" is the innermost line of the engine's own code, and "raised_in" the line
-    that raised the error when that is another one."""
     frames = traceback.extract_tb(exc.__traceback__)
     calls = [_call_words(frame) for frame in frames]
     ours = [words for frame, words in zip(frames, calls) if _in_engine(frame)]
@@ -1430,13 +1391,12 @@ def _in_engine(frame):
 
 
 def _call_words(frame):
-    """"quizflow.py:1234 in record": the file's name alone, so that no path of the device is printed or kept."""
+    """The file's name alone, so that no path of the device is printed or kept."""
     return "%s:%d in %s" % (os.path.basename(frame.filename), frame.lineno, frame.name)
 
 
 def keep_error_report(call, exc):
-    """Write error_report into the learner's folder, without its lock, since the file is no part of the record.
-    Returns the path, or None when nothing was written."""
+    """Write error_report into the learner's folder, without its lock, since the file is no part of the record."""
     try:
         home = call._home if call is not None else None
         if home is None or not store.is_home(home):
@@ -1448,8 +1408,7 @@ def keep_error_report(call, exc):
 
 
 def error_report(call, exc):
-    """The text of the file an unexpected error leaves. It leaves out the error's message, which can quote an
-    answer key."""
+    """The report leaves out the error's message, which can quote an answer key."""
     args = call.args
     lines = ["Etta error report", "",
              "The Etta engine stopped on an error it did not expect: a bug in the engine, not something",
@@ -1476,7 +1435,6 @@ def error_report(call, exc):
 
 
 def finish(call, out):
-    """`out` with its XP grants labeled, and with what loading or saving noticed (a restored marker, warnings)."""
     if isinstance(out.get("xp"), list):
         from ettalib import gamify
         gamify.label_xp(out["xp"], call.cur)
@@ -1496,7 +1454,6 @@ def finish(call, out):
 
 
 def as_text(out):
-    """The one line a reply is printed as. ValueError or TypeError for a reply that holds what JSON cannot."""
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 

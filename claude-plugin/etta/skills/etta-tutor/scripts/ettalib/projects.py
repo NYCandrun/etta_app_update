@@ -1,8 +1,7 @@
 """Projects: larger pieces of work that apply several concepts at once.
 
-A project never changes mastery, answer windows or review schedules. The first pass earns XP, and a review can add
-mistake patterns to concepts. Each review writes two files in projects/<id>/: feedback-<date>.md for the learner,
-and evaluation-<date>.json, from which the shared record replays it (read_evaluation).
+Each review writes two files in projects/<id>/: feedback-<date>.md for the learner, and evaluation-<date>.json, from
+which the shared record replays it (read_evaluation).
 """
 
 import hashlib
@@ -17,7 +16,7 @@ from .errors import EttaError
 PROJECTS_DIR = partkeys.PROJECTS_DIR
 BRIEF_FILE = "BRIEF.md"
 GIVEN_FILE = "GIVEN.md"     # the tutor's note on what a brief says is given (references/extras.md)
-GIVEN_PREFIX = "given-"     # the data files that note names
+GIVEN_PREFIX = "given-"
 GIVEN_SHOWN = 20
 EVALUATION_KIND = "project-evaluation"
 EVALUATION_FORMAT = 1       # raise only for a change older readers would misread
@@ -38,7 +37,6 @@ RESULT_FIX = ('Send {"score": 0-100, "summary": "...", "strengths": ["..."], "im
               'since longer text is saved cut), and record again. Nothing was saved.'
               % (LIST_MAX_ITEMS, SUMMARY_MAX_CHARS, LINE_MAX_CHARS))
 PASS, REVISE = "pass", "revise"
-# A passed project handed in again, now under the passing score.
 STAYS = "the project stays passed, with %d as its best score"
 
 
@@ -102,8 +100,8 @@ def available_ids(state, cur, today):
 
 
 def unlocked_by(before, state, cur, today, home=None):
-    """Projects open now that were not open before a change. `before` is available_ids from before the change, or
-    the state as it stood then. One already handed out in `home` was open all along."""
+    """The projects a change opened. `before` is available_ids from before the change, or the state as it stood then.
+    A project already handed out in `home` was open all along."""
     if isinstance(before, dict):
         before = available_ids(before, cur, today)
     before = set(before or ())
@@ -114,8 +112,6 @@ def unlocked_by(before, state, cur, today, home=None):
 # --- the brief -----------------------------------------------------------------------
 
 def brief(home, state, cur, pid, now):
-    """Write projects/<pid>/BRIEF.md and return the project's details. "given" names the files the tutor already
-    made for this project, so that they are used and not made again."""
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
     item = next(item for item in listing(state, cur, today, home) if item["id"] == pid)
@@ -302,7 +298,6 @@ def _already_recorded(project, previous, result, feedback_name, cut):
 
 
 def _in_history(home, pid, evaluation_name):
-    """Whether the newest day file of the history holds this review's project_record event."""
     paths = store.history_paths(home)
     return any(event.get("type") == "project_record" and isinstance(event.get("payload"), dict)
                and event["payload"].get("project") == pid and event["payload"].get("evaluation") == evaluation_name
@@ -310,7 +305,7 @@ def _in_history(home, pid, evaluation_name):
 
 
 def _take_back(home, paths):
-    """Remove the files a review wrote before its save failed. Errors are ignored: the save's own is reported."""
+    """Errors are ignored: the save's own is reported."""
     for path in paths:
         try:
             store.remove_file(home, path)
@@ -335,9 +330,8 @@ def _cut_warning(cut):
 
 
 def _free_stem(home, pid, previous, date, attempt):
-    """The date, or "<date>-<number>" when that is taken, for the names of this review's files. The journal and the
-    folder are both checked: a date can repeat after a change of time zone, and a folder can hold
-    reviews that an older copy of the record does not know."""
+    """The journal and the folder are both checked: a date can repeat after a change of time zone, and a folder can
+    hold reviews that an older copy of the record does not know."""
     folder = os.path.join(home, PROJECTS_DIR, pid)
     named = set(entry.get("feedback") for entry in previous.get("submissions") or []
                 if isinstance(entry, dict))
@@ -351,7 +345,6 @@ def _free_stem(home, pid, previous, date, attempt):
 
 
 def _say(score, passed, xp, stands):
-    """`stands`: the best score of a project passed by this review or an earlier one, else None."""
     if not passed and stands is not None:
         return ("%d out of 100 for this version (%d needed); %s."
                 % (score, C.PROJECT_PASS_SCORE, STAYS % stands))
@@ -412,8 +405,6 @@ def _evaluation_text(pid, date, attempt, feedback_name, result):
 
 
 def read_evaluation(folder, pid, name):
-    """The result an earlier `record` kept in <folder>/projects/<pid>/<name>, or None when there is none this
-    engine can read. `folder` is an Etta home, or any folder holding a copy of its projects/ files."""
     if not _plain_name(pid) or not _plain_name(name) or not str(name).endswith(".json"):
         return None
     path = os.path.join(folder, PROJECTS_DIR, pid, name)
@@ -507,10 +498,8 @@ def _checked_lists(result, problems):
         lists[key] = value
     strengths = _lines(lists["strengths"], LINE_MAX_CHARS)
     improvements = _lines(lists["improvements"], LINE_MAX_CHARS)
-    # File names only, never where they sit on the learner's computer.
     files = _lines([os.path.basename(name.replace("\\", "/").rstrip("/")) for name in lists["files"]],
                    FILE_NAME_MAX_CHARS)
-    # A list that is too long is refused, not cut, so that the learner reads all of it.
     for key, items in (("strengths", strengths), ("improvements", improvements), ("files", files)):
         if len(items) > LIST_MAX_ITEMS:
             problems.append(_too_many(key, len(items)))

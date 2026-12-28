@@ -83,7 +83,7 @@ class FunctionsAndNumbersTests(unittest.TestCase):
         self.assertAlmostEqual(at("ln(e)", 0), 1, places=12)
         self.assertAlmostEqual(at("log10(x)", 1000), 3, places=12)
         self.assertAlmostEqual(at("log2(x)", 8), 3, places=12)
-        self.assertAlmostEqual(at("log(x)", 100), 2, places=12)   # bare log is base 10
+        self.assertAlmostEqual(at("log(x)", 100), 2, places=12)
 
     def test_constants(self):
         self.assertAlmostEqual(at("pi", 0), math.pi, places=12)
@@ -96,7 +96,7 @@ class FunctionsAndNumbersTests(unittest.TestCase):
         self.assertAlmostEqual(at("1.5e-3", 0), 0.0015, places=12)
         self.assertEqual(at("2e3", 0), 2000)
         self.assertEqual(at(".5+x", 0), 0.5)
-        self.assertAlmostEqual(at("2e", 0), 2 * math.e, places=12)   # no digits after e: the constant
+        self.assertAlmostEqual(at("2e", 0), 2 * math.e, places=12)
 
     def test_javascript_rounding(self):
         self.assertEqual(at("round(x)", -2.5), -2)
@@ -144,7 +144,7 @@ class TotalityTests(unittest.TestCase):
         at("tan(x)", math.pi / 2)
 
     def test_powers(self):
-        self.assertTrue(math.isnan(at("(-8)^(1/4)", 0)))   # no real value, as in JavaScript
+        self.assertTrue(math.isnan(at("(-8)^(1/4)", 0)))
         self.assertEqual(at("x^-1", 0), math.inf)
         self.assertEqual(at("x^0", 0), 1)
         self.assertEqual(at("10^400", 0), math.inf)
@@ -169,8 +169,8 @@ class TotalityTests(unittest.TestCase):
                 self.assertEqual(at("tan(x*pi/%d)" % divided, x), 0)
                 self.assertEqual(at("cos(pi*x/%d+pi/2)" % divided, x), 0)
                 self.assertEqual(at("tan(pi*x/%d+pi/2)" % divided, x), math.inf)
-                self.assertEqual(at("1/tan(pi*x/%d+pi/2)" % divided, x), 0)   # the cotangent
-        for small in (1e-300, 1.6e-19, 1e-9):   # a small argument is not rounding
+                self.assertEqual(at("1/tan(pi*x/%d+pi/2)" % divided, x), 0)
+        for small in (1e-300, 1.6e-19, 1e-9):
             for name in ("sin", "tan"):
                 self.assertEqual(at("%s(x)" % name, small), small)
         self.assertAlmostEqual(at("tan(x)", math.pi / 2 - 1e-9) / 1e9, 1, places=6)
@@ -248,7 +248,7 @@ class ParseFailureTests(Rejects):
 class SafetyBoundTests(Rejects):
     def test_source_longer_than_the_cap(self):
         self.assert_rejected("x" * 10000, "1+" * 256, "(" * 10000)
-        self.assertEqual(at("1+" * 127 + "1", 0), 128)   # 255 characters: allowed
+        self.assertEqual(at("1+" * 127 + "1", 0), 128)
         self.assertEqual(at("1+" * 127 + "11", 0), 138)  # 256 characters: allowed
 
     def test_deep_nesting(self):
@@ -280,8 +280,8 @@ class SafetyBoundTests(Rejects):
         self.assertEqual(at("-" * 255 + "x", 2), -2)
         self.assertEqual(at("+-" * 127 + "x", 2), -2)
         self.assertEqual(at("-+" * 126 + "x", 2), 2)
-        self.assertEqual(at("-" * 101 + "x^2", 3), -9)    # still -(x^2)
-        self.assert_rejected("-" * 256 + "x")             # over the cap
+        self.assertEqual(at("-" * 101 + "x^2", 3), -9)
+        self.assert_rejected("-" * 256 + "x")
 
     def test_power_chains_group_to_the_right_up_to_the_character_cap(self):
         self.assertEqual(at("^".join(["1"] * 128), 0), 1)

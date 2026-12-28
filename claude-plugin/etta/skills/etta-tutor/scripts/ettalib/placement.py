@@ -17,8 +17,8 @@ from . import mastery, requestlist, session, store
 from .errors import EttaError
 
 PLACEMENT_FILE = "placement.json"
-SCHOOL_SUBJECTS = ("algebra", "trigonometry", "precalculus")    # placed whole by a later subject's test-out
-BY_PLACEMENT = "placement"          # `seeded_by` on a row the placement quiz placed
+SCHOOL_SUBJECTS = ("algebra", "trigonometry", "precalculus")
+BY_PLACEMENT = "placement"
 BY_TESTOUT = "testout"              # only a default: the quiz flow passes the test-out's quiz id
 
 
@@ -35,7 +35,6 @@ def probes(cur):
 
 
 def placed(state):
-    """Whether the learner took the placement quiz. A skip, or a test-out that finished onboarding, does not count."""
     onboarding = state.get("onboarding") if isinstance(state.get("onboarding"), dict) else {}
     record = onboarding.get("placement")
     return (bool(onboarding.get("complete")) and isinstance(record, dict)
@@ -97,7 +96,7 @@ def apply_result(home, state, cur, results, now):
 
 
 def _answers(results):
-    """{probe id: answered correctly}. A probe answered both right and wrong counts as wrong."""
+    """A probe answered both right and wrong counts as wrong."""
     answered = {}
     for result in results or []:
         if not isinstance(result, dict):
@@ -108,8 +107,9 @@ def _answers(results):
 
 
 def _rung_reached(plan, answered):
-    """How many rungs count: the right answers from the bottom up to the first miss. One missed rung is forgiven, and
-    the whole ladder counts, when every rung above it is right and at least two later answers are (side probes too)."""
+    """How many rungs count: the right answers from the bottom up to the first miss. One missed rung below the last is
+    forgiven, and the whole ladder counts, when every rung above it is right and at least two later answers are
+    (side probes too)."""
     right = [bool(answered.get(step["probe"])) for step in plan["ladder"] + plan["side"]]
     ladder = right[:len(plan["ladder"])]
     rung = (ladder + [False]).index(False)
@@ -119,7 +119,7 @@ def _rung_reached(plan, answered):
 
 
 def _seeds_earned(cur, plan, answered, rung):
-    """The concepts to place: never a probe answered wrong, even when another probe's answer would place it."""
+    """A probe answered wrong is never placed, even when another probe's answer would place it."""
     seeds = set()
     for step in plan["ladder"][:rung]:
         seeds.update(_seeds_for(cur, step))
@@ -182,7 +182,6 @@ def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
 
 
 def missed_in(state, quiz_ids):
-    """The concepts with a recorded mistake from one of these quizzes."""
     return {cid for cid in state.get("concepts") or {} for mistake in store.row(state, cid)["mistakes"]
             if any(source.get("quiz") in quiz_ids for source in store.mistake_sources(mistake))}
 
@@ -236,8 +235,6 @@ def subject_left_out(cur, capstone_id, state):
     return {"ids": ids, "titles": [cur.meta(cid)["title"] for cid in ids], "waits_for": waits}
 
 
-# --- internals -------------------------------------------------------------------------
-
 def _plan(cur):
     data_dir = cur.data_dir
     path = os.path.join(os.path.dirname(os.path.normpath(data_dir)), PLACEMENT_FILE)
@@ -286,8 +283,6 @@ def _seed(state, cur, seeds, today):
 
 
 def mark(state, ids, today, by):
-    """Write the placement onto each row in `ids`. `by` is BY_PLACEMENT or a test-out's quiz id. Changes `state`
-    only."""
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
@@ -301,7 +296,7 @@ def mark(state, ids, today, by):
 
 
 def unplace(row):
-    """Take a placement off a row that was never quizzed. Changes the row only."""
+    """Take a placement off a row that was never quizzed."""
     for field in ("seeded", "mastery", "last_correct", "due"):
         row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
     row["seeded_by"] = row["seeded_also"] = None

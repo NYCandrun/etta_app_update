@@ -1,8 +1,6 @@
-"""Amendments and relabels of recorded quizzes: every kind, and every refusal."""
-
 from lockkit import quizkit
 from lockkit.play import scenario
-from lockkit.quizkit import standard, wrong
+from lockkit.quizkit import wrong
 
 from ._common import steady
 
@@ -129,7 +127,7 @@ def changes_that_are_refused(t):
     relabel = {"q2": {"basis": "relabel", "error_pattern": "copies_the_wrong_number", "reason": "seen in the working"}}
     amend(t, quiz_id, relabel)
     amend(t, quiz_id, {"q2": dict(relabel["q2"], error_pattern="another_label")}, code="E_ALREADY_AMENDED")
-    amend(t, quiz_id, {"q2": KEY_ERROR})                                 # a relabel does not use up the amendment
+    amend(t, quiz_id, {"q2": KEY_ERROR})
     t.ok("quiz", "review", quiz_id)
     t.ok("status")
     t.ok("rebuild")
@@ -170,9 +168,9 @@ def too_late(t):
     if not t.expect(sheet_id, "a mixed sheet was taken"):
         return
     t.review(chosen[0], brief=False)
-    amend(t, sheet_id, {"q1": KEY_ERROR}, code="E_AMEND_TOO_LATE")                       # its concept was quizzed since
+    amend(t, sheet_id, {"q1": KEY_ERROR}, code="E_AMEND_TOO_LATE")
     amend(t, sheet_id, {"q1": KEY_ERROR, "q%d" % (per + 1): KEY_ERROR}, code="E_AMEND_TOO_LATE")
-    amend(t, sheet_id, {"q%d" % (per + 1): KEY_ERROR})                                   # the second concept's share
+    amend(t, sheet_id, {"q%d" % (per + 1): KEY_ERROR})
     amend(t, sheet_id, {"q%d" % (2 * per + 2): {"basis": "relabel", "error_pattern": "new_label", "reason": "asked"}})
     amend(t, sheet_id, {"q%d" % (2 * per + 1): {"basis": "repeat"}})
     t.ok("quiz", "review", sheet_id)

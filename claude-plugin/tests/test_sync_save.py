@@ -1,8 +1,4 @@
-"""Tests for saving a linked folder to the shared learner record (syncsave.py).
-
-Real Etta folders are saved to the stand-in store. Each step is carried out exactly as printed, and its
-reply goes back to syncsave.
-"""
+"""Tests for saving a linked folder to the shared learner record (syncsave.py)."""
 
 import copy
 import datetime
@@ -45,7 +41,6 @@ def sha(data):
 
 
 def snapshot(folder, skip_sync=True):
-    """{relative path: (size, mtime_ns, SHA-256)} of every file under `folder`, by default without .etta-sync/."""
     out = {}
     for root, dirs, files in os.walk(folder):
         if skip_sync and syncids.SYNC_DIR in dirs:
@@ -60,7 +55,6 @@ def snapshot(folder, skip_sync=True):
 
 
 def carried(home):
-    """{path: (SHA-256, modification time as text)} of every file the record carries."""
     out = {}
     for key, entries in partkeys.carried_files(home)["parts"].items():
         for entry in entries:
@@ -70,8 +64,6 @@ def carried(home):
 
 
 class SaveTest(unittest.TestCase):
-    """An Etta folder linked to a record in a stand-in store, and a tutor driving its saves."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-syncsave-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -111,7 +103,6 @@ class SaveTest(unittest.TestCase):
         return syncstate.write_link(home, syncstate.make_link(self.store.slug, learner, label, now=NOW), replace=True)
 
     def copy_device(self, name, label="phone chat"):
-        """Another device holding this folder as it is now (its sync state included), with its own id."""
         other = os.path.join(self.tmp, name)
         shutil.copytree(self.home, other)
         self.link(other, label)
@@ -131,8 +122,8 @@ class SaveTest(unittest.TestCase):
     # --- the tutor ------------------------------------------------------------------------------
 
     def drive(self, result, home=None, surface=None, retry_keys=True, now=None):
-        """Carry out each step printed and report its reply. Returns the first result that is not a write or a
-        read of the head, or {"action": "stopped"} when the sitting stopped."""
+        """Returns the first result that is not a write or a read of the head, or {"action": "stopped"} when the sitting
+        stopped."""
         home = home or self.home
         surface = surface or self.surface
         for _ in range(200):
@@ -163,7 +154,6 @@ class SaveTest(unittest.TestCase):
 
     @staticmethod
     def call_of(step):
-        """The call a write step names in the command for its reply (`--call`), or None."""
         words = step["then"].split()
         return words[words.index("--call") + 1] if "--call" in words else None
 
@@ -174,7 +164,6 @@ class SaveTest(unittest.TestCase):
         return heads[0] if heads else paths[-1]
 
     def read_head(self, step, surface=None):
-        """(data, version) of the head, from a printed read step, or (None, None)."""
         reply = (surface or self.surface).run_code_step(step)
         if not reply.get("file"):
             return None, None
@@ -195,8 +184,6 @@ class SaveTest(unittest.TestCase):
         return (None, None) if doc is None else (syncpack.read_head(doc["data"]), doc["version"])
 
     def read_record(self, head=None):
-        """{path: (SHA-256, modification time)} of every file of the head given (by default the store's).
-        Fails when a part does not pass its checks."""
         if head is None:
             head, _ = self.store_head()
         docs = dict((path.rsplit("/", 1)[1], doc["data"])
@@ -206,7 +193,6 @@ class SaveTest(unittest.TestCase):
         return dict((path, (item["sha256"], item["mtime_ns"])) for path, item in found["files"].items())
 
     def listed(self):
-        """{slot id: (version, data)} of every document in etta/<record id>/p."""
         prefix = syncids.parts_collection(self.rec) + "/"
         return dict((path[len(prefix):], (doc["version"], doc["data"]))
                     for path, doc in self.store.documents(prefix).items() if "/" not in path[len(prefix):])
@@ -215,8 +201,6 @@ class SaveTest(unittest.TestCase):
         with open(syncstate.plan_file(home or self.home), encoding="utf-8") as handle:
             return json.load(handle)
 
-
-# --- the plan and its head --------------------------------------------------------------------------
 
 class FirstSave(SaveTest):
 
@@ -436,8 +420,6 @@ class TheHead(SaveTest):
         self.assertEqual(head["open"][1]["device"], syncstate.read_link(phone)["device"])
 
 
-# --- confirmation ------------------------------------------------------------------------------------
-
 class Confirmation(SaveTest):
 
     def test_only_the_expected_version_confirms_a_save(self):
@@ -527,8 +509,6 @@ class Confirmation(SaveTest):
         self.assertEqual(self.read_record(), carried(self.home))
 
 
-# --- lost replies --------------------------------------------------------------------------------------
-
 class LostReplies(SaveTest):
 
     def setUp(self):
@@ -605,7 +585,6 @@ class LostReplies(SaveTest):
         self.surface.lose_reply(applied=True)
         with self.assertRaises(ReplyLost):
             self.surface.run_code_step(result["step"])
-        # A new turn, and nobody reported the lost reply.
         self.note(text="another", when=at(40))
         waiting = syncsave.plan(self.home, now=at(41))
         self.assertEqual((waiting["action"], waiting["then"]), (syncsave.THEN, "sync next --check"))
@@ -626,7 +605,6 @@ class LostReplies(SaveTest):
             self.surface.run_code_step(result["step"])
         with self.assertRaises(ReplyLost):
             self.surface.run_code_step(syncsave.lost(self.home)["step"])
-        # Another device loaded this head and saved on top of it.
         head, version = self.store_head()
         newer = syncpack.plan_save(head, version, {}, self.rec, head["learner"], "pnewerplan0", "dphone0000",
                                    "2026-12-21T11:00:00Z", head["seq"] + 1, "b" * 64)
@@ -640,8 +618,6 @@ class LostReplies(SaveTest):
         base = syncstate.read_base(self.home)
         self.assertEqual((base["head"]["plan"], base["version"]), (mine, 2), "the folder holds its own save")
 
-
-# --- refusals ----------------------------------------------------------------------------------------------
 
 class Refusals(SaveTest):
 
@@ -674,7 +650,6 @@ class Refusals(SaveTest):
         self.assertEqual(self.read_record(), carried(phone))
 
     def planned_part_ids(self):
-        """{key: part id} of the parts the save in out/ writes, from the head it would commit."""
         with open(syncstate.out_file(self.home, syncsave.HEAD_FILE), encoding="ascii") as handle:
             head = json.load(handle)
         return dict((key, head["parts"][key]["pid"]) for key in self.plan_json()["keys"])
@@ -809,7 +784,7 @@ class Refusals(SaveTest):
 
     def test_an_unknown_refusal_reads_the_head_and_plans_afresh_once(self):
         self.save()
-        first_save_reads = len(self.store.calls(tool="db_get"))     # a first save is confirmed by reading the head
+        first_save_reads = len(self.store.calls(tool="db_get"))
         self.note(when=at(30))
         self.surface.refuse("unknown", times=2)
         answer = self.drive(syncsave.plan(self.home, now=at(31)))
@@ -869,7 +844,6 @@ class Refusals(SaveTest):
         self.save(now=at(34))
 
     def test_a_first_save_refused_while_the_record_has_no_head_is_planned_without_the_entry(self):
-        # What another device's first save leaves when it stops after its directory entry.
         entry = syncids.entry_path(self.rec)
         self.store.put_document(entry, syncpack.entry_document(self.rec, {"created_at": store.load(
             self.home)["created_at"], "name": "Sam"}))
@@ -897,8 +871,6 @@ class Refusals(SaveTest):
         self.assertEqual(after["parts"]["lessons-algebra"], before["parts"]["lessons-algebra"])
         self.assertEqual(syncstate.read_base(self.home)["not_held"], ["charts", "lessons-algebra"])
 
-
-# --- saves of several calls, stopped and resumed -------------------------------------------------------
 
 class StoppedSaves(SaveTest):
 
@@ -979,7 +951,6 @@ class StoppedSaves(SaveTest):
         self.surface.stop_after(1)
         self.assertEqual(self.drive(result)["action"], "stopped")
         written = [doc["path"].rsplit("/", 1)[1] for doc in stopped_plan["calls"][0]["documents"]]
-        # A phone loads the whole record (a full listing finds the strays) and saves twice.
         phone = self.store.surface("phone")
         phone_home = os.path.join(self.tmp, "Phone")
         shutil.copytree(self.home, phone_home)
@@ -1029,8 +1000,6 @@ class StoppedSaves(SaveTest):
         self.assertEqual(sorted(item[0] for item in head["free"] if item[0].startswith("sstray")),
                          ["sstray0002", "sstray0003"])
 
-
-# --- the number of documents stays bounded ---------------------------------------------------------------
 
 class BoundedDocuments(SaveTest):
 
@@ -1086,8 +1055,6 @@ class BoundedDocuments(SaveTest):
         self.assertTrue(adopted, "strays found by a listing were adopted into free")
         self.assertEqual(self.read_record(), carried(self.home))
 
-
-# --- what the engine says -----------------------------------------------------------------------------------
 
 class Words(SaveTest):
 
@@ -1169,7 +1136,8 @@ class Words(SaveTest):
 
 # In each table, the first row whose cells all match gives the answer. "any" matches everything, and the name
 # of a group (REPLY_GROUPS, HEAD_GROUPS) matches each of its members. The tests try every combination of the
-# columns' values, and fail on one that no row matches.
+# columns' values, and fail on one that no row matches. "never": the state has no such reply, or no such head.
+# A save that ended was answered "moved" or "cannot": its call is still marked sent but is no longer in flight.
 
 REPLY_TABLE = """
   the save in out/            first save  the reply                      what follows
@@ -1232,7 +1200,6 @@ ANY = "any"
 YES, NO = "yes", "no"
 FIRST_SAVE = (YES, NO)
 
-# The save in out/.
 NO_SAVE, UNREADABLE = "no save", "a plan that cannot be read"
 ONLY_CALL, EARLIER_CALL, COMMIT_CALL = "the only call", "an earlier call", "the commit call"
 FIRST_CALL, LATER_CALL = "the first call", "a later call"
@@ -1240,7 +1207,6 @@ REFUSED_CALL, ENDED = "a refused call", "a save that ended"
 REPLY_STATES = (NO_SAVE, UNREADABLE, ONLY_CALL, EARLIER_CALL, COMMIT_CALL, REFUSED_CALL, ENDED)
 HEAD_STATES = (NO_SAVE, UNREADABLE, FIRST_CALL, LATER_CALL, REFUSED_CALL, ENDED)
 
-# The reply: what is given to `--wrote`, `--refused` or `--lost`, or a check with no reply at all.
 WROTE_EXPECTED, WROTE_OTHER = "wrote, the version expected", "wrote, another version"
 WROTE_NO_CALL = "wrote, no call named"
 WROTE_CONFIRMED_CALL, WROTE_OTHER_CALL = "wrote, a confirmed call named", "wrote, another call named"
@@ -1261,7 +1227,6 @@ REFUSAL_LINES = {
     syncsteps.UNKNOWN: "the gremlins said no",
 }
 
-# What the head read shows, and whether a try is left.
 THIS_PLAN, IN_CHAIN, ANOTHER_SAVE = "names this plan", "names it in its chain", "another save"
 UNMOVED, GONE = "unmoved", "gone"
 HEADS = (THIS_PLAN, IN_CHAIN, ANOTHER_SAVE, UNMOVED, GONE)
@@ -1282,7 +1247,6 @@ HEAD_GROUPS = {
     "a refusal": REFUSAL_WHYS,
 }
 
-# What follows.
 SMALLER, AS_BEFORE, NEVER, USAGE_ERROR = "smaller", "read_head, as before", "never", "usage error"
 NEW_PLAN, NEW_SLOTS = "write, a new plan", "write, new slots"
 SAME_CALL, NEXT_CALL = "write, the same call", "write, the next call"
@@ -1296,7 +1260,7 @@ ONE_CALL, SEVERAL_CALLS = "one call", "several calls"
 
 
 def rows_of(table):
-    """The rows of a table as tuples of cells, without its heading. Cells are two or more spaces apart."""
+    """Cells are two or more spaces apart."""
     return [tuple(re.split(r"\s{2,}", line.strip())) for line in table.strip().splitlines()[1:]]
 
 
@@ -1315,7 +1279,7 @@ class EveryStateByEveryReply(SaveTest):
         for rel in self.more:
             self.write(rel, "as first written")
         self.kept = {YES: self.keep("never saved")}
-        phone = self.copy_device("phone")       # the head another device's first save would write
+        phone = self.copy_device("phone")
         self.assertEqual(syncsave.plan(phone, now=at(3))["action"], syncsave.WRITE)
         with open(syncstate.out_file(phone, syncsave.HEAD_FILE), "rb") as handle:
             self.another_first_head = json.loads(handle.read().decode("utf-8"))
@@ -1331,7 +1295,6 @@ class EveryStateByEveryReply(SaveTest):
     # --- the folder, brought to a state ---------------------------------------------------------
 
     def keep(self, name):
-        """A copy of the folder as it stands, for put_back."""
         copy = os.path.join(self.tmp, name)
         shutil.copytree(self.home, copy)
         return copy
@@ -1341,8 +1304,6 @@ class EveryStateByEveryReply(SaveTest):
         shutil.copytree(copy, self.home)
 
     def brought_to(self, key, bring):
-        """Bring the folder to a state with `bring`, or put back the copy kept the first time for `key`.
-        Returns what `bring` returned."""
         if key not in self.states:
             self.states[key] = (bring(), self.keep("state %d" % len(self.states)))
         else:
@@ -1350,8 +1311,6 @@ class EveryStateByEveryReply(SaveTest):
         return self.states[key][0]
 
     def planned(self, first, documents=None):
-        """Plan this sitting's save, the record's first (`first`) or a later one, with at most `documents`
-        documents a call when given. Returns plan.json."""
         self.put_back(self.kept[first])
         if documents is not None:
             syncstate.set_call_limit(self.home, {"documents": documents})
@@ -1360,18 +1319,15 @@ class EveryStateByEveryReply(SaveTest):
         return self.plan_json()
 
     def flight(self):
-        """(plan.json, the number of its call marked sent or None)."""
         record = self.plan_json()
         sent = [number for number, call in enumerate(record["calls"]) if call["status"] == syncsave.CALL_SENT]
         return record, (sent[0] if sent else None)
 
     @staticmethod
     def mark(record, number):
-        """What the step of call `number` names after --call: None in a save of one call."""
         return syncsave.call_mark(record["calls"][number]) if len(record["calls"]) > 1 else None
 
     def confirm_up_to(self, target):
-        """Report each call as written until call `target` is in flight."""
         record, number = self.flight()
         while number < target:
             answer = syncsave.confirm(self.home, record["calls"][number]["confirm_version"],
@@ -1381,7 +1337,6 @@ class EveryStateByEveryReply(SaveTest):
         return record
 
     def spoil(self, how):
-        """Make plan.json unreadable, in one of UNREADABLE_WAYS."""
         record = self.plan_json()
         if how == FIELD_MISSING:
             del record["attempts"]
@@ -1393,7 +1348,6 @@ class EveryStateByEveryReply(SaveTest):
             handle.write("{not json" if how == NOT_JSON else json.dumps(record))
 
     def state_now(self, states):
-        """The state of the save in out/, as one of `states` (REPLY_STATES or HEAD_STATES)."""
         if not os.path.lexists(syncstate.plan_file(self.home)):
             return NO_SAVE
         try:
@@ -1441,8 +1395,6 @@ class EveryStateByEveryReply(SaveTest):
         return None if base is None else (None, None)
 
     def what_follows(self, before, answer):
-        """An answer of syncsave in the words of the tables' last column. `before` is plan.json
-        before the reply (None when it could not be read)."""
         action = answer["action"]
         if action == syncsave.WRITE:
             after = self.plan_json()
@@ -1472,8 +1424,7 @@ class EveryStateByEveryReply(SaveTest):
     # --- a reply to a write step -----------------------------------------------------------------
 
     def bring_for_reply(self, state, first, documents, how):
-        """Bring the folder to one of REPLY_STATES. `how` is one of UNREADABLE_WAYS, or the kind of
-        refusal that left a refused call."""
+        """`how` is one of UNREADABLE_WAYS, or the kind of refusal that left a refused call."""
         if state == ONLY_CALL:
             self.planned(first)
             return
@@ -1493,8 +1444,7 @@ class EveryStateByEveryReply(SaveTest):
             self.assertEqual(moved["action"], syncsave.MOVED)
 
     def give(self, reply, detail):
-        """Give `reply` to the save in out/. Returns (plan.json before it, or None; what followed), or
-        None when the state has no such reply."""
+        """Returns (plan.json before it, or None; what followed), or None when the state has no such reply."""
         try:
             record, number = self.flight()
             if number is None:
@@ -1576,7 +1526,6 @@ class EveryStateByEveryReply(SaveTest):
                 before, followed = got
                 expected = follows
                 if follows == SMALLER:
-                    # A call that held a single document has nothing smaller to try.
                     sent = [call for call in before["calls"] if call["status"] == syncsave.CALL_SENT][0]
                     expected = NEW_PLAN if len(sent["documents"]) > 1 else CANNOT_TOO_LARGE
                     seen.add(expected)
@@ -1615,9 +1564,8 @@ class EveryStateByEveryReply(SaveTest):
         return self.state_now(HEAD_STATES) == state
 
     def bring_for_head(self, state, why, first, tries):
-        """Bring the folder to where it waits for a read of the head for `why`. With TRIES_USED_UP, the head has
-        been read unmoved so often that no try is left. False when the state never has its head read for that
-        reason."""
+        """Bring the folder to where it waits for a read of the head for `why`. False when the state never has its head
+        read for that reason."""
         self.planned(first, 1)
         if state in (NO_SAVE, UNREADABLE):
             return True
@@ -1644,8 +1592,6 @@ class EveryStateByEveryReply(SaveTest):
         self.assertEqual(self.used, set(rows), "a row of the table is never reached")
 
     def decide(self, state, why, first, head, tries):
-        """What settle() does with `head` in this state, in the words of the table; NEVER when this cannot
-        happen."""
         if not self.brought_to((state, why, first, tries), lambda: self.bring_for_head(state, why, first, tries)):
             return NEVER
         found = self.head(head, first)
@@ -1663,8 +1609,6 @@ class EveryStateByEveryReply(SaveTest):
     # --- once the save is recorded ---------------------------------------------------------------------
 
     def verify(self, fake, now):
-        """Follow `sync verify` through its reads. Returns (the first step that is not a read, the paths of
-        the documents read one by one)."""
         step, gets = synccmds.verify(self.home, surface=syncsteps.SURFACE_CODE, now=now), []
         while step["step"] == syncsteps.STEP_READ:
             answer = fake.default.call(step["code_tool"], copy.deepcopy(step["code_args"]))
@@ -1677,8 +1621,6 @@ class EveryStateByEveryReply(SaveTest):
         return step, gets
 
     def recorded(self, calls, first, tutor=sync_driver.Tutor):
-        """Carry out this sitting's save through `sync next`, against a store of its own. Returns (the store,
-        the last step printed)."""
         fake = FakeStore()
         self.addCleanup(fake.close)
         if first == NO:
@@ -1718,8 +1660,7 @@ class EveryStateByEveryReply(SaveTest):
         self.assertEqual(self.used, set(rows))
 
     def test_the_write_of_a_missing_directory_entry_is_no_save_and_every_reply_to_it_is_a_new_check(self):
-        # A first save of several calls writes the entry first, in a call of its own. Here that call is
-        # reported but never made.
+        # A first save of several calls writes the entry first, in a call of its own.
         class Forgetful(sync_driver.Tutor):
             def _write(self, step):
                 if [item["path"] for item in step["code_args"]["files"]] == [entry]:

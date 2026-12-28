@@ -1,5 +1,3 @@
-"""Long scenarios that each follow one learner over many days."""
-
 from lockkit.play import scenario
 from lockkit.quizkit import choices, wrong
 from lockkit.syncplay import Page
@@ -23,7 +21,7 @@ def algebra_from_the_start(t):
     t.study(learner, new_limit=1)
     for n in range(1, 26):
         if n > 6 and n % 7 in (5, 6):
-            continue                    # weekends off after the first week
+            continue
         study_day(t, learner, n, new_limit=2)
     t.day(44)
     t.ok("open")

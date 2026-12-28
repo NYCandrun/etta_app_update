@@ -39,7 +39,6 @@ RECENT = [{"date": "2026-12-19", "kind": "review", "percent": 40},
 
 
 def with_day(entry, day):
-    """A copy of a dated entry with its day of the week beside its date, as the brief gives it."""
     out = {"date": entry["date"], "day": day}
     out.update((key, value) for key, value in entry.items() if key != "date")
     return out
@@ -61,8 +60,6 @@ def assert_nothing_empty(test, value, where="brief"):
 
 
 def quiz_record(quiz_id, cid, kind, day, verdicts, transfer=(), concepts=None):
-    """A quiz record as quizflow writes it: one question per verdict. `transfer` holds the indexes of transfer
-    questions; `concepts` (one id per question) makes it a sheet over several concepts."""
     questions, results = [], []
     for n, verdict in enumerate(verdicts):
         question = {"id": "q%d" % (n + 1), "type": "short", "prompt": "question %d" % (n + 1),
@@ -83,8 +80,6 @@ def quiz_record(quiz_id, cid, kind, day, verdicts, transfer=(), concepts=None):
 
 
 class LearnerWithHistory(HomeCase):
-    """Placed at rung 3, then struggling in the Quadratics module."""
-
     def setUp(self):
         super().setUp()
         state = self.new_state(
@@ -223,7 +218,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
             quiz_id, None, "mixed", "2026-12-20",
             ["correct", "correct", "incorrect", "incorrect", "incorrect", "incorrect"], transfer=(2,),
             concepts=[TARGET, TARGET, TARGET, "alg_007", "alg_007", "alg_007"])
-        record["results"][2]["score"] = 0.5     # partial credit too low to count as right
+        record["results"][2]["score"] = 0.5
         store.save_quiz_record(self.home, record)
         self.set_row(TARGET, last_quiz=quiz_id,
                      recent=[{"date": "2026-12-20", "kind": "mixed", "percent": 67, "quiz_id": quiz_id}])
@@ -233,7 +228,6 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertEqual(got["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 67})
 
     def test_a_question_left_out_of_a_sheet_is_left_out_of_the_concepts_share_here_too(self):
-        # An answer set aside counts neither way: one right of the two left.
         quiz_id = "q-20261220-100000-mixed"
         for reason in ("invalid", "repeat"):
             record = quiz_record(
@@ -245,8 +239,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
             self.set_row(TARGET, last_quiz=quiz_id)
             self.assertEqual(self.build("retry")["learner"]["last_quiz"], {"date": "2026-12-20", "percent": 50},
                              reason)
-        # With all three answers on this concept set aside, the brief gives the whole sheet's percent, or only the date
-        # when the record has no score (such a record is not read).
+        # With all three answers on this concept set aside, the brief gives the whole sheet's percent.
         for result in record["results"][:3]:
             result["set_aside"] = "invalid"
         store.save_quiz_record(self.home, record)
@@ -258,7 +251,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
     def test_recurring_patterns_span_the_concept_and_its_direct_prerequisites(self):
         got = self.build("quiz")["recurring_patterns"]
         self.assertEqual(got, [
-            "uses_b_instead_of_b_over_2_when_completing_the_square",    # twice on this concept
+            "uses_b_instead_of_b_over_2_when_completing_the_square",
             "drops_the_negative_sign",                                  # once here, once on alg_007
         ])
         self.assertNotIn("forgets_to_subtract_added_constant_to_maintain_equality", got)
@@ -321,7 +314,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertEqual([p["id"] for p in self.build("lesson", cid=NEXT)["shaky_prerequisites"]], [TARGET])
 
     def test_a_prerequisite_never_started_is_named_once_under_blocked_by(self):
-        got = self.build("lesson", cid="precalc_002")       # needs precalc_001 (never started) and trig_002
+        got = self.build("lesson", cid="precalc_002")
         self.assertEqual(got["learner"]["status"], "locked")
         self.assertEqual(got["learner"]["blocked_by"], ["Composite Functions", "The Unit Circle"])
         self.assertEqual(got["shaky_prerequisites"],
@@ -450,10 +443,10 @@ class PlanTests(LearnerWithHistory):
 
     # Windows of recent answers (see mastery.py: 1 right, 0 wrong, 3 a right transfer
     # question, 2 a wrong one) that give each kind of retry.
-    WITHOUT_TRANSFER = [3, 3] + [1] * 9 + [0] * 5     # four right answers in the usual setting complete it
-    ONE_TRANSFER = [1] * 7 + [0] + [3, 2]               # 8 of 10 with a transfer question missed
+    WITHOUT_TRANSFER = [3, 3] + [1] * 9 + [0] * 5
+    ONE_TRANSFER = [1] * 7 + [0] + [3, 2]
     ONLY_THE_LONGEST = [1] * 6 + [0] * 2 + [2, 3]       # four are not enough; five, three in a new setting, are
-    SHORT_OF_IT = [0, 2, 1, 0, 0, 1, 0, 0]              # no retry can complete it
+    SHORT_OF_IT = [0, 2, 1, 0, 0, 1, 0, 0]
 
     def retry_plan(self, window, **kwargs):
         self.set_row(TARGET, window=window, mastery=mastery.composite(window))
@@ -521,11 +514,11 @@ class PlanTests(LearnerWithHistory):
     def test_no_advice_unless_both_misses_were_today(self):
         today, yesterday = TODAY.isoformat(), days_from_today(-1)
         for recent in ([{"date": today, "kind": "retry", "percent": 100},
-                        {"date": today, "kind": "standard", "percent": 60}],       # a pass in between
+                        {"date": today, "kind": "standard", "percent": 60}],
                        [{"date": today, "kind": "retry", "percent": 50},
-                        {"date": yesterday, "kind": "standard", "percent": 60}],   # one yesterday
+                        {"date": yesterday, "kind": "standard", "percent": 60}],
                        [{"date": today, "kind": "mixed", "percent": 67, "passed": True},
-                        {"date": today, "kind": "standard", "percent": 60}],       # a share passed with a slip
+                        {"date": today, "kind": "standard", "percent": 60}],
                        [{"date": today, "kind": "milestone", "percent": 50},
                         {"date": today, "kind": "standard", "percent": 60}],       # a milestone does not count here
                        [{"date": today, "kind": "standard", "percent": 60}]):
@@ -610,7 +603,7 @@ class PlanTests(LearnerWithHistory):
         self.assertNotIn("above", brief.QUIZ_MIX["check"])
 
     def test_locked_concept_names_what_blocks_it(self):
-        got = self.build("lesson", cid="alg_009")      # needs alg_008 (0.25)
+        got = self.build("lesson", cid="alg_009")
         self.assertEqual(got["learner"]["status"], "locked")
         self.assertEqual(got["learner"]["blocked_by"], ["Completing the Square"])
         self.assertTrue(got["plan"]["notes"][0].startswith("Locked:"))
@@ -632,7 +625,7 @@ class PlacedLearnerTests(HomeCase):
         return brief.build(self.state, self.cur, cid, purpose, TODAY, home=self.home, **kwargs)
 
     def test_a_first_lesson_past_the_placement_starts_one_band_up(self):
-        got = self.build("alg_011", "lesson")       # needs only alg_006, which is placed
+        got = self.build("alg_011", "lesson")
         self.assertEqual((got["learner"]["band"], got["learner"]["band_from"]), ("mid", "prerequisites"))
         # One band up from mid would be advanced, but a concept never quizzed stays at standard depth.
         self.assertEqual(got["plan"], {
@@ -653,7 +646,7 @@ class PlacedLearnerTests(HomeCase):
 
     def test_no_warm_start_when_something_beneath_was_not_placed(self):
         quizzed(self.state, "alg_007", mastery=0.9)
-        self.assertNotIn("warm_start", self.build("alg_008", "lesson")["plan"])   # alg_007 was learned here
+        self.assertNotIn("warm_start", self.build("alg_008", "lesson")["plan"])
         fresh = brief.build(self.new_home_state(), self.cur, "alg_002", "lesson", TODAY)
         self.assertNotIn("warm_start", fresh["plan"])
 
@@ -679,7 +672,6 @@ class PlacedLearnerTests(HomeCase):
         transfer = brief.QUIZ_MIX["testout"]["transfer"]
         self.assertEqual(plan["mix"], {"across_modules": n - transfer, "transfer": transfer})
         self.assertEqual(plan["modules"], ["Angles", "Identities"])
-        # trig_001..004 and alg_007..012 are not started; alg_001..006 are placed already
         credited = placement.subject_credit_ids(self.state, self.cur, "trig_005")
         self.assertEqual(set(credited), ids(1, 4, "trig") | ids(7, 12))
         self.assertIn("A pass (80% or more) marks 10 concepts as placed, unverified: Trigonometry 4, Algebra "
@@ -721,7 +713,6 @@ class PlacedLearnerTests(HomeCase):
                                    "Use --kind standard.")
 
     def test_the_check_pass_mark_agrees_with_the_mastery_rule(self):
-        # 6/6 and 5/6 hold the concept, 4/6 does not.
         self.assertEqual(brief._correct_needed(C.QUIZ_KINDS["check"][0]), 5)
 
     def new_home_state(self):
@@ -731,8 +722,6 @@ class PlacedLearnerTests(HomeCase):
 
 
 class CapsTests(HomeCase):
-    """A concept with eleven prerequisites: every list in the brief stays capped."""
-
     WIDE = "alg_013"
 
     @classmethod
@@ -952,11 +941,11 @@ class LearnerSectionTests(LearnerWithHistory):
         row = store.row(self.state, TARGET)
         want = mastery.outlook(row["window"], False)
         self.assertTrue(want)
-        want = brief._without_empty(want)       # the brief drops empty fields, as everywhere
+        want = brief._without_empty(want)
         for purpose in ("review", "retry"):
             self.assertEqual(self.build(purpose)["plan"]["outlook"], want, purpose)
         self.assertNotIn("outlook", self.build("quiz")["plan"])
-        self.set_row(TARGET, mastery=0.9, streak=1)       # completed: nothing left to forecast
+        self.set_row(TARGET, mastery=0.9, streak=1)
         self.assertNotIn("outlook", self.build("review")["plan"])
 
 
@@ -1001,7 +990,6 @@ class RecentTransferTests(LearnerWithHistory):
 
 class BandDownTests(LearnerWithHistory):
     def test_a_review_after_a_miss_is_pitched_one_band_lower(self):
-        # high band: [3, 5] after a pass, one band down after a 40% quiz
         self.set_row(TARGET, mastery=0.65, streak=0)
         plan = self.build("review")["plan"]
         self.assertEqual(plan["difficulty"], [2, 3])
@@ -1022,8 +1010,6 @@ class BandDownTests(LearnerWithHistory):
 
 
 class StartingBandTests(HomeCase):
-    """A concept never quizzed takes its band from its prerequisites, or from a near-miss test-out."""
-
     def setUp(self):
         super().setUp()
         self.state = self.new_state()
@@ -1041,7 +1027,7 @@ class StartingBandTests(HomeCase):
         return quiz_id
 
     def test_a_near_miss_test_out_starts_warm(self):
-        self.failed_testout("alg_002", 6)       # 6 of 8: failed, but close
+        self.failed_testout("alg_002", 6)
         lesson = self.build("alg_002", "lesson")
         self.assertEqual((lesson["learner"]["band"], lesson["learner"]["band_from"]), ("mid", "test-out"))
         self.assertEqual((lesson["plan"]["warm_start"], lesson["plan"]["depth"]), (True, "standard"))
@@ -1050,7 +1036,7 @@ class StartingBandTests(HomeCase):
         self.assertIn(brief.WARM_START_QUIZ_NOTE, quiz["notes"])
 
     def test_a_far_miss_with_a_prerequisite_not_held_starts_low(self):
-        self.failed_testout("alg_002", 3)       # alg_001 is not held either
+        self.failed_testout("alg_002", 3)
         lesson = self.build("alg_002", "lesson")
         self.assertNotIn("warm_start", lesson["plan"])
         self.assertEqual((lesson["learner"]["band"], lesson["plan"]["depth"]), ("low", "fundamentals"))
@@ -1092,7 +1078,7 @@ class StartingBandTests(HomeCase):
     def test_never_a_warm_start_after_a_failed_check(self):
         seeded(self.state, "alg_005")
         seeded(self.state, "alg_006")
-        self.failed_testout("alg_006", 7)       # even with a near miss on record
+        self.failed_testout("alg_006", 7)
         quizzed(self.state, "alg_006", mastery=0.4, attempts=1, seeded=True, window=[1, 1, 0, 0, 0, 3],
                 recent=[{"date": TODAY.isoformat(), "kind": "check", "percent": 50}])
         row = store.row(self.state, "alg_006")
@@ -1157,7 +1143,6 @@ class CheckFirstTests(PlacedLearnerTests):
         store.set_row(self.state, "alg_006", row)
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"],
                          "the Trigonometry Capstone test-out on December 4")
-        # A title that begins with "The" is not given a second article.
         store.save_quiz_record(self.home, dict(quiz_record(quiz_id, "trig_005", "testout", "2026-12-04",
                                                            ["correct"] * 10), title="The Unit Circle"))
         self.assertEqual(self.build("alg_006", "check")["learner"]["placed_by"],
@@ -1191,7 +1176,6 @@ class CheckFirstTests(PlacedLearnerTests):
 class ThePlanAndTheBriefAgreeTests(LearnerWithHistory):
 
     def planned_as_refresh(self, cid):
-        """For each review of the concept in the plan, whether it is a refresh."""
         queue = session.build(self.state, self.cur, TODAY)["queue"]
         return [item["refresh"] for item in queue if item["id"] == cid and item["kind"] == "review"]
 
@@ -1225,7 +1209,6 @@ class ThePlanAndTheBriefAgreeTests(LearnerWithHistory):
                 self.assertIs(session.held(self.state, self.cur, "trig_002", TODAY), why is None)
                 got = self.build("lesson", cid=NEXT)
                 shaky = dict((item["id"], item["reason"]) for item in got["shaky_prerequisites"])
-                # One never started is named once, under blocked_by, not among the shaky ones.
                 self.assertEqual(shaky.get("trig_002"), reason)
                 self.assertEqual("The Unit Circle" in got["learner"]["blocked_by"], why is not None)
 
@@ -1238,7 +1221,6 @@ class ThePlanAndTheBriefAgreeTests(LearnerWithHistory):
                       self.build("lesson")["shaky_prerequisites"])
 
     def test_the_plan_and_the_brief_agree_on_whether_the_last_quiz_passed(self):
-        # The plan calls a review whose last quiz was not a pass a "refresh"; the brief leads it with the mistakes.
         day = "2026-12-20"
         rows = (
             ({"streak": 2, "recent": [{"date": day, "kind": "review", "percent": 100}]}, True),
@@ -1313,7 +1295,6 @@ class CapstoneQuizTests(PlacedLearnerTests):
         self.assertIn("A pass would open: Composite Functions.", plan["notes"])
         single = self.build("alg_007", "testout")["plan"]
         self.assertEqual(single["est_minutes"], session.TESTOUT_MINUTES["concept"])
-        # Completing the Square needs alg_007 and alg_006; alg_006 is placed
         self.assertEqual(single["would_unlock"], ["Completing the Square"])
         self.assertIn("A pass would open: Completing the Square. With more than one wrong it may need one more "
                       "passed quiz first, which can be a short retry the same day.", single["notes"])
@@ -1367,8 +1348,6 @@ class CapstoneQuizTests(PlacedLearnerTests):
 
 
 class ExplainRouteTests(HomeCase):
-    """`--for explain` on the shipped curriculum: how far a concept is, and what clears each blocker."""
-
     def setUp(self):
         super().setUp()
         self.cur = real()
@@ -1394,7 +1373,7 @@ class ExplainRouteTests(HomeCase):
     def test_a_blocker_in_another_subject_names_its_capstone_test_out(self):
         self.credit("single_variable_calculus")
         self.credit("classical_mechanics")
-        got = self.explain("astro_002")         # The Magnitude System
+        got = self.explain("astro_002")
         blocked = {entry["title"]: entry["clear_with"] for entry in got["learner"]["blocked_by"]}
         self.assertEqual(blocked["Properties of Electromagnetic Waves"], "the Electromagnetism Capstone test-out")
         self.assertEqual(blocked["The Celestial Sphere and Coordinate Systems"], "a lesson")

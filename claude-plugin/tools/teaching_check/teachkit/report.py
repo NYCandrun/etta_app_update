@@ -35,7 +35,6 @@ def save_run(folder, outcome, events):
 
 
 def rate(outcomes, tier, name):
-    """(passes, runs that count, unproven) of one check over the valid runs of a scenario."""
     got = [outcome[tier][name]["result"] for outcome in outcomes
            if outcome["status"] == "played" and name in outcome.get(tier, {})]
     return got.count("pass"), got.count("pass") + got.count("fail"), got.count("unproven")
@@ -50,7 +49,6 @@ def cell(outcomes, tier, name):
 
 
 def summary(session, outcomes, scenarios):
-    """The text of summary.md. `outcomes` holds one entry per run."""
     by_name = dict((scenario["name"], [item for item in outcomes if item["scenario"] == scenario["name"]])
                    for scenario in scenarios)
     out = ["# Teaching check", ""]

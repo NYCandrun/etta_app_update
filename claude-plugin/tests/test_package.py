@@ -1,7 +1,7 @@
 """tools/package.py: the files Etta is installed from, built into temporary folders.
 
-skill-creator's quick_validate.py is run as well only when $ETTA_SKILL_VALIDATOR names it, so that the result
-does not depend on what is installed outside the project.
+package.py always runs its built-in skill check. skill-creator's quick_validate.py is run as well only when
+$ETTA_SKILL_VALIDATOR names it, so that the result does not depend on what is installed outside the project.
 """
 
 import hashlib
@@ -72,7 +72,6 @@ def shipped_files(plugin_dir):
 
 
 def tree_digest(root):
-    """{relative path: sha256 or 'dir'} of everything under root."""
     seen = {}
     for folder, dirs, names in os.walk(root):
         for name in dirs:
@@ -215,7 +214,7 @@ class Built(unittest.TestCase):
         self.addCleanup(shutil.rmtree, work, True)
         self.addCleanup(set_writable, plugin, True)
         before = tree_digest(plugin)
-        root = os.path.join(work, "learner")              # the folder the learner connected
+        root = os.path.join(work, "learner")
         home = os.path.join(root, "Etta")
         user_home = os.path.join(work, "userhome")
         for folder in (root, user_home):
@@ -266,8 +265,6 @@ class Built(unittest.TestCase):
 
 
 class Refusals(unittest.TestCase):
-    """Each test breaks a copy of the plugin in one way."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-package-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -352,7 +349,6 @@ class Refusals(unittest.TestCase):
         self.refused("SKILL.md fails")
 
     def test_a_second_skill_md_inside_the_skill(self):
-        # An upload is refused for a skill that holds more than one SKILL.md.
         self.write("skills/etta-tutor/references/extra/SKILL.md", "---\nname: extra\n---\n")
         code, stdout, stderr = run_package(self.out, self.plugin, validator="none")
         self.assertEqual(code, 1, stdout + stderr)
@@ -362,7 +358,6 @@ class Refusals(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out), "nothing is written when the build is refused")
 
     def test_a_skill_md_that_is_not_packaged_does_not_count(self):
-        # None of these folders goes into the skill package.
         self.write("skills/etta-tutor/evals/SKILL.md", "x\n")
         self.write("skills/etta-tutor/references/__pycache__/SKILL.md", "x\n")
         self.write("skills/etta-tutor/references/node_modules/pkg/SKILL.md", "x\n")
@@ -406,8 +401,7 @@ class Refusals(unittest.TestCase):
                     self.assertIn("validator: validator_0.py: Skill is valid!", stdout)
 
     def test_front_matter_a_strict_yaml_parser_refuses(self):
-        # An unquoted ": " inside a value is a YAML error. Claude Code tolerates it, a stricter host may drop
-        # the command.
+        # An unquoted ": " inside a value is a YAML error.
         self.write("commands/extra.md", "---\ndescription: Show progress: where things stand\n---\n\nBody.\n")
         self.write("agents/extra.md", "---\nname: extra\ndescription: [a list, not text]\n---\n\nBody.\n")
         self.refused("commands/extra.md front matter description is not plain YAML",
@@ -498,8 +492,6 @@ class TheDefaultValidator(unittest.TestCase):
 
 
 class CommandsAreOnlyForTheLearnerToType(unittest.TestCase):
-    """The tutor must not run a slash command on its own: it has the etta-tutor skill for that."""
-
     def test_every_command_front_matter_turns_off_model_invocation(self):
         folder = os.path.join(PLUGIN_DIR, "commands")
         names = sorted(name for name in os.listdir(folder) if name.endswith(".md"))

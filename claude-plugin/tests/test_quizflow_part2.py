@@ -42,7 +42,7 @@ class SheetCase(QuizCase):
 class GateAndRetry(SheetCase):
 
     def test_the_plan_offers_one_retry_a_day_and_never_refuses_another(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))           # 0.6: not complete
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         first = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1", "q2"),
                          now=later(minutes=10))
         self.assertEqual(first["retry"]["available"], False, "the retry offered today is taken")
@@ -64,7 +64,7 @@ class GateAndRetry(SheetCase):
                          "retry")
 
     def test_a_concept_completed_on_a_third_quiz_today_still_comes_back_tomorrow(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))           # 0.725: not complete
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))
         second = self.sit(kind="retry", quiz=choice_quiz("R 118", 4, 0), wrong=("q1",), now=later(minutes=10))
         self.assertIs(second["gate"]["cleared"], False)
         reply = self.sit(kind="retry", quiz=choice_quiz("Q 117", 5, 2), now=later(minutes=20))
@@ -112,7 +112,7 @@ class GateAndRetry(SheetCase):
         self.assertEqual(self.row()["recent_at_day_start"], kept)
 
     def test_completed_on_is_the_first_day_it_was_completed(self):
-        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))          # 0.725: not yet
+        self.sit(quiz=standard_quiz("A"), wrong=("q1", "q10"))
         self.assertNotIn("completed_on", self.row())
         self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
         self.assertEqual(self.row()["completed_on"], day(1))
@@ -303,7 +303,6 @@ class Figures(QuizCase):
         self.assertFalse(self.exists("charts"))
 
     def test_a_figure_drawn_as_a_different_curve_is_named_in_a_warning(self):
-        """440 waves in one plot would be drawn as 40 smooth ones."""
         quiz = self.quiz()
         quiz[0]["chart"] = {"funcs": [{"expr": "sin(2*pi*440*x)"}], "domain": [0, 1]}
         reply = self.new(quiz=varied(quiz))
@@ -323,7 +322,7 @@ class Figures(QuizCase):
     def test_the_same_prompt_over_a_new_figure_is_not_stale(self):
         quiz = self.quiz()
         self.sit(quiz=quiz)
-        other = standard_quiz("G 107")       # fresh questions, but q1's prompt is the same over a new line
+        other = standard_quiz("G 107")
         other[0] = dict(mc("What is the slope of the line shown?"), chart=LINE)
         other[0]["chart"] = dict(LINE, funcs=[{"expr": "3*x - 2", "label": "f"}])
         self.assertEqual(self.new(quiz=other, now=later(days=6))["n"], 10)
@@ -571,7 +570,7 @@ class SayingWhenAndWhatNext(QuizCase):
 class CapstoneTestOut(QuizCase):
 
     def test_a_pass_places_the_whole_subject(self):
-        self.sit(quiz=standard_quiz("A"))                  # a pass never credits a concept already started
+        self.sit(quiz=standard_quiz("A"))
         expected = placement.subject_credit_ids(self.state, CUR, CAPSTONE)
         self.assertNotIn(FIRST, expected)
         self.assertNotIn(CAPSTONE, expected)
@@ -655,7 +654,6 @@ class CapstoneTestOut(QuizCase):
                               quiz=choice_quiz("U", 8, 2))
 
     def test_a_test_out_already_passed_is_not_offered_for_the_topic_missed_on_it(self):
-        # trig_001 needs alg_002, the topic missed.
         quiz = choice_quiz("T", 10, 2)
         quiz[0] = dict(quiz[0], concept_id="alg_002")
         self.sit(cid=CAPSTONE, kind="testout", quiz=quiz, wrong=("q1",))
@@ -674,7 +672,6 @@ class CapstoneTestOut(QuizCase):
                                       quiz=choice_quiz("U", 8, 2))
         self.assertIn("Teach, review or test out of %s first, or place Algebra with its capstone's test-out (quiz new %s"
                       % (CUR.meta(need[0])["title"], CAPSTONE), error.fix)
-        # The brief and a locked lesson give the same advice.
         advice = error.fix.split(";")[0]
         note = brief.build(self.state, CUR, "trig_001", "testout", TODAY)["plan"]["notes"][0]
         self.assertIn(advice, note)
@@ -684,13 +681,11 @@ class CapstoneTestOut(QuizCase):
                and sum(CUR.domain(aid) == "algebra" for aid in CUR.ancestors(cid)) > session.NAMES_SAID_MAX][0]
         self.assertIn(" yet. Place Algebra with its capstone's test-out (quiz new %s" % CAPSTONE,
                       session.testout_offer(self.state, CUR, far, TODAY))
-        # Learned but long overdue: a review, not a test-out.
         learned = [aid for aid in CUR.ancestors(far) if CUR.domain(aid) == "algebra"]
         state = copy.deepcopy(self.state)
         for cid in learned:
             store.set_row(state, cid, dict(store.row(state, cid), **completed_row(due="2026-11-01")))
         self.assertIn(" yet. Teach, review or test out of ", session.testout_offer(state, CUR, far, TODAY))
-        # The capstone's test-out is closed today.
         state = copy.deepcopy(self.state)
         store.set_row(state, CAPSTONE, dict(store.row(state, CAPSTONE), quiz_ids=["q-1"],
                                             testouts={"date": TODAY, "n": 1}))
@@ -843,7 +838,7 @@ class LatePlacement(QuizCase):
 
     def test_placement_may_be_taken_after_a_skip_and_only_adds(self):
         placement.skip(self.home, self.state, CUR, START)
-        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))          # FIRST quizzed, not complete
+        self.sit(quiz=standard_quiz("A"), wrong=("q9", "q10"))
         quiz = self.placement_quiz()
         started = self.new(cid=None, kind="placement", quiz=quiz)
         self.assertEqual(started["title"], "Placement check")
@@ -1152,7 +1147,6 @@ class Mixed(SheetCase):
     def test_recording_updates_each_concept_on_its_own_answers(self):
         planned = self.planned()
         rows_before = {cid: self.row(cid) for cid in planned}
-        # The first concept's questions are q1-q3: two of them wrong.
         started, quiz, reply = self.sit_sheet("mixed", planned, 3, wrong=("q1", "q2"))
         self.assertEqual(reply["score"], {"correct": 10, "total": 12, "percent": 83})
         self.assertNotIn("gate", reply)
@@ -1290,10 +1284,7 @@ class Mixed(SheetCase):
         self.assertIn("Needs another look: Real Number System (1 of 2; no longer complete: mastery 75%, under "
                       "the 80% it needs; back tomorrow).", said)
 
-# --- the milestone --------------------------------------------------------------------------
-
 class Milestone(SheetCase):
-    # Twelve completed concepts in two subjects, with the day each was last reviewed: the trig ones longest ago.
     DONE = {"alg_001": -20, "alg_002": -9, "alg_003": -8, "alg_004": -7, "alg_005": -6, "alg_006": -5,
             "alg_007": -4, "alg_008": -3, "alg_019": -2, "alg_020": -1, "trig_001": -25, "trig_002": -24}
 

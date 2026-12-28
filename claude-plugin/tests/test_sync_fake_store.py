@@ -21,7 +21,6 @@ TIME = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{0,5}[1-9])?Z$")
 
 
 def blob_of(size, **fields):
-    """A document of exactly `size` bytes as the store measures it."""
     data = dict(fields, blob="")
     data["blob"] = "x" * (size - fake.document_bytes(data))
     return data
@@ -47,7 +46,6 @@ class StoreCase(unittest.TestCase):
         return path
 
     def write(self, documents, key=None, surface=None):
-        """db_write_files with [(path, data, expected version or None)]."""
         files = []
         for path, data, expect in documents:
             entry = {"op": "set", "path": path, "file_path": self.file(data)}
@@ -107,8 +105,8 @@ class VersionsAndWrites(StoreCase):
         self.write([(HEAD, {"gen": 1}, None)])
         before = self.store.documents()
         self.refused(fake.REFUSED_CONFLICT, self.write, [
-            (REC + "/p/s000000001", {"i": 1}, None),          # fine on its own
-            (HEAD, {"gen": 2}, 5),                            # a stale head
+            (REC + "/p/s000000001", {"i": 1}, None),
+            (HEAD, {"gen": 2}, 5),
         ])
         self.assertEqual(self.store.documents(), before)
         self.assertEqual(self.store.calls(outcome="refused")[-1]["paths"], [REC + "/p/s000000001", HEAD])
@@ -216,20 +214,20 @@ class Limits(StoreCase):
         self.refused(fake.REFUSED_TOO_LARGE, self.write, [("c/d%d" % n, blob_of(160000), None) for n in range(2)],
                      surface=small)
         self.write([("c/d%d" % n, {"n": n}, None) for n in range(3)], surface=small)
-        self.write([("c/e%d" % n, {"n": n}, None) for n in range(4)])         # the computer's limit is the real one
+        self.write([("c/e%d" % n, {"n": n}, None) for n in range(4)])
 
     def test_the_store_holds_at_most_25000_documents(self):
         self.store.put_documents(dict(("c/d%05d" % n, {"n": n}) for n in range(24999)))
         self.write([("c/last", {"n": 1}, None)])
         self.refused(fake.REFUSED_QUOTA, self.write, [("c/one-too-many", {"n": 1}, None)])
-        self.write([("c/last", {"n": 2}, 1)])                                 # rewriting a document still works
+        self.write([("c/last", {"n": 2}, 1)])
 
     def test_the_store_holds_a_limited_number_of_bytes(self):
         store = self.make_store(store_bytes=600000)
         self.write([("c/a", blob_of(250000), None), ("c/b", blob_of(250000), None)], surface=store.default)
         refusal = self.refused(fake.REFUSED_QUOTA, self.write, [("c/c", blob_of(200000), None)], surface=store.default)
         self.assertTrue(refusal.first_line.startswith("quota_exceeded"))
-        self.write([("c/a", blob_of(100000), 1)], surface=store.default)       # shrinking is allowed
+        self.write([("c/a", blob_of(100000), 1)], surface=store.default)
         self.write([("c/c", blob_of(200000), None)], surface=store.default)
 
     def test_a_rate_limit_when_switched_on(self):
@@ -333,7 +331,7 @@ class Queries(StoreCase):
         self.assertEqual(self.query([{"field": "gen", "op": "gte", "value": 38}, {"field": "key", "op": "eq",
                                                                                  "value": "core"}]), [39])
         self.assertEqual(self.query([{"field": "tags", "op": "array-contains", "value": "b3"}]), [3])
-        self.assertEqual(self.query([{"field": "gen", "op": ">", "value": "3"}]), [])     # text is not a number
+        self.assertEqual(self.query([{"field": "gen", "op": ">", "value": "3"}]), [])
         self.assertEqual(self.query([{"field": "missing", "op": "!=", "value": 1}]), [])
 
     def test_in_takes_at_most_30_values(self):
@@ -396,7 +394,7 @@ class Pages(StoreCase):
             reply = self.store.db_list(SLUG, "c", limit=2, cursor=cursor)
             rest += [(item["id"], item["version"]) for item in reply["documents"]]
             cursor = reply["nextCursor"]
-        self.assertEqual(rest, [("c", 1), ("d", 2), ("e", 1), ("z", 1)])   # "aa" sorts before the cursor
+        self.assertEqual(rest, [("c", 1), ("d", 2), ("e", 1), ("z", 1)])
 
     def test_a_cursor_belongs_to_its_own_listing(self):
         self.write([("c/d%d" % n, {"n": n}, None) for n in range(3)] + [("f/d%d" % n, {"n": n}, None)
@@ -515,7 +513,7 @@ class Rules(StoreCase):
         viewer = self.store.surface("viewer", caller="view")
         self.assertEqual(viewer.db_list(SLUG, REC + "/p")["count"], 0)
         self.refused(fake.REFUSED_NO_ACCESS, self.write, [(HEAD, {"gen": 2}, 1)], surface=viewer)
-        self.assertEqual(viewer.db_get(SLUG, HEAD, asLevel="admin"), {"exists": False})   # asLevel only lowers
+        self.assertEqual(viewer.db_get(SLUG, HEAD, asLevel="admin"), {"exists": False})
         self.assertEqual(self.store.document(HEAD)["data"], {"gen": 1})
         self.assertEqual(self.store.db_list(SLUG, REC + "/p")["count"], 1)
 

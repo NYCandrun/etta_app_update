@@ -50,7 +50,6 @@ def fib(prompt="x = ____", **extra):
 
 
 def right_at(question, place):
-    """A copy of a multiple-choice question with its right option at `place` (0 to 3)."""
     out = copy.deepcopy(question)
     for index, option in enumerate(out["options"]):
         option["isCorrect"] = index == place
@@ -60,8 +59,8 @@ def right_at(question, place):
 
 
 def quiz(n, transfer=1):
-    """A valid mixed quiz of n questions, the last `transfer` of them transfer questions. The right option moves
-    from one multiple-choice question to the next: always in one place, it would draw a warning."""
+    """The right option moves from one multiple-choice question to the next: always in one place, it would draw a
+    warning."""
     makers = [mc, fib, free]
     questions = [makers[i % 3](prompt="Question %d" % (i + 1)) for i in range(n)]
     questions = [right_at(q, i % 4) if q["type"] == "multiple_choice" else q for i, q in enumerate(questions)]
@@ -71,7 +70,6 @@ def quiz(n, transfer=1):
 
 
 def sized(kind, n):
-    """A valid quiz of `kind` with `n` questions, and the concepts it expects (None for a kind with no plan)."""
     raw = quiz(n)
     if kind == "placement":
         expect = ["alg_%03d" % (i + 1) for i in range(n)]
@@ -91,7 +89,6 @@ SAME_TEXT = ("options a and b have the same text: only one of them can be the ri
 
 class Base(unittest.TestCase):
     def problems(self, raw, kind="retry", expect_concepts=None):
-        """The E_BAD_QUIZ message for a quiz that must be rejected."""
         with self.assertRaises(EttaError) as caught:
             quizschema.validate(raw, kind, expect_concepts)
         self.assertEqual(caught.exception.code, "E_BAD_QUIZ")
@@ -181,7 +178,6 @@ class InputShapeTests(Base):
 
 class QuestionRuleTests(Base):
     def one(self, question):
-        """Validate `question` as q1 of a small quiz and return its canonical form."""
         questions, _ = quizschema.validate([question, free("b"), free("c")], "retry")
         return questions[0]
 
@@ -286,7 +282,6 @@ class QuestionRuleTests(Base):
                       self.problems([fib(common_wrong=wrongs), free("b"), free("c")]))
 
     def test_every_key_the_engine_reads_or_writes_is_known(self):
-        # Both spellings that are read, and a question already made canonical ("id", and "figure" once drawn).
         raw = [mc(isTransfer=True, options=[{"id": "a", "text": "x", "is_correct": True},
                                             {"id": "b", "text": "y", "isCorrect": False,
                                              "misconception": "slip"},
@@ -392,7 +387,6 @@ class QuestionRuleTests(Base):
             message = self.problems([question, free("b"), free("c")])
             self.assertIn("q1: contains an etta-chart block", message)
             self.assertIn('"chart" field', message, "the message says where a figure goes")
-        # Mentioning the word, or another fenced block, is fine.
         self.one(free("What does an etta-chart show?\n```python\nprint(1)\n```"))
 
 
@@ -468,7 +462,7 @@ class PlacementTests(Base):
 
     def test_multiset_must_match(self):
         ids = list(self.PROBES)
-        ids[5] = "alg_010"                      # alg_010 twice, trig_007 never
+        ids[5] = "alg_010"
         message = self.problems(self.placement(ids), "placement", self.PROBES)
         self.assertIn("placement needs one question per probe concept: "
                       "missing trig_007; not expected alg_010", message)
@@ -494,7 +488,6 @@ class WarningTests(Base):
         self.assertEqual(self.warnings(quiz(10, transfer=2), "standard"), [])
 
     def test_standard_quiz_with_one_question_type(self):
-        # Varied places and two transfer questions, so that only the warning under test is drawn.
         raw = [right_at(mc(prompt="Question %d" % i), i % 4) for i in range(8)]
         raw[0]["is_transfer"] = raw[1]["is_transfer"] = True
         self.assertEqual(self.warnings(raw, "standard"),
@@ -509,7 +502,6 @@ class WarningTests(Base):
         for kind, n, transfer in (("standard", 10, 2), ("standard", 10, 3), ("testout", 8, 2),
                                   ("review", 5, 1), ("retry", 4, 1), ("retry", 4, 0), ("check", 6, 1)):
             self.assertEqual(self.warnings(quiz(n, transfer=transfer), kind), [], (kind, transfer))
-        # A replay brings in a quiz that is already recorded and cannot be rewritten, so it draws no warning.
         self.assertEqual(quizschema.validate(quiz(10, transfer=1), "standard", repeats_refused=False)[1], [])
 
     def test_the_usual_transfer_counts_are_the_plans(self):
@@ -526,7 +518,6 @@ class WarningTests(Base):
             "the pattern cannot be answered instead of the questions"])
         first = [right_at(question, 0) for question in same[:4]] + same[4:]
         self.assertIn("the right option is the first in all 4", self.warnings(first)[0])
-        # Three questions are too few to call a pattern, and one in another place breaks it.
         self.assertEqual(self.warnings(same[1:]), [])
         self.assertEqual(self.warnings([right_at(same[0], 3)] + same[1:]), [])
         self.assertEqual(quizschema.validate(same, "retry", repeats_refused=False)[1], [])
@@ -549,7 +540,6 @@ class WarningTests(Base):
         ])
 
     def test_a_blank_with_a_digit_that_is_not_read_as_a_number_is_named(self):
-        """2pi and 1e5 look like numbers and are compared as text."""
         found = self.warnings([fib(blanks=["2pi"]), free("b"), fib(prompt="P", blanks=["1e5"]),
                                fib(prompt="Q", blanks=["undefined"])])
         self.assertEqual(found, [
@@ -577,13 +567,11 @@ class WarningTests(Base):
             'q1: blanks "3" and "-3" are different values, and either one alone earns full credit: '
             '"blanks" lists the ways of writing one answer, so ask for two values in a free_response '
             "or in two questions"])
-        # Ways of writing one answer, a rounded form included, are what the list is for.
         for blanks in (["4", "4.0", "x = 4"], ["1/3", "0.33", "0.333"], ["pi", "3.14", "22/7"],
                        ["0.5", "1/2", "$0.50$"], ["Paris", "Madrid"], ["2x+1", "3"]):
             question = fib(blanks=blanks, common_wrong=None)
             found = [text for text in self.warnings([question, free("b"), free("c")]) if "different values" in text]
             self.assertEqual(found, [], blanks)
-        # With a tolerance, two values further apart than it allows are two values.
         close = fib(blanks=["9.8", "9.81"], tolerance=0.01, common_wrong=None)
         self.assertEqual(self.warnings([close, free("b"), free("c")]), [])
         apart = fib(blanks=["9.8", "10"], tolerance=0.01, common_wrong=None)
@@ -596,7 +584,6 @@ class WarningTests(Base):
                     'alone would earn full credit, because "blanks" lists the ways of writing one answer; '
                     "ask for one value in each question, or use a free_response")
         self.assertIn("- " + expected, self.problems([two_gaps, free("b"), free("c")]))
-        # A recorded quiz that a replay brings in again is only warned about.
         self.assertEqual(quizschema.validate([two_gaps, free("b"), free("c")], "retry",
                                              repeats_refused=False)[1], [expected])
         same = fib(prompt="x = ___ (or ___ as a decimal)", blanks=["1/2", "0.5"], common_wrong=None)
@@ -608,7 +595,6 @@ class WarningTests(Base):
         self.assertIn("- q1: " + SAME_TEXT, self.problems([same_text, free("b"), free("c")]))
         self.assertEqual(quizschema.validate([same_text, free("b"), free("c")], "retry",
                                              repeats_refused=False)[1], ["q1: " + SAME_TEXT])
-        # Letter case tells two options apart (g and G, mW and MW).
         case_differs = mc(options=[{"text": "x", "isCorrect": True}, {"text": "X"},
                                    {"text": "y"}, {"text": "z"}])
         self.assertEqual(self.warnings([case_differs, free("b"), free("c")]), [])
@@ -628,7 +614,6 @@ class WarningTests(Base):
             found = self.warnings(quiz)
             self.assertEqual(found, ['q1: option text "%s" is also another option\'s id; a typed "c" will be '
                                      "read as the id" % written])
-        # The letter of its own place, a letter no option has, and ordinary texts are left alone.
         for written in ("$a$", "(a)", "$m$", "$2c$", "c + 1"):
             quiz = [mc(options=[{"text": written, "isCorrect": True}, {"text": "x"}, {"text": "y"}, {"text": "z"}]),
                     free("b"), free("c")]
@@ -636,8 +621,6 @@ class WarningTests(Base):
 
 
 class EqualOptionTests(Base):
-    """A wrong option equal in value to the right one marks a right answer wrong."""
-
     def warnings(self, options, right=0):
         question = mc(options=[{"text": text, "isCorrect": place == right}
                                for place, text in enumerate(options)])
@@ -654,7 +637,6 @@ class EqualOptionTests(Base):
         self.assertEqual(self.warnings(["1/2", "1/3", "2", "0.25"]), [])
         self.assertEqual(self.warnings(["x + 1", "1 + x", "x", "1"]), [])
         self.assertEqual(self.warnings(["5 mW", "5 MW", "500 W", "5 kW"], right=1), [])
-        # Two wrong options may be equal to each other: neither is marked right.
         self.assertEqual(self.warnings(["3", "1/2", "0.5", "4"]), [])
 
     def test_three_options_with_one_text_are_named_once_each(self):
@@ -666,8 +648,6 @@ class EqualOptionTests(Base):
 
 
 class FormQuestionWarningTests(Base):
-    """A fill-in is compared by value, so a prompt that asks for a form of the answer draws a warning."""
-
     def test_a_fill_in_that_asks_for_a_form_warns(self):
         for prompt in ("Simplify sqrt(50) to simplest radical form.", "Write 6/16 in lowest terms.",
                        "Write 45000 in scientific notation.", "Simplify 6/8.",
@@ -843,7 +823,6 @@ class ToleranceSchemaTests(Base):
         self.assertEqual(self.one(fib(blanks=["north"], common_wrong=None), phase_of=physics)[1], [])
         # A relative tolerance would do nothing for a key of exactly 0.
         self.assertEqual(self.one(fib(blanks=["0"], common_wrong=None), phase_of=physics)[1], [])
-        # Phase 4 too; on a sheet each question's own concept decides.
         seen = []
         raw = [dict(fib(blanks=["1.5"], common_wrong=None), concept_id="astro_001"),
                dict(fib(prompt="y = ____", blanks=["2.5"], common_wrong=None), concept_id="alg_001")]
@@ -866,8 +845,6 @@ class ToleranceSchemaTests(Base):
 
 
 class PrecisionWarningTests(Base):
-    """A tolerance wider than the precision the prompt asks for accepts wrong answers."""
-
     one = ToleranceSchemaTests.one
 
     def test_a_tolerance_wider_than_one_decimal_place_warns_with_real_numbers(self):
@@ -905,7 +882,6 @@ class PrecisionWarningTests(Base):
                                            tolerance=tolerance, common_wrong=None))
                 self.assertEqual(len(warnings), 1)
                 self.assertIn(passes, warnings[0])
-        # Coarser or finer places than these, and prompts that ask for no rounding, draw no warning.
         for prompt in ("Round 13.2 to the nearest ten. ____", "Give it to the nearest hundred. ____",
                        "Give it to the nearest ten thousandth. ____", "Which tenth is it nearest to? ____",
                        "How far is the nearest star, in light-years? ____"):
@@ -919,8 +895,6 @@ class PrecisionWarningTests(Base):
 
 
 class RoundedKeyWarningTests(Base):
-    """A prompt that names a rounding, with an exact key and no tolerance, marks the rounded answer wrong."""
-
     one = ToleranceSchemaTests.one
 
     def warned(self, prompt, blanks, **more):
@@ -958,7 +932,6 @@ class RoundedKeyWarningTests(Base):
                 self.assertEqual([w for w in self.warned(prompt, [key]) if "would be marked wrong" in w], [
                     'q1: the prompt asks for %s, but %s would be marked wrong for "%s": add "%s" to blanks'
                     % (" ".join(prompt.split()[-3:]).rstrip("."), advised, key, advised)])
-        # The right number written out is accepted as it is, so there is nothing to add.
         self.assertEqual(self.warned("Give it to 18 significant figures.", ["123456789012345678"]), [])
 
     def test_no_warning_when_the_rounded_answer_is_accepted(self):
@@ -968,11 +941,10 @@ class RoundedKeyWarningTests(Base):
                                ("Give sqrt(2). ____", ["sqrt(2)"]),
                                ("Is it the same to 3 decimal places?", ["yes"])):
             self.assertEqual(self.warned(prompt, blanks), [], prompt)
-        # With a tolerance the checker already accepts the rounded answer.
         self.assertEqual(self.warned("Give sqrt(2) to 3 decimal places. ____", ["sqrt(2)"], tolerance=0.0003), [])
 
     def test_a_key_of_thirty_digits_is_checked_and_does_not_stop_the_quiz(self):
-        # The mass of the Sun in kg: the rounded answer has more digits than a Decimal context holds.
+        # The rounded answer has more digits than a Decimal context holds.
         prompt = "Give the mass of the Sun in kg to 3 significant figures."
         self.assertEqual(self.warned(prompt, ["1.99*10^30"]), [])
         self.assertEqual(self.warned(prompt, ["1.989*10^30"]), [
@@ -989,9 +961,6 @@ class RoundedKeyWarningTests(Base):
 
 
 class LooseFingerprintTests(unittest.TestCase):
-    """What stays the same when a question is copied under new wording: the numbers in the
-    prompt, the options, the keyed answer and the figure."""
-
     def prints(self, *questions):
         return quizschema.loose_fingerprints(list(questions))
 
@@ -1085,7 +1054,6 @@ class LoweringMarksTests(unittest.TestCase):
                          {"set_aside": "invalid"})
         self.assertEqual(grading.lowering_marks(self.TRANSFER, "correct", {"set_aside": "invalid"}),
                          {"set_aside": "invalid"})
-        # Nobody can answer a faulty question right, so it is left out whatever the answer was.
         for verdict in ("incorrect", "blank"):
             self.assertEqual(grading.lowering_marks(self.ORDINARY, verdict, {"set_aside": "invalid"}),
                              {"set_aside": "invalid"})
@@ -1124,8 +1092,6 @@ class LoweringMarksTests(unittest.TestCase):
 
 
 class TaggedTestOutTests(Base):
-    """A test-out on a subject's capstone may name the concept each question tests."""
-
     def test_a_tag_is_kept_when_the_test_out_covers_it_and_refused_when_not(self):
         raw = quiz(8, transfer=2)
         raw[0]["concept_id"] = "alg_002"

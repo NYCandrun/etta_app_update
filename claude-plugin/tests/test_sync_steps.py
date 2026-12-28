@@ -29,13 +29,12 @@ import sync_retired  # noqa: E402
 REC = "abcdefghij"
 OTHER_REC = "zyxwvutsrq"
 SLUG = fake.DEFAULT_SLUG
-PARTS = syncids.parts_collection(REC)          # etta/abcdefghij/p
-HEAD = syncids.head_path(REC)                  # etta/abcdefghij/p/head
-ENTRY = syncids.entry_path(REC)                # etta/abcdefghij
+PARTS = syncids.parts_collection(REC)
+HEAD = syncids.head_path(REC)
+ENTRY = syncids.entry_path(REC)
 SHA = "a" * 64
 
-# The artifact tools' argument schemas, copied from the tools' own definitions on December 21, 2026, with
-# shorter descriptions.
+# The artifact tools' argument schemas, copied from the tools' own definitions on December 21, 2026.
 TOOL_SCHEMAS = {
     "db_list": {
         "type": "object", "required": ["slug", "collection"],
@@ -44,7 +43,7 @@ TOOL_SCHEMAS = {
             "as_file": {"type": "boolean"},
             "collection": {"type": "string"},
             "cursor": {"type": "string"},
-            "limit": {"type": "integer"},          # "Documents per page, 1 to 1000 (default 100)."
+            "limit": {"type": "integer"},
             "slug": {"type": "string"},
         },
     },
@@ -92,9 +91,9 @@ TOOL_SCHEMAS = {
                     "ifVersion": {"type": "integer", "minimum": 1},
                     "op": {"type": "string", "enum": ["set", "merge", "update"]},
                     "path": {"type": "string"},
-                    "uri": {"type": "string"},     # "Leave out: the client fills it in."
+                    "uri": {"type": "string"},
                 }}},
-            "idempotencyKey": {"type": "string"},  # "16 to 128 letters, digits, _ or -."
+            "idempotencyKey": {"type": "string"},
             "shared_live": {"type": "string"},
             "slug": {"type": "string"},
         },
@@ -102,12 +101,11 @@ TOOL_SCHEMAS = {
 }
 LIST_LIMIT_RANGE = (1, 1000)                       # stated in the description of limit
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_-]{16,128}$")   # stated in the description of idempotencyKey
-LEAVE_OUT = {("db_write_files", "uri"), ("db_write_files", "shared_live")}   # the tools say to leave these out
+LEAVE_OUT = {("db_write_files", "uri"), ("db_write_files", "shared_live")}
 
 
 def schema_problems(value, schema, where="the arguments"):
-    """What in `value` the schema does not allow. Stricter than the tools: only the properties the
-    schema names, and no nulls."""
+    """Stricter than the tools: only the properties the schema names, and no nulls."""
     if value is None:
         return ["%s is null" % where]
     if "anyOf" in schema:
@@ -168,8 +166,6 @@ def nulls_in(value, where):
 
 
 def code_problems(step):
-    """What is wrong with a step's Claude Code tool and arguments: the schema's limits and those the
-    tools' descriptions state."""
     tool, args = step.get("code_tool"), step.get("code_args")
     if tool not in TOOL_SCHEMAS:
         return ["%r is not one of the tools read" % (tool,)]
@@ -189,7 +185,6 @@ def code_problems(step):
 
 
 def make_doc(path, size, expect=S.NEW, sha=None):
-    """A document of a save plan, as write_step and sync_retired.plan_calls take it."""
     return {"path": path, "from_file": "/work/out/%s.json" % path.replace("/", "_"), "expect_version": expect,
             "bytes": size, "sha256": sha or hashlib.sha256(path.encode("utf-8")).hexdigest()}
 
@@ -225,17 +220,15 @@ class TempCase(unittest.TestCase):
         return path
 
 
-# --- the schemas checker itself ----------------------------------------------------------------
-
 class TheSchemaCheckHasTeeth(unittest.TestCase):
 
     def test_it_refuses_arguments_the_tools_refuse(self):
         bad = [
-            ("db_list", {"slug": SLUG}),                                             # no collection
-            ("db_list", {"slug": SLUG, "collection": PARTS, "cursor": None}),        # a null
-            ("db_list", {"slug": SLUG, "collection": PARTS, "as_file": "true"}),     # text for true
-            ("db_list", {"slug": SLUG, "collection": PARTS, "limit": 5000}),         # over 1000
-            ("db_list", {"slug": SLUG, "collection": PARTS, "out_dir": "/x"}),       # not a property
+            ("db_list", {"slug": SLUG}),
+            ("db_list", {"slug": SLUG, "collection": PARTS, "cursor": None}),
+            ("db_list", {"slug": SLUG, "collection": PARTS, "as_file": "true"}),
+            ("db_list", {"slug": SLUG, "collection": PARTS, "limit": 5000}),
+            ("db_list", {"slug": SLUG, "collection": PARTS, "out_dir": "/x"}),
             ("db_query", {"slug": SLUG, "collection": PARTS, "where": [["pid", "in", ["a"]]]}),
             ("db_query", {"slug": SLUG, "collection": PARTS,
                           "where": [{"field": "pid", "op": "within", "value": ["a"]}]}),
@@ -269,8 +262,6 @@ class TheSchemaCheckHasTeeth(unittest.TestCase):
             with self.subTest(tool=tool):
                 self.assertEqual(code_problems({"code_tool": tool, "code_args": args}), [])
 
-
-# --- read steps ------------------------------------------------------------------------------------
 
 class ReadSteps(unittest.TestCase):
 
@@ -367,16 +358,16 @@ class ReadSteps(unittest.TestCase):
 
     def test_paths_and_names_are_checked(self):
         with self.assertRaises(ValueError):
-            S.list_step(SLUG, HEAD)                 # a document, not a collection
+            S.list_step(SLUG, HEAD)
         with self.assertRaises(ValueError):
-            S.get_step(SLUG, PARTS)                 # a collection, not a document
+            S.get_step(SLUG, PARTS)
         for bad in ("", " %s" % SLUG, "two words", None):
             with self.assertRaises(ValueError):
                 S.list_step(bad, PARTS)
         for bad in ("etta//p", "/etta", "etta/", "etta/../x", "etta/ a/p"):
             with self.assertRaises(ValueError):
                 S.list_step(SLUG, bad)
-        for bad in ("", 3):                         # None is the first page
+        for bad in ("", 3):
             with self.assertRaises(ValueError):
                 S.list_step(SLUG, PARTS, cursor=bad)
 
@@ -387,8 +378,6 @@ class ReadSteps(unittest.TestCase):
         with self.assertRaises(ValueError):
             S.get_step(SLUG, HEAD, then="")
 
-
-# --- write steps -----------------------------------------------------------------------------------
 
 class WriteSteps(TempCase):
 
@@ -432,7 +421,7 @@ class WriteSteps(TempCase):
         self.assertNotIn('"bytes"', text)
 
     def test_the_step_never_says_which_version_to_expect(self):
-        # The head should come back as 13, but the tutor must report what the reply says, not echo it.
+        # The head should come back as 13, but the tutor must read the version from the reply, so no step states it.
         step = S.write_step(SLUG, self.documents())
         for field in ("then", "if_refused", "if_no_reply"):
             self.assertNotIn("13", step[field])
@@ -532,7 +521,7 @@ class OtherSteps(unittest.TestCase):
                              sorted(name for name in step if name in S.GENERIC_FIELDS))
             for name in ("step", "op", "artifact", "code_tool", "code_args", "then"):
                 self.assertIn(name, code)
-            self.assertEqual(step, whole)          # the original is untouched
+            self.assertEqual(step, whole)
         write = S.write_step(SLUG, [make_doc(HEAD, 100, expect=2), make_doc(PARTS + "/s123456789", 50)])
         files = write["code_args"]["files"]
         self.assertEqual([(item["path"], item["file_path"], item.get("ifVersion")) for item in files],
@@ -572,8 +561,6 @@ class EveryStepAgainstTheToolSchemas(unittest.TestCase):
             self.assertEqual(code_problems(step), [], step["code_tool"])
             self.assertEqual(nulls_in(step, "step"), [])
 
-
-# --- retry keys ------------------------------------------------------------------------------------
 
 class RetryKeys(unittest.TestCase):
 
@@ -630,8 +617,6 @@ class RetryKeys(unittest.TestCase):
         self.assertFalse(S.is_retry_key("etta-" + "0" * 40))
         self.assertFalse(S.is_retry_key(None))
 
-
-# --- the call budget ---------------------------------------------------------------------------------
 
 class CallBudget(unittest.TestCase):
 
@@ -735,7 +720,6 @@ class LimitsLearnedFromRefusals(unittest.TestCase):
                 kind = S.TOO_MANY_DOCUMENTS if len(call) > true_documents else S.TOO_LARGE
                 learned = S.learn_limit(kind, len(call), sync_retired.call_bytes(call), limit)
                 if learned is None:
-                    # Only a lone document the surface cannot take ends the search.
                     self.assertEqual(len(call), 1)
                     self.assertGreater(sync_retired.call_bytes(call), true_bytes)
                     break
@@ -744,8 +728,6 @@ class LimitsLearnedFromRefusals(unittest.TestCase):
                 self.assertTrue(learned["documents"] < len(call) or learned["bytes"] < sync_retired.call_bytes(call))
                 limit = learned
 
-
-# --- refusals ------------------------------------------------------------------------------------------
 
 class Refusals(unittest.TestCase):
 
@@ -858,8 +840,6 @@ class Refusals(unittest.TestCase):
             self.assertNotIn("_", words, kind)
             self.assertEqual(words, words.strip())
 
-
-# --- saved files -----------------------------------------------------------------------------------
 
 def slice_data(rec=REC, **fields):
     data = {"etta": 1, "rec": rec, "key": "core", "pid": "core_abc123wxyz", "i": 1, "n": 1, "blob": "QUJD"}
@@ -984,7 +964,7 @@ class SavedFiles(TempCase):
         self.assertIn(missing, caught.exception.message)
         self.assertTrue(caught.exception.fix)
         with self.assertRaises(EttaError):
-            S.read_saved(self.tmp)               # a folder
+            S.read_saved(self.tmp)
         with self.assertRaises(ValueError):
             S.read_saved("")
 
@@ -1131,12 +1111,7 @@ class RemovingUsedFiles(TempCase):
         self.assertTrue(os.path.exists(read["file"]))
 
 
-# --- on the stand-in store -------------------------------------------------------------------------
-
 class OnTheStandInStore(TempCase):
-    """The printed steps carried out: Claude Code's arguments as printed, or the generic form as a
-    chat's tool would make it."""
-
     def setUp(self):
         TempCase.setUp(self)
         self.store = fake.FakeStore()
@@ -1220,7 +1195,7 @@ class OnTheStandInStore(TempCase):
             cursor = reply["nextCursor"] or None
             if cursor is None:
                 break
-        self.assertGreater(pages, 1)                       # 14 slices of 200 KB come in pages of about 2.5 MB
+        self.assertGreater(pages, 1)
         newest = S.newest_by_id(reads)
         self.assertEqual(set(newest), set(slots) | {"head"})
         self.assertEqual(newest["head"]["version"], 1)

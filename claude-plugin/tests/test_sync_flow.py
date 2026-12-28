@@ -52,8 +52,6 @@ class Stopped(BaseException):
 
 
 class FlowTest(unittest.TestCase):
-    """A learner, Ada, whose computer folder is linked to a record in the page and saved once."""
-
     store_options = {}
 
     def setUp(self):
@@ -74,7 +72,6 @@ class FlowTest(unittest.TestCase):
         return self.start + timedelta(days=days, minutes=minutes)
 
     def phone(self, name="phone", when=None, **options):
-        """A claude.ai chat on another device: its tools, and a tutor with no working copy yet."""
         surface = self.fake.surface(name, **options)
         return D.Tutor(self.fake, surface, kind="chat", now=when or self.at(60), choose="Ada")
 
@@ -92,7 +89,6 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(first, carried(other))
 
     def assertStoreHolds(self, home):
-        """A fresh chat loading the record now gets exactly what `home` holds."""
         reader = self.phone("reader-%d" % len(self.fake.surfaces), when=self.at(600))
         reader.choose = "Ada"
         self.assertEqual(reader.start(slug=self.fake.slug, root=os.path.join(self.tmp, "reader-%d"
@@ -101,8 +97,6 @@ class FlowTest(unittest.TestCase):
         self.assertSameRecord(home, reader.home)
         return reader
 
-
-# --- loading ------------------------------------------------------------------------------------------
 
 class Loading(FlowTest):
 
@@ -127,7 +121,6 @@ class Loading(FlowTest):
         phone = self.phone()
         phone.start(slug=self.fake.slug, root=self.sandbox)
         before = len(self.fake.calls(surface="phone"))
-        # Naming the record skips the listing of learners.
         phone.now = self.at(70)
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
         self.assertEqual([entry["tool"] for entry in self.fake.calls(surface="phone")[before:]], ["db_get"])
@@ -242,7 +235,6 @@ class Loading(FlowTest):
         self.note_and_save(self.computer, "First.", self.at(70))
         first = carried(self.home)
         self.note_and_save(self.computer, "Second.", self.at(71))
-        # The chat reads the store as it was one write ago; its next sitting catches up.
         phone.surface.stale_reads(reads=1, writes_behind=1)
         phone.now = self.at(120)
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
@@ -275,7 +267,6 @@ class Loading(FlowTest):
         self.assertEqual(phone.follow(phone.call(saved[0]))["step"], "ready")
         self.assertFalse(os.path.exists(saved[0]["saved"]))
 
-# --- saving ---------------------------------------------------------------------------------------------
 
 class Saving(FlowTest):
 
@@ -527,8 +518,6 @@ class Saving(FlowTest):
         self.assertEqual(entry["closed"], 1)
 
 
-# --- two devices ------------------------------------------------------------------------------------------
-
 class TwoDevices(FlowTest):
 
     def loaded_phone(self, when=None):
@@ -563,8 +552,6 @@ class TwoDevices(FlowTest):
         return out
 
     def open_quiz(self, when, wrong=None, saved=None):
-        """Start a quiz on the computer and save its files to the store. With `wrong`, submit it with those
-        questions wrong; with `saved`, save those answers. Returns the questions."""
         home, quiz = self.home, standard_quiz("open")
         self.command(home, when, lambda state: quizflow.new(home, state, CUR, "alg_001", "standard",
                                                             copy.deepcopy(quiz), when))
@@ -620,9 +607,7 @@ class TwoDevices(FlowTest):
         self.assertEqual(len(quizzes), 1)
         self.assertEqual(store.load(self.home)["xp"]["total"], earned)
 
-
     def test_a_retry_after_the_loaded_copy_could_not_be_cleared_keeps_the_sitting_set_aside(self):
-        # The folder takes the newer record, but the loaded copy cannot be removed.
         phone = self.loaded_phone()
         D.quiz(phone.home, self.at(62), cid="alg_001", tag="phone")
         D.note(phone.home, "From the phone.", self.at(66))
@@ -661,9 +646,8 @@ class TwoDevices(FlowTest):
     REPLACED = "the answer this device had saved to q1 replaced the one your record had"
 
     def a_replay_that_replaces_an_answer(self, stop=None):
-        """The phone's sitting, replayed on top of the computer's, replaces the computer's answer to q1.
-        With `stop`, the phone's call ends just "before" or "after" step.json records that the sitting was
-        replayed, and the next call goes on. Returns the phone's tutor."""
+        """With `stop`, the phone's call ends just "before" or "after" step.json records that the sitting was
+        replayed, and the next call goes on."""
         self.open_quiz(self.at(10), saved={"q2": "b"})
         phone = self.loaded_phone()
         there, here = self.home, phone.home
@@ -729,8 +713,6 @@ class TwoDevices(FlowTest):
                 self.assertStoreHolds(phone.home)
 
     def stopped_before_the_replace(self):
-        """The computer's save was refused and its sitting set aside; the call stopped just before the
-        folder took the phone's newer record."""
         phone = self.loaded_phone()
         self.note_and_save(phone, "Saved from the phone.", self.at(62))
         D.note(self.home, "From the computer.", self.at(63))
@@ -779,8 +761,7 @@ class TwoDevices(FlowTest):
         self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "Saved from the phone."])
 
     def stopped_before_the_replay(self, partway):
-        """The computer's folder took the phone's newer record, and the call stopped before its own quiz
-        and note were replayed, or (`partway`) after two of the set-aside events were."""
+        """With `partway`, the call stopped after two of the set-aside events were replayed."""
         phone = self.loaded_phone()
         self.note_and_save(phone, "Saved from the phone.", self.at(62))
         D.quiz(self.home, self.at(50), cid="alg_001", tag="computer")
@@ -936,7 +917,6 @@ class TwoDevices(FlowTest):
         self.assertEqual(text.count("(started "), 3)
 
     def listing_of_learners(self):
-        """The file a read of the page's list of learners saves."""
         reply = self.fake.default.run_code_step({"step": "read", "op": "list", "code_tool": "db_list",
                                                  "code_args": {"slug": self.fake.slug, "collection": syncids.STORE_ROOT,
                                                                "limit": 100, "as_file": True}})
@@ -964,8 +944,6 @@ class TwoDevices(FlowTest):
         phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)
         self.assertSameRecord(self.home, phone.home)
 
-
-# --- damage, a reset sandbox, and folders that are not linked ----------------------------------------------
 
 class Damage(FlowTest):
 
@@ -1021,7 +999,6 @@ class Damage(FlowTest):
         self.assertIn("code_tool", synccmds.verify(self.home, now=self.at(64)))
 
     def test_the_device_that_finds_a_damaged_part_says_where_it_can_be_repaired(self):
-        # The computer is never told what the phone found, so each of the phone's messages names the remedy.
         D.chart(self.home, "kept", "a chart", self.at(3))
         self.note_and_save(self.computer, "With a chart.", self.at(5))
         self.damage(partkeys.CHARTS)
@@ -1071,9 +1048,8 @@ class SandboxReset(FlowTest):
         self.computer.now = self.at(80)
         self.assertEqual(self.computer.start()["step"], "ready")
 
-class Joining(FlowTest):
-    """What `sync link` does with sync.begin_join_load, sync.join_details and sync.complete_join."""
 
+class Joining(FlowTest):
     def test_a_folder_with_its_own_history_is_combined_with_the_record_and_saved(self):
         twin = os.path.join(self.tmp, "Twin")
         shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
@@ -1123,7 +1099,6 @@ class Joining(FlowTest):
         self.assertFalse(os.path.exists(os.path.join(other, syncids.SYNC_DIR)))
 
 
-
 class TheJob(FlowTest):
     """The job `sync next` keeps in step.json ("data"), checked against sync.JOB's list of fields."""
 
@@ -1131,7 +1106,6 @@ class TheJob(FlowTest):
         return sync._Machine(self.home, syncstate.read_step(self.home), None, self.at(5), None)
 
     def job_in_progress(self):
-        """step.json with a planned save whose write has no outcome yet."""
         D.note(self.home, "Planned, not yet written.", self.at(5))
         field = sync.reply_field(self.home, recorded=True, now=self.at(6))
         self.assertEqual(field["step"]["step"], "write")
@@ -1237,7 +1211,7 @@ class TheJob(FlowTest):
 
         def plan(home, **options):
             asked.append(options)
-            if len(asked) == 1:     # as when an earlier save's outcome is not known yet
+            if len(asked) == 1:
                 return {"action": syncsave.THEN, "step": None, "then": syncsave.THEN_CHECK,
                         "reason": "An earlier save is not settled."}
             return real(home, **options)
@@ -1256,7 +1230,7 @@ class TheJob(FlowTest):
 
         def apply(home, **options):
             asked.append(options)
-            if len(asked) <= 2:     # as when the folder saved or loaded since the reads
+            if len(asked) <= 2:
                 return {"applied": False, "status": syncload.STATUS_STALE}
             return real(home, **options)
 

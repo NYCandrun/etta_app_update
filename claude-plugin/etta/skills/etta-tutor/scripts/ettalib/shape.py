@@ -212,7 +212,7 @@ SUBMISSION = (
     Field("score", NUMBER),
     Field("headline", TEXT),
     Field("feedback", TEXT),
-    Field("digest", TEXT),          # projects.result_digest; old records may lack it
+    Field("digest", TEXT),
 )
 
 PROJECT = (
@@ -285,8 +285,6 @@ EVENT = (
 )
 
 
-# --- the tables other modules read -------------------------------------------------------------
-
 def row_defaults(mark):
     return {field.name: copy.deepcopy(field.default) for field in ROW if mark in field.marks}
 
@@ -313,14 +311,12 @@ def wrong_values(value, kind=STATE, breaking=False):
 
 
 def undeclared(value, kind=STATE):
-    """The paths of the fields that no table names, such as "concepts.alg_001.mistakes[0].tag"."""
     out = []
     _unknown(value, kind, "", out)
     return out
 
 
 def lacking(value, kind, mark):
-    """The paths of the fields that carry `mark` and that `value` does not have."""
     out = []
     _lacking(value, kind, mark, "", out)
     return out

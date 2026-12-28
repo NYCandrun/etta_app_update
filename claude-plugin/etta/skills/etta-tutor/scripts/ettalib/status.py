@@ -1,7 +1,4 @@
-"""What the record says of the learner, as the tutor reads it at the start and the end of a sitting.
-
-Everything here only reads. Keys are printed in the order `payload` adds them.
-"""
+"""What the record says of the learner, as the tutor reads it at the start and the end of a sitting."""
 
 from . import dashboard, gamify, placement, projects, quizflow, requestlist, session, settings, store
 from . import constants as C
@@ -12,7 +9,6 @@ LEARNER_KEYS = settings.LEARNER_SETTINGS
 
 
 def payload(home, state, cur, today, now):
-    """The status reply of `open`, `init` and `status`."""
     learner = state.get("learner") or {}
     first_run = not session.onboarded(state)
     pending = quizflow.status(home, state, now)
@@ -91,14 +87,14 @@ def _recovery_notes(state):
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]
     if state.get("_log_gap"):
-        out["log_gap"] = state["_log_gap"]     # changes in the history that could not be applied
+        out["log_gap"] = state["_log_gap"]
     if state.get("_log_missing"):
-        out["log_missing"] = state["_log_missing"]     # changes missing from every copy of the history read
+        out["log_missing"] = state["_log_missing"]
     return out
 
 
 def first_quiz(state):
-    """True before the learner's first quiz of any kind, a test-out and a placement quiz included."""
+    """True before the learner's first quiz of any kind."""
     if placement.placed(state):
         return False
     for row in (state.get("concepts") or {}).values():
@@ -112,7 +108,6 @@ def first_quiz(state):
 
 
 def done_today(home, state, cur, today):
-    """What the learner did on their local today, or None. Empty parts are left out."""
     day = today.isoformat()
     quizzes, start = [], {}
     for quiz_id in store.quiz_ids_on(home, today):
@@ -153,8 +148,7 @@ def done_today(home, state, cur, today):
 
 
 def standing(state, cur, today):
-    """Counts of concepts, in all and by subject. "completed" includes the placed ones; "placed" is how many of
-    those no quiz has checked yet."""
+    """"completed" includes the placed ones; "placed" is how many of those no quiz has checked yet."""
     statuses = session.statuses(state, cur, today)
     out = {"completed": 0, "placed": 0, "total": 0, "by_subject": []}
     per = {}
@@ -177,7 +171,6 @@ def standing(state, cur, today):
 
 
 def mistakes(state, cur, only=None):
-    """Every kept mistake, newest first. "total" counts a repeated mistake each time it was made."""
     found = []
     for cid, row in (state.get("concepts") or {}).items():
         if not cur.has(cid) or not isinstance(row, dict) or (only and cid != only):

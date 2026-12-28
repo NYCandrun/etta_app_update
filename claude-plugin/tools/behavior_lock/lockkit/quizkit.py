@@ -27,8 +27,6 @@ BARS = {"title": "Counts", "xlabel": "group", "ylabel": "count", "kind": "bar", 
         "data": [{"label": "A", "points": [[0, 3], [1, 5], [2, 2]]}]}
 
 
-# --- questions ----------------------------------------------------------------------------------
-
 def mc(sheet, k, transfer=False, concept_id=None, chart=None, difficulty=2):
     right = "abcd"[(sheet + k) % 4]
     options, named = [], False
@@ -76,8 +74,6 @@ def free(sheet, k, transfer=False, concept_id=None):
     return question
 
 
-# --- sheets -------------------------------------------------------------------------------------
-
 def standard(sheet):
     quiz = [mc(sheet, k, chart=FIGURE if (k == 2 and sheet % 4 == 0) else None) for k in range(1, 6)]
     quiz += [fib(sheet, 6), fib(sheet, 7, tolerance=0.01), free(sheet, 8)]
@@ -86,7 +82,6 @@ def standard(sheet):
 
 
 def choices(sheet, n, transfers=1, concept_ids=None):
-    """`n` questions: multiple choice, except a fill-in second. The last `transfers` are transfer questions."""
     quiz = []
     for k in range(1, n + 1):
         cid = concept_ids[(k - 1) % len(concept_ids)] if concept_ids else None
@@ -96,7 +91,6 @@ def choices(sheet, n, transfers=1, concept_ids=None):
 
 
 def sheet(number, concepts, per_concept, transfer_first=False):
-    """A mixed, milestone or placement sheet: `per_concept` questions on each concept."""
     quiz, k = [], 0
     for cid in concepts:
         for n in range(1, per_concept + 1):
@@ -106,7 +100,6 @@ def sheet(number, concepts, per_concept, transfer_first=False):
 
 
 def usual(kind, sheet_number, n=None, transfers=None):
-    """The sheet a tutor usually writes for a kind of quiz on one concept."""
     if kind == "standard" and n is None:
         return standard(sheet_number)
     count, usual_transfers = KINDS[kind]
@@ -116,8 +109,6 @@ def usual(kind, sheet_number, n=None, transfers=None):
 def ids(quiz):
     return ["q%d" % number for number in range(1, len(quiz) + 1)]
 
-
-# --- answers and judgments --------------------------------------------------------------------------
 
 def _answer(question, qid, mark):
     kind = question["type"]
@@ -203,12 +194,9 @@ def judgments_for(quiz, marks=None):
 
 
 def wrong(*numbers, **more):
-    """Marks for these question numbers: {"q3": "wrong", ...}; `how` gives another mark."""
     how = more.get("how", "wrong")
     return dict(("q%d" % number, how) for number in numbers)
 
-
-# --- a learner ----------------------------------------------------------------------------------------
 
 class Learner(object):
     """How a simulated learner answers.
@@ -226,7 +214,7 @@ class Learner(object):
                  spice=True):
         self.name, self.skill, self.hard_share, self.hard_skill = name, skill, hard_share, hard_skill
         self.gain, self.retries, self.felt_every, self.spice = gain, retries, felt_every, spice
-        self.quizzes = {}           # concept id -> quizzes taken so far
+        self.quizzes = {}
         self.reviews = 0
 
     def chance(self, tutor, cid):
@@ -285,7 +273,6 @@ class Learner(object):
         return None
 
     def lesson(self, tutor):
-        """Keyword arguments for Tutor.learn that say how the lesson went."""
         roll = tutor.pick(self.name, "lesson", tutor.sheets) % 4
         if roll == 0:
             return {}

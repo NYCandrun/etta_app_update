@@ -3,9 +3,9 @@
 
     python3 -B tools/release.py PUBLIC_CHECKOUT
 
-PUBLIC_CHECKOUT is the top folder of a git checkout of the public repository. Every check, the whole
-test suite included, is made before anything is written there. The git commands that commit and tag the
-release are printed, not run.
+PUBLIC_CHECKOUT is the top folder of a git checkout of the public repository. Every check of the
+build, the whole test suite included, is made before anything is written there; the copy is compared with
+the build after it is written. The git commands that commit and tag the release are printed, not run.
 
 The public repository's own pages (PAGES) are kept in public/ here: never edit them in the checkout.
 """
@@ -47,9 +47,9 @@ PAGES_DIR = os.path.join(BASE_DIR, "public")
 IGNORE_FILE = ".gitignore"
 PAGES = (("README.md", PAGE), ("CLAUDE-page.md", "CLAUDE.md"), ("index.md", "index.md"),
          ("gitignore", IGNORE_FILE), ("marketplace.json", ".claude-plugin/marketplace.json"))
-FILLED = ("version", "tests")       # {{version}} and {{tests}} in a page
+FILLED = ("version", "tests")
 TOTALS = re.compile(r"^\d+ files: .*?\. (\d+) tests")     # the last line tools/check.py prints
-SHOWN = 8                           # how many differing files a refusal names
+SHOWN = 8
 
 
 class Refused(Exception):
@@ -61,7 +61,6 @@ class Refused(Exception):
 # --- git -----------------------------------------------------------------------------------
 
 def git(repo, *args, given=None):
-    """(exit status, what git printed, as bytes). `given` (bytes) is its input."""
     try:
         done = subprocess.run(["git", "-C", repo] + list(args), input=given,
                               stdin=None if given is not None else subprocess.DEVNULL,
@@ -72,7 +71,6 @@ def git(repo, *args, given=None):
 
 
 def top_folder(path):
-    """The top folder of the git checkout that holds `path`, or None when there is none."""
     if not os.path.isdir(path):
         return None
     code, out = git(path, "rev-parse", "--show-toplevel")
@@ -80,7 +78,6 @@ def top_folder(path):
 
 
 def development_commit(base_dir):
-    """(top folder, commit id) of the development repository, which must have nothing uncommitted."""
     top = top_folder(base_dir)
     if top is None:
         raise Refused(["%s is not in a git checkout, so the build cannot be tied to a commit"
@@ -101,8 +98,8 @@ def development_commit(base_dir):
 
 
 def check_public(public, dev_top):
-    """The real path of the public checkout. The checks keep this tool from emptying some other folder called
-    etta, and from writing a page through a symbolic link."""
+    """The checks keep this tool from emptying some other folder called etta, and from writing a page through a
+    symbolic link."""
     real = os.path.realpath(public)
     top = top_folder(real)
     if top is None or top != real:
@@ -126,7 +123,6 @@ def check_public(public, dev_top):
 
 
 def tracked_files(dev_top, plugin_dir):
-    """Paths relative to the plugin folder of the files git holds under it."""
     code, out = git(dev_top, "ls-files", "-z", "--", plugin_dir)
     if code != 0:
         raise Refused(["git cannot list the files of %s" % plugin_dir])
@@ -138,7 +134,6 @@ def tracked_files(dev_top, plugin_dir):
 # --- what a build holds ----------------------------------------------------------------------
 
 def members(archive_path):
-    """{name: (bytes, permission bits)} of an archive package.py wrote."""
     with zipfile.ZipFile(archive_path) as archive:
         return {info.filename: (archive.read(info), stat.S_IMODE(info.external_attr >> 16))
                 for info in archive.infolist()}
@@ -158,7 +153,6 @@ def version_of(manifest_bytes):
 
 
 def published_differences(public, ref, build_dir):
-    """A sentence for each plugin file or package that differs between a published commit and the build."""
     wanted = {PLUGIN_FOLDER + "/" + name: data
               for name, (data, _mode) in members(os.path.join(build_dir, package.PLUGIN_FILE)).items()}
     for name in package.OUTPUTS:
@@ -182,8 +176,7 @@ def published_differences(public, ref, build_dir):
 
 
 def check_version_is_free(public, version, build_dir):
-    """Refuse a version number that is already published with other contents. True when the public
-    checkout's last commit already holds this build."""
+    """True when the public checkout's last commit already holds this build."""
     refs = []
     code, out = git(public, "cat-file", "blob", "HEAD:%s/%s" % (PLUGIN_FOLDER, MANIFEST))
     if code == 0 and version_of(out) == version:
@@ -207,8 +200,7 @@ def check_version_is_free(public, version, build_dir):
 
 def check_git_will_take(public, build_dir, rules):
     """Refuse when the .gitignore of the release (`rules`, its bytes) matches a file of the release that is not
-    yet in the public repository: "git add" would leave it out. The rules are tried in an empty temporary
-    repository."""
+    yet in the public repository: "git add" would leave it out."""
     names = [PLUGIN_FOLDER + "/" + name
              for name in members(os.path.join(build_dir, package.PLUGIN_FILE))]
     names += [DOWNLOADS_FOLDER + "/" + name for name in list(package.OUTPUTS) + [SUMS_FILE]]
@@ -246,7 +238,6 @@ def check_git_will_take(public, build_dir, rules):
 
 
 def to_commit(public):
-    """True when git sees anything of the release still to be committed in the public checkout."""
     code, out = git(public, "status", "--porcelain", "--", PLUGIN_FOLDER, DOWNLOADS_FOLDER,
                     *[there for _here, there in PAGES])
     return code != 0 or bool(out.strip())
@@ -255,7 +246,6 @@ def to_commit(public):
 # --- the public repository's own pages --------------------------------------------------------
 
 def page_sources(pages_dir=None):
-    """{path in the public checkout: bytes} of the pages in public/, before anything is filled in."""
     pages_dir = pages_dir or PAGES_DIR
     found, problems = {}, []
     for here, there in PAGES:
@@ -274,7 +264,6 @@ def page_sources(pages_dir=None):
 
 
 def tests_as_written(count):
-    """The number of tests as a page states it: rounded down to a hundred, with a comma."""
     return "{:,}".format(count - count % 100 if count >= 100 else count)
 
 
@@ -298,7 +287,6 @@ def write_pages(public, pages):
 
 
 def page_differences(public, pages):
-    """A sentence for every page that is not, byte for byte, what was to be written."""
     found = []
     for there in sorted(pages):
         path = os.path.join(public, *there.split("/"))
@@ -309,10 +297,7 @@ def page_differences(public, pages):
     return found
 
 
-# --- what the public pages should say ---------------------------------------------------------
-
 def page_facts(held, version):
-    """What the public README.md quotes of a build, as [(what it is, how it is written)]."""
     index = json.loads(held[INDEX][0].decode("utf-8"))
     concepts = index["concepts"]
     links = sum(len(row.get("pre") or []) for row in concepts.values())
@@ -323,8 +308,7 @@ def page_facts(held, version):
 
 
 def missing_from_page(page, facts):
-    """The facts that `page` (bytes) does not say. A number counts as said with or without its comma, and
-    not when it is part of a longer one."""
+    """A number counts as said with or without its comma, and not when it is part of a longer one."""
     text = page.decode("utf-8", "replace")
     missing = []
     for what, written in facts:
@@ -337,8 +321,7 @@ def missing_from_page(page, facts):
 # --- writing, and reading back ----------------------------------------------------------------
 
 def write_public(public, build_dir):
-    """Write the plugin folder, the packages and the checksums. Returns the number of plugin files. Even
-    an unchanged file is written again: its new modification time makes git compare the bytes."""
+    """Even an unchanged file is written again: its new modification time makes git compare the bytes."""
     plugin = os.path.join(public, PLUGIN_FOLDER)
     if os.path.isdir(plugin):
         shutil.rmtree(plugin)
@@ -373,7 +356,6 @@ def files_under(root):
 
 
 def differences(public, build_dir, plugin_dir):
-    """A sentence for every difference between the public checkout and the build or `plugin_dir`."""
     found = []
     downloads = os.path.join(public, DOWNLOADS_FOLDER)
     sums = []
@@ -432,8 +414,8 @@ def differences(public, build_dir, plugin_dir):
 # --- the release -------------------------------------------------------------------------------
 
 def run_suite():
-    """Run every test. Returns (exit status, how many tests ran). ETTA_ environment variables are left out,
-    except the validator's: one can point the tests at another copy of the engine (tests/_paths.py)."""
+    """ETTA_ environment variables are left out, except the validator's: one can point the tests at another copy
+    of the engine (tests/_paths.py)."""
     env = {name: value for name, value in os.environ.items()
            if not name.startswith("ETTA_") or name == "ETTA_SKILL_VALIDATOR"}
     sys.stdout.flush()

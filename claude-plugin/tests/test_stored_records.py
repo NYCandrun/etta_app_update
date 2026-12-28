@@ -68,7 +68,6 @@ class StoredCase(unittest.TestCase):
         return path
 
     def call(self, *args, home=None, code=0):
-        """Run one command, a minute after the last one. Returns its reply."""
         self.clock += timedelta(minutes=1)
         argv = ([] if home is False else ["--home", home or self.home]) \
             + ["--now", self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")] + [str(arg) for arg in args]
@@ -81,7 +80,6 @@ class StoredCase(unittest.TestCase):
             return handle.read()
 
     def folder_files(self, home=None):
-        """{relative path: (bytes, modification time)}"""
         files = {}
         home = home or self.home
         for folder, _dirs, names in os.walk(home):
@@ -109,7 +107,6 @@ class AFolderWrittenByVersion114(StoredCase):
         self.assertFalse([name for name in self.fixture["files"] if name.startswith("exports/")])
 
     def refused(self, *args, home=None):
-        """Run a command that must be refused with E_OLDER_SCHEMA. Returns the reply."""
         reply = self.call(*args, home=home, code=2)
         self.assertEqual(list(reply), ["ok", "code", "message", "fix", "say"], reply)
         self.assertEqual(reply["code"], "E_OLDER_SCHEMA", reply)
@@ -132,7 +129,6 @@ class AFolderWrittenByVersion114(StoredCase):
                         ("export",), ("dashboard",), ("quiz", "status"), ("quiz", "review", self.fixture["last_quiz"]),
                         ("project", "list"), ("badges",)):
             self.assertEqual(self.refused(*command)["say"], opened["say"], command)
-        # doctor is the command to run when something is wrong: it answers, and says why.
         doctor = self.call("doctor")
         self.assertIs(doctor["healthy"], False)
         self.assertTrue(doctor["home"]["state"].startswith("E_OLDER_SCHEMA: "), doctor["home"])
@@ -152,7 +148,6 @@ class AFolderWrittenByVersion114(StoredCase):
                 ("quiz", "amend", self.fixture["last_quiz"],
                  "--file", self.write({wrong: {"verdict": "correct", "basis": "key_error"}})),
                 ("import", EXPORT), ("import", EXPORT, "--apply"),
-                # Commands that never load the state are refused too.
                 ("chart", "--file", self.write({"type": "function", "expr": "x^2", "x": [-2, 2]}), "--name", "later"),
                 ("init",), ("sync", "status")):
             self.refused(*command)
@@ -207,7 +202,6 @@ class AFolderWrittenByVersion115(StoredCase):
 
     @staticmethod
     def stored_files():
-        """[(bytes, modification time)] of the stored folder and the stored export."""
         out = []
         for path in (FOLDER_115, EXPORT_115):
             with open(path, "rb") as handle:
@@ -232,13 +226,11 @@ class AFolderWrittenByVersion115(StoredCase):
         return "quizzes/%s-%s/%s.json" % (quiz_id[2:6], quiz_id[6:8], quiz_id)
 
     def rest_of_the_record(self):
-        """{relative path: text} of the stored files, without those a save writes again: the state, its safety copies
-        and the progress pages."""
+        """The stored files, without the state, its safety copies, etta.json and the progress pages."""
         return {name: text for name, text in self.fixture["files"].items()
                 if name.split("/")[0] in ("history", "quizzes", "pending", "lessons", "charts", "projects")}
 
     def words(self, text):
-        """Write a plain text file, not JSON. Returns its path."""
         self.files += 1
         path = os.path.join(self.tmp, "f%03d.md" % self.files)
         with open(path, "w", encoding="utf-8", newline="") as handle:
@@ -259,7 +251,6 @@ class AFolderWrittenByVersion115(StoredCase):
         return out
 
     def assertSameRecord(self, loaded, apart_from=()):
-        """`loaded` is the stored state, row by row. `apart_from` names the sections a command was meant to change."""
         state = self.stored_state()
         self.assertEqual(sorted(set(loaded) | {"checksum"}), sorted(set(state) | set(apart_from)))
         for section in sorted(set(state) - {"checksum", "concepts"} - set(apart_from)):
@@ -269,8 +260,6 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(loaded["concepts"][cid], row, cid)
 
     def assertCourseChange(self, event):
-        """`event` is the one that the first save under a newer course adds. The stored folder was last saved under
-        course 5."""
         state = self.stored_state()
         self.assertEqual((event["type"], event["seq"]), ("curriculum_upgrade", state["seq"] + 1))
         self.assertEqual({key: event["payload"][key] for key in ("from", "to", "concepts_kept")},
@@ -278,8 +267,6 @@ class AFolderWrittenByVersion115(StoredCase):
                           "to": {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}})
 
     def finish_the_quiz_in_progress(self, home=None):
-        """Answer what was left unanswered, hand the quiz in and record it. The answers already saved are not sent
-        again. Returns the reply of quiz record."""
         fixture = self.fixture
         status = self.call("quiz", "status", home=home)
         self.assertIs(status["pending"], True)
@@ -316,8 +303,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(record["hash"], kept["hash"])
         return recorded
 
-    # --- the tests ---
-
     def test_the_fixture_is_what_it_says(self):
         fixture, files, state = self.fixture, self.fixture["files"], self.stored_state()
         self.assertEqual(fixture["engine_version"], "1.15.0")
@@ -347,7 +332,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(state["projects"][fixture["project"]]["status"], "passed")
         self.assertEqual(state["projects"][fixture["project"]]["attempts"], 2)
         self.assertEqual(state["onboarding"]["placement"]["correct"], 4)
-        # Every kind of quiz but a milestone.
         kinds = {"placement_quiz": "placement", "check_quiz": "check", "first_quiz": "standard",
                  "amended_quiz": "standard", "retry_quiz": "retry", "set_aside_quiz": "standard",
                  "testout_quiz": "testout", "review_quiz": "review", "last_review": "review", "mixed_quiz": "mixed"}
@@ -420,7 +404,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(json.loads(carried["state.json"].decode("utf-8"))["schema_version"], 2)
 
     def test_every_event_carries_the_origin_a_replay_knows_it_by(self):
-        # A replay knows an event by its origin: the folder's id, the event's number and its time.
         state, events = self.stored_state(), self.stored_events()
         self.assertEqual([event["seq"] for event in events], list(range(state["seq"] + 1)))
         self.assertEqual(state["folder"], "f20270104T150200Z")
@@ -450,7 +433,6 @@ class AFolderWrittenByVersion115(StoredCase):
         set_aside = self.stored_record(self.fixture["set_aside_quiz"])["log"]
         self.assertEqual([entry["command"] for entry in set_aside], ["record", "amend"])
         self.assertEqual(set_aside[1]["changes"]["q2"]["basis"], "invalid")
-        # The change of course takes the first new number, the note the second.
         self.call("note", "--file", self.words("Asked for one more example."))
         newest = self.events()[-1]
         self.assertEqual(newest["type"], "note")
@@ -461,7 +443,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(self.events()[:-2], events)
 
     def test_what_the_earlier_engine_wrote_fits_what_the_present_one_declares(self):
-        # The other tests hold these tables to what the present engine writes; this holds them to what 1.15.0 wrote.
         self.assertEqual(shape.problems(self.stored_state()), [])
         for event in self.stored_events():
             self.assertEqual(sorted(key for key in event if key != "full"),      # "full": the whole state, at init
@@ -472,7 +453,6 @@ class AFolderWrittenByVersion115(StoredCase):
                          "a quiz file or a quiz event the earlier engine wrote does not fit ettalib/typed.py")
 
     def test_the_stored_state_holds_no_field_that_shape_py_does_not_declare(self):
-        # A field the table does not name is kept but never checked, so a wrong value in it goes unseen.
         self.assertEqual(shape.undeclared(self.stored_state()), [],
                          "the stored state holds a field that ettalib/shape.py does not declare")
 
@@ -505,7 +485,7 @@ class AFolderWrittenByVersion115(StoredCase):
         progress = self.call("progress")
         self.assertEqual(progress["gamification"]["xp"], fixture["xp"])
         self.assertEqual(progress["counts"]["total"], 550)
-        self.assertEqual(progress["counts"]["unverified"],      # placed, and not yet quizzed
+        self.assertEqual(progress["counts"]["unverified"],
                          len([row for row in state["concepts"].values()
                               if row.get("seeded") and not row.get("attempts")]))
         pending = self.call("quiz", "status")
@@ -656,8 +636,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertIs(applied["applied"], True)
         self.assertEqual(applied["imported"], dry["would_import"])
         self.assertEqual(applied["carried"], dry["carried"])
-        # The import adds its own line ("imports"), gives the new folder an id of its own, and is the newest event,
-        # after the change of course.
         loaded = self.loaded(laptop)
         self.assertSameRecord(loaded, apart_from=("activity", "curriculum", "folder", "imports", "seq",
                                                   "updated_at"))

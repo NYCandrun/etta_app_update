@@ -31,13 +31,13 @@ from ettalib.errors import EttaError  # noqa: E402
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)   # a Monday
 TODAY = "2026-12-21"
 
-FIRST = "alg_001"            # no prerequisites
+FIRST = "alg_001"
 FIRST_TITLE = "Real Number System"
-SECOND = "alg_002"           # needs alg_001
-OPENED_BY_FIRST = ["alg_002", "alg_003", "alg_019"]   # each needs only alg_001
+SECOND = "alg_002"
+OPENED_BY_FIRST = ["alg_002", "alg_003", "alg_019"]
 TESTOUT_TARGET = "alg_010"   # seven prerequisites, none of them alg_004
 CAPSTONE = "alg_030"
-PHYSICS = "mech_001"         # a concept in a phase 3 subject
+PHYSICS = "mech_001"
 
 KEY_NUMBER = "31337"
 KEY_EXPLANATION = "KEY-EXPLANATION"
@@ -46,8 +46,6 @@ KEY_MISCONCEPTION = "key_misconception"
 KEY_MARKERS = (KEY_NUMBER, KEY_EXPLANATION, KEY_RUBRIC, KEY_MISCONCEPTION,
                "isCorrect", "is_transfer", "difficulty", "blanks", "rubric")
 
-
-# --- the small curriculum ----------------------------------------------------------------
 
 def _concept(cid, title, prerequisites=(), kind=None):
     record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
@@ -138,8 +136,6 @@ def _write_curriculum():
 CUR = _write_curriculum()
 
 
-# --- building quiz files -----------------------------------------------------------------
-
 def mc(prompt, transfer=False, concept_id=None):
     question = {"type": "multiple_choice", "prompt": prompt,
                 "options": [{"id": "a", "text": "first choice", "isCorrect": False,
@@ -172,7 +168,6 @@ def standard_quiz(tag="A"):
 
 
 def choice_quiz(tag, n, transfers=1):
-    """`n` multiple-choice questions, the last `transfers` of them transfer questions."""
     return [mc("%s item %d" % (tag, i), transfer=i > n - transfers) for i in range(1, n + 1)]
 
 
@@ -185,7 +180,6 @@ def varied(quiz):
 
 
 def same_place(n):
-    """The warning for `n` multiple-choice questions (four or more) whose right option is always "b"."""
     return ("the right option is the second in all %d multiple-choice questions: vary its place, so that "
             "the pattern cannot be answered instead of the questions" % n)
 
@@ -209,13 +203,11 @@ def with_set(quiz, number):
 
 
 def sheet(tag, concepts, per_concept, transfer_first=False):
-    """A mixed or milestone sheet: `per_concept` multiple-choice questions on each concept in turn."""
     return [mc("%s %s item %d" % (tag, cid, n), transfer=transfer_first and n == 1, concept_id=cid)
             for cid in concepts for n in range(1, per_concept + 1)]
 
 
 def answers_for(quiz, wrong=(), blank=()):
-    """An answers file: right everywhere except the ids in `wrong` and `blank`."""
     out = {}
     for number, question in enumerate(quiz, start=1):
         qid = "q%d" % number
@@ -232,7 +224,6 @@ def answers_for(quiz, wrong=(), blank=()):
 
 
 def judgments_for(quiz, wrong=(), blank=()):
-    """A full score for every answered free response, or 0 for the ids in `wrong`."""
     out = {}
     for number, question in enumerate(quiz, start=1):
         qid = "q%d" % number
@@ -242,14 +233,12 @@ def judgments_for(quiz, wrong=(), blank=()):
 
 
 def completed_row(**changes):
-    """A completed concept, last quizzed yesterday. `mastery` is what `window` gives: change both together."""
+    """`mastery` is what `window` gives: change both together."""
     row = {"attempts": 2, "mastery": 1.0, "window": [1] * 8 + [3, 3], "ease": 2.5, "interval": 6,
            "streak": 2, "due": day(5), "last_attempt": day(-1), "last_correct": day(-1), "awards": "qm"}
     row.update(changes)
     return row
 
-
-# --- the test case -----------------------------------------------------------------------
 
 class QuizCase(unittest.TestCase):
     """A learner home with onboarding finished and nothing seeded: only alg_001 is open."""
@@ -277,8 +266,6 @@ class QuizCase(unittest.TestCase):
         else:
             os.environ["ETTA_NOW"] = previous
 
-    # --- driving the flow ---
-
     def new(self, cid=FIRST, kind="standard", quiz=None, now=START):
         return quizflow.new(self.home, self.state, CUR, cid, kind,
                             standard_quiz() if quiz is None else quiz, now)
@@ -290,7 +277,6 @@ class QuizCase(unittest.TestCase):
         return quizflow.record(self.home, self.state, CUR, judgments, felt, now)
 
     def sit(self, cid=FIRST, kind="standard", quiz=None, wrong=(), blank=(), felt=None, now=START):
-        """A whole quiz: new, submit, record. Returns the record reply."""
         quiz = standard_quiz() if quiz is None else quiz
         self.new(cid, kind, quiz, now)
         self.submit(answers_for(quiz, wrong, blank), now)
@@ -310,8 +296,6 @@ class QuizCase(unittest.TestCase):
         self.assertTrue(caught.exception.fix, "every error says what to do next")
         return caught.exception
 
-    # --- looking at the result ---
-
     def row(self, cid=FIRST):
         return store.row(self.state, cid)
 
@@ -319,11 +303,9 @@ class QuizCase(unittest.TestCase):
         return (self.state.get("xp") or {}).get("total") or 0
 
     def saved(self):
-        """The state as a fresh load reads it from disk, without working keys."""
         return {key: value for key, value in store.load(self.home).items() if not key.startswith("_")}
 
     def events(self, kind=None):
-        """History events, oldest first."""
         out = []
         for folder, _, names in sorted(os.walk(os.path.join(self.home, "history"))):
             for name in sorted(names):
@@ -363,5 +345,4 @@ def later(days=0, hours=0, minutes=0):
 
 
 def day(offset):
-    """'YYYY-MM-DD' `offset` days after the start date."""
     return (START + timedelta(days=offset)).date().isoformat()

@@ -50,8 +50,6 @@ def project_events(home):
     return sorted(events, key=lambda event: event["seq"])
 
 
-# --- a review never writes over an earlier review's files -------------------------------------
-
 class ReviewFilesOnTheCommandLine(CliCase):
     PID = "alg_proj_01"
 
@@ -72,10 +70,10 @@ class ReviewFilesOnTheCommandLine(CliCase):
 
     def test_dates_a_b_a_keep_three_pairs_of_files(self):
         self.open_project()
-        first = self.review("2026-01-02T00:30:00Z", 55)                 # January 2 for the learner
+        first = self.review("2026-01-02T00:30:00Z", 55)
         self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
-        second = self.review("2026-01-02T01:00:00Z", 62)                # January 1 again, five hours behind
-        third = self.review("2026-01-02T14:00:00Z", 81)                 # the morning of January 2
+        second = self.review("2026-01-02T01:00:00Z", 62)
+        third = self.review("2026-01-02T14:00:00Z", 81)
         replies = (first, second, third)
         self.assertEqual(first["feedback_path"], "projects/%s/feedback-2026-01-02.md" % self.PID)
         self.assertEqual(second["feedback_path"], "projects/%s/feedback-2026-01-01.md" % self.PID)
@@ -159,7 +157,6 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         return etta.run(["--home", self.home, "--now", now, "project", "record", self.PID, "--file", self.result])
 
     def refusing(self, function, wanted):
-        """Refuse the store's write of the file whose path ends with `wanted`."""
         real = getattr(store, function)
 
         def write(path, *more):
@@ -177,7 +174,7 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
             code, refused = self.record_here()
         self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
         self.assertIn("status", refused["fix"])
-        self.etta("status", now="2026-01-02T10:01:00Z")         # as the error says: the save is in the history
+        self.etta("status", now="2026-01-02T10:01:00Z")
         self.assertEqual(self.state()["projects"][self.PID]["attempts"], 1)
         code, again = self.record_here(now="2026-01-02T10:02:00Z")
         self.assertEqual(code, 0, again)
@@ -235,13 +232,13 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(fourth["attempts"], 4)
 
     def test_a_review_saved_under_an_earlier_date_than_the_newest_history_file_keeps_its_files(self):
-        """The review's files carry an earlier date than the newest history file. Its history line is still written to
-        that newest file (store._day_file), and looked for there."""
+        """The review's history line is still written to the newest history file (store._day_file), and looked for
+        there."""
         self.etta("project", "record", self.PID, "--file", self.write("first.json", dict(self.BODY, score=55)),
-                  now="2026-01-02T00:30:00Z")                           # January 2 for the learner
+                  now="2026-01-02T00:30:00Z")
         self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
         with self.refusing("_write_file", "state.json"):
-            code, refused = self.record_here(now="2026-01-02T01:00:00Z")    # January 1 again, five hours behind
+            code, refused = self.record_here(now="2026-01-02T01:00:00Z")
         self.assertEqual((code, refused["code"]), (2, "E_WRITE_FAILED"), refused)
         self.assertEqual([event["payload"]["score"] for event in project_events(self.home)], [55, 85])
         self.assertEqual(self.review_files(), ["evaluation-2026-01-01.json", "evaluation-2026-01-02.json",
@@ -254,7 +251,7 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
 
 
 class AReviewSentAgainWhereItsFilesAreNot(CliCase):
-    """The evaluation file is missing here, so the review sent again is known by the digest in its journal entry."""
+    """Where a folder lacks the evaluation file, a review sent again is known by the digest in its journal entry."""
 
     PID = ReviewFilesOnTheCommandLine.PID
     open_project = ReviewFilesOnTheCommandLine.open_project
@@ -270,7 +267,7 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
         self.first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
 
     def working_copy(self, name, also=()):
-        """The partial copy kept when scripts cannot reach the folder: marker, state, newest history day, and `also`."""
+        """The partial copy kept when scripts cannot reach the folder."""
         copy = os.path.join(self.tmp, name, "Etta")
         newest = os.path.relpath(store.history_paths(self.home)[-1], self.home)
         for rel in ("etta.json", "state.json", newest) + tuple(also):
@@ -351,7 +348,6 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
                 self.assertEqual((reworded["attempts"], reworded.get("already_recorded")), (3, None))
 
     def test_a_review_saved_by_1_15_has_no_digest_and_is_still_known_by_its_file(self):
-        """The evaluation file is compared instead, and nothing is added to the old entry."""
         state = self.state()
         del state["projects"][self.PID]["submissions"][0]["digest"]
         store.commit(self.home, state, "test_setup", {}, datetime(2026, 1, 2, 10, 1, tzinfo=timezone.utc))
@@ -375,7 +371,6 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
 
 class ReviewFileNames(RecordCase):
     def test_files_the_record_does_not_know_are_not_written_over(self):
-        # As after the record was restored from an older copy, with no entry for the review of today.
         for name in ("feedback-%s.md" % day(0), "evaluation-%s.json" % day(0)):
             store.write_text(self.home, "projects/%s/%s" % (SMALL_PID, name), "an earlier review\n")
         out = self.record(score=75)
@@ -392,7 +387,6 @@ class ReviewFileNames(RecordCase):
         self.assertEqual(out["feedback_path"], "projects/%s/feedback-%s-1.md" % (SMALL_PID, day(0)))
 
     def test_a_name_in_the_journal_is_not_reused_where_its_file_is_absent(self):
-        # A device that holds the record but not yet the other device's project files.
         self.state["projects"] = {SMALL_PID: {
             "status": "submitted", "score": 62, "date": day(-1), "attempts": 2,
             "submissions": [{"date": day(-1), "score": 62, "status": "revise", "feedback": "feedback-%s.md" % day(-1)},
@@ -419,11 +413,11 @@ class ReviewsReplayed(ReplayCase):
 
     def test_reviews_on_dates_a_b_a_are_replayed_with_their_own_scores(self):
         next_day = 24 * 60
-        self.mine.set(at(35), "utc_offset_minutes", 600)        # ten hours ahead: already December 22
+        self.mine.set(at(35), "utc_offset_minutes", 600)
         first = self.review(at(40), 55)
-        self.mine.set(at(41), "utc_offset_minutes", -300)       # five hours behind: December 21 again
+        self.mine.set(at(41), "utc_offset_minutes", -300)
         second = self.review(at(45), 62)
-        third = self.review(at(40 + next_day), 81)              # the morning of December 22
+        third = self.review(at(40 + next_day), 81)
         names = [os.path.basename(out["evaluation_path"]) for out in (first, second, third)]
         self.assertEqual(names, ["evaluation-2026-12-22.json", "evaluation-2026-12-21.json",
                                  "evaluation-2026-12-22-3.json"])
@@ -461,8 +455,6 @@ class ReviewsReplayed(ReplayCase):
         self.assertIn("- strength %d\n" % projects.LIST_MAX_ITEMS, text)
         self.assertHealthy()
 
-
-# --- a list over its limit is refused, and the journal sentence -------------------------------
 
 class ListLimits(RecordCase):
 
@@ -533,8 +525,6 @@ class ListLimits(RecordCase):
         self.assertIn("at most twelve entries", read(AGENTS, "project-reviewer.md"))
 
 
-# --- what a brief says the learner is given; the score --------------------------------------
-
 class GivenMaterial(SmallHomeCase):
 
     def test_the_brief_tells_the_learner_to_ask_for_what_is_supplied(self):
@@ -565,7 +555,7 @@ class GivenMaterial(SmallHomeCase):
         self.assertIn("`%s`" % projects.GIVEN_FILE, agent)
         self.assertIn("not part of the work to assess", agent)
         self.assertIn("redoing the key steps on the same data", agent)
-        for text in (agent, read(REFERENCES, "extras.md")):   # a table can have a few hundred rows
+        for text in (agent, read(REFERENCES, "extras.md")):
             self.assertIn("with a short script of your own, not by eye", text)
 
     def test_a_project_score_is_a_whole_number_in_the_instructions(self):
@@ -599,7 +589,6 @@ class ShippedBriefs(unittest.TestCase):
         for words in ("400 GeV", "200 GeV", "p + p → p + p + π⁰", "(1.64, 0.56, 4.62)", "(−0.74, −1.06, 1.38)",
                       "J/ψ (3.097 GeV/c²)"):
             self.assertIn(words, description)
-        # The invariant mass of the two muons is that of a J/psi, 3.10 GeV/c^2.
         muon = 0.106
         one, two = (1.64, 0.56, 4.62), (-0.74, -1.06, 1.38)
         energy = sum((muon ** 2 + sum(p * p for p in momentum)) ** 0.5 for momentum in (one, two))
@@ -622,8 +611,6 @@ class ShippedBriefs(unittest.TestCase):
         for pid, domain in legacy.items():
             self.assertEqual(CUR.projects()[pid]["d"], domain, pid)
 
-
-# --- what `validate` and the placement plan refuse --------------------------------------------
 
 class DamagedData(unittest.TestCase):
     def setUp(self):
@@ -742,8 +729,6 @@ class DamagedData(unittest.TestCase):
         return store.init_home(home, {"daily_goal_minutes": 30}, {"name": "Ada"}, SMALL_NOW)
 
 
-# --- bars that would stand under another series' x value ----------------------------------------
-
 def bars(*series, **more):
     return dict({"kind": "bar", "data": [{"label": label, "points": points} for label, points in series]}, **more)
 
@@ -761,7 +746,7 @@ class BarOrder(CliCase):
             self.assertIn("series 2: bar 1 has x = 2020 where series 1 has x = 2019", problems[0])
             self.assertIn('"categories"', problems[0])
             with self.assertRaises(EttaError) as caught:
-                chart.parse_spec(spec, strict=True)          # a quiz figure
+                chart.parse_spec(spec, strict=True)
             self.assertEqual(caught.exception.code, "E_BAD_CHART")
             self.assertIn("series 2: bar 1", caught.exception.message)
 
@@ -772,12 +757,11 @@ class BarOrder(CliCase):
         self.assertIn("series 3: bar 2 has x = 2021 where series 2 has x = 2020", problems[0])
 
     def test_specs_the_chart_draws_truly_are_left_alone(self):
-        for spec in (bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2019, 9], [2020, 8]])),      # the same order
-                     bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2019, 9]])),                  # bars left out at the end
-                     bars(("A", [[2019, 1]]), ("B", [[2019, 9], [2020, 8]])),                  # a longer later series
+        for spec in (bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2019, 9], [2020, 8]])),
+                     bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2019, 9]])),
+                     bars(("A", [[2019, 1]]), ("B", [[2019, 9], [2020, 8]])),
                      bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2020, 9]]), categories=["North", "South"]),
                      bars(("A", [[2019, 1], [2020, 2]])),
-                     # A line chart places points by x, so the rule about bars does not apply.
                      {"kind": "line", "data": [{"points": [[2019, 1], [2020, 2]]},
                                                {"points": [[2020, 9], [2021, 7]]}]}):
             self.assertEqual(chart.check(spec)[1], [], spec)
@@ -799,8 +783,6 @@ class BarOrder(CliCase):
         self.assertIn("Bars are placed in the order given, not by x", text)
         self.assertIn("reported in a warning (in a quiz figure, an error)", text)
 
-
-# --- neighboring ticks with one label -----------------------------------------------------------
 
 class TickLabels(CliCase):
 
@@ -827,7 +809,6 @@ class TickLabels(CliCase):
         self.assertEqual(chart._to_exponential(999999, 2), "1.0e+6")
 
     def test_neighboring_ticks_differ_wherever_the_label_has_room(self):
-        # Axes from 100,000 up and below 0.0001. Much finer spans need more decimals than the margin holds.
         for exponent in (-9, -7, -5, 5, 6, 7, 9, 12):
             for lead in (1.0, 2.5, 9.3):
                 low = lead * 10 ** exponent

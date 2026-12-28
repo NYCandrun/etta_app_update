@@ -105,7 +105,7 @@ class NewQuiz(QuizCase):
 
     def test_a_bad_quiz_is_rejected_and_nothing_is_pending(self):
         quiz = standard_quiz()
-        quiz[0]["options"][0]["isCorrect"] = True       # two correct options
+        quiz[0]["options"][0]["isCorrect"] = True
         error = self.assertRaisesCode("E_BAD_QUIZ", self.new, quiz=quiz)
         self.assertIn("q1", error.message)
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
@@ -469,7 +469,6 @@ class PendingQuiz(QuizCase):
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz), now=later(hours=C.PENDING_QUIZ_TTL_HOURS - 8))
-        # past its time since it was made, but only 10 hours after the learner handed it in
         reply = self.record(judgments_for(quiz), now=later(hours=C.PENDING_QUIZ_TTL_HOURS + 2))
         self.assertEqual(reply["score"]["correct"], 10)
 
@@ -504,7 +503,6 @@ class PendingQuiz(QuizCase):
         self.assertNotIn("verdict", json.dumps(status))
 
 
-# The fix for an answers file in both forms at once.
 ANSWERS_IN_ONE_FORM = ('Put every answer inside "answers", and remove a key that is not a question id; or write '
                        'the bare {"q1": ..., "q2": ...} with no "answers" key. Then run the command again. '
                        "Nothing was changed.")
@@ -520,7 +518,7 @@ class Submit(QuizCase):
 
     def test_answers_are_sorted_into_the_tutors_lists(self):
         answers = answers_for(self.quiz, wrong=("q1", "q7"), blank=("q2",))
-        answers["answers"]["q6"] = "x = 31337 or x = -31337"          # the checker cannot read this
+        answers["answers"]["q6"] = "x = 31337 or x = -31337"
         reply = self.submit(answers)
         self.assertEqual(reply["quiz_id"], "q-20261221-150000-alg_001")
         self.assertEqual(reply["auto_correct"], ["q3", "q4", "q5", "q9", "q10"])
@@ -697,7 +695,7 @@ class Submit(QuizCase):
         answers["answers"]["q8"] = "  " + "x" * (C.ANSWER_MAX_CHARS + 500)
         error = self.assertRaisesCode("E_BAD_ANSWERS", self.submit, answers)
         self.assertIn("q8", error.message)
-        answers["answers"]["q8"] = "  " + "x" * C.ANSWER_MAX_CHARS + "  "    # the spaces around it do not count
+        answers["answers"]["q8"] = "  " + "x" * C.ANSWER_MAX_CHARS + "  "
         reply = self.submit(answers)
         self.assertEqual(len(reply["to_judge"][0]["learner_answer"]), C.ANSWER_MAX_CHARS)
 
@@ -809,7 +807,7 @@ class Discard(QuizCase):
         quiz = standard_quiz()
         self.new(quiz=quiz)
         quizflow.discard(self.home, self.state, START)
-        self.assertEqual(self.new(quiz=quiz)["n"], 10)     # never recorded, so not a stale retake
+        self.assertEqual(self.new(quiz=quiz)["n"], 10)
 
 
 class OtherKindsStart(QuizCase):

@@ -108,8 +108,6 @@ class TempDirCase(unittest.TestCase):
         return curriculum.Curriculum(self.data_dir)
 
 
-# --- the API, on the small curriculum ---------------------------------------------------
-
 class SmallCurriculum(TempDirCase):
     def setUp(self):
         super().setUp()
@@ -163,7 +161,7 @@ class SmallCurriculum(TempDirCase):
                          ["algebra", "trigonometry"])
         self.assertEqual(self.cur.domain_prereqs("geometry"), [])
         self.assertEqual(self.cur.domain_prereqs(None), [])
-        self.cur.domain_prereqs("trigonometry").clear()          # a copy
+        self.cur.domain_prereqs("trigonometry").clear()
         self.assertEqual(self.cur.domain_prereqs("trigonometry"), ["algebra"])
 
     def test_domains_carry_prerequisites_and_capstone(self):
@@ -187,9 +185,9 @@ class SmallCurriculum(TempDirCase):
     def test_prereqs_dependents_ancestors(self):
         self.assertEqual(self.cur.prereqs("alg_004"), ["alg_009"])
         self.assertEqual(self.cur.dependents("alg_002"), ["alg_003", "alg_009", "trig_001"])
-        self.assertNotIn("alg_004", self.cur.dependents("alg_002"))          # two steps away
+        self.assertNotIn("alg_004", self.cur.dependents("alg_002"))
         self.assertEqual(self.cur.ancestors("alg_006"),
-                         ["alg_001", "alg_002", "alg_003", "alg_009", "alg_004"])   # canonical order
+                         ["alg_001", "alg_002", "alg_003", "alg_009", "alg_004"])
         self.assertEqual(self.cur.ancestors("calc1_004"),
                          ["alg_001", "alg_002", "trig_001", "calc1_001", "calc1_002"])
         self.assertEqual(self.cur.ancestors("alg_001"), [])
@@ -220,7 +218,7 @@ class SmallCurriculum(TempDirCase):
         self.assertEqual(record["kind"], "concept")
         self.assertEqual(record["learning_objectives"], ["Identify the y-intercept of a line"])
         self.assertEqual(record["error_patterns"], ["mixes_up_alg_003"])
-        self.assertEqual(cur.concept("alg_006")["kind"], "capstone")      # same file: not reopened
+        self.assertEqual(cur.concept("alg_006")["kind"], "capstone")
         self.assertEqual(cur.files_read, ["index.json", "algebra.json"])
         cur.concept("trig_003")
         self.assertEqual(cur.files_read, ["index.json", "algebra.json", "trigonometry.json"])
@@ -278,9 +276,9 @@ class SmallCurriculum(TempDirCase):
     def test_resolve_by_title(self):
         self.assertEqual(self.cur.resolve("Slope-Intercept Form"), "alg_003")
         self.assertEqual(self.cur.resolve("slope-intercept form"), "alg_003")
-        self.assertEqual(self.cur.resolve("slope intercept form"), "alg_003")    # punctuation
-        self.assertEqual(self.cur.resolve("intercept form"), "alg_003")          # part of a title
-        self.assertEqual(self.cur.resolve("the chain rule"), "calc1_002")        # exact beats part
+        self.assertEqual(self.cur.resolve("slope intercept form"), "alg_003")
+        self.assertEqual(self.cur.resolve("intercept form"), "alg_003")
+        self.assertEqual(self.cur.resolve("the chain rule"), "calc1_002")
 
     def test_resolve_prefers_the_exact_title(self):
         # Without its "\u2260" the second title reads the same as the first.
@@ -306,7 +304,6 @@ class SmallCurriculum(TempDirCase):
         self.assertIn("The Chain Rule for Multivariable Functions", caught.exception.message)
 
     def test_resolve_matches_whole_words_only(self):
-        # "vectors" must not pick up "Eigenvalues and Eigenvectors".
         self.assertEqual(self.cur.resolve("vectors"), "trig_002")
         self.assertEqual(self.cur.resolve("eigenvectors"), "calc1_005")
 
@@ -318,14 +315,14 @@ class SmallCurriculum(TempDirCase):
 
     def test_resolve_unknown_suggests_near_matches(self):
         with self.assertRaises(EttaError) as caught:
-            self.cur.resolve("eigen")            # not a whole word of any title
+            self.cur.resolve("eigen")
         self.assertIn("calc1_005", caught.exception.message)
 
     # --- search ---
 
     def test_search_titles(self):
         hits = self.cur.search("FACTORING")
-        self.assertEqual([h["id"] for h in hits], ["alg_009", "alg_004"])     # canonical order
+        self.assertEqual([h["id"] for h in hits], ["alg_009", "alg_004"])
         self.assertEqual(self.cur.search("slope")[0],
                          {"id": "alg_003", "title": "Slope-Intercept Form", "domain": "algebra"})
 
@@ -433,7 +430,7 @@ class DataFolder(TempDirCase):
     def test_missing_domain_file(self):
         cur = self.write_small()
         os.remove(os.path.join(self.data_dir, "algebra.json"))
-        self.assertEqual(cur.meta("alg_001")["title"], "Real Numbers")   # index is enough
+        self.assertEqual(cur.meta("alg_001")["title"], "Real Numbers")
         with self.assertRaises(EttaError) as caught:
             cur.concept("alg_001")
         self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
@@ -471,8 +468,6 @@ class DataFolder(TempDirCase):
         self.assertEqual(curriculum.Curriculum(self.data_dir).capstone("algebra"), "alg_006")
 
 
-# --- the rules check() enforces ------------------------------------------------------
-
 class Check(unittest.TestCase):
 
     def assert_problem(self, change, expected):
@@ -489,7 +484,7 @@ class Check(unittest.TestCase):
         index = curriculum.build_index(small_files())
         self.assertEqual(index["concepts"]["alg_006"]["k"], "capstone")
         self.assertEqual(index["concepts"]["trig_003"]["k"], "bridge")
-        self.assertNotIn("k", index["concepts"]["alg_001"])          # omitted when ordinary
+        self.assertNotIn("k", index["concepts"]["alg_001"])
         self.assertEqual(set(index["concepts"]["alg_001"]), {"d", "mod", "t", "tier", "pre"})
         self.assertEqual([d["capstone"] for d in index["domains"]], ["alg_006", None, None])
         self.assertEqual(index["domains"][2]["prerequisites"], ["algebra", "trigonometry"])
@@ -556,7 +551,7 @@ class Check(unittest.TestCase):
             self.assert_problem(change, 'alg_001: kind %r is not "bridge" or "capstone"' % (bad,))
 
         def null(files):
-            self.first(files)["kind"] = None       # same as leaving it out
+            self.first(files)["kind"] = None
         self.assertEqual(problems_after(null), [])
 
     def test_at_most_one_capstone_per_subject(self):
@@ -813,7 +808,6 @@ class ShippedCurriculum(unittest.TestCase):
                     self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
     def test_every_capstone_rests_on_its_whole_subject(self):
-        # A concept opens once its own prerequisites are met, so the capstone must depend on the whole subject.
         for domain in constants.DOMAIN_ORDER:
             capstone = self.cur.capstone(domain)
             self.assertIsNotNone(capstone, domain)
@@ -957,7 +951,6 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertIn("Einstein's field equations", field_equations[0])
 
     def test_a_concept_rests_on_what_its_objectives_use(self):
-        # A direct route teaches only what the target depends on, so a concept needed must be a listed prerequisite.
         for cid, needed, target in (
                 ("alg_053", "alg_015", "trigonometry"),
                 ("mech_010", "calc1_021", "classical_mechanics"),
@@ -972,7 +965,6 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(needed, route, target)
 
     def test_a_concept_does_not_lean_on_the_order_of_the_course(self):
-        # A direct route teaches a subject's topics as soon as they are open, whatever their order in the course.
         for cid, needed in (
                 ("linalg_007", "trig_026"),
                 ("mech_027", "mech_048"),

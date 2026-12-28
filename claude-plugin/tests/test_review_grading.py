@@ -21,7 +21,6 @@ from ettalib.errors import EttaError  # noqa: E402
 
 
 def choice(ids=("a", "b", "c", "d"), texts=("3", "12", "14", "8"), right=1, prompt="What is 3 times 4?"):
-    """A multiple-choice question whose right option is the one at index `right`."""
     return {"type": "multiple_choice", "prompt": prompt,
             "options": [{"id": option_id, "text": text, "isCorrect": place == right}
                         for place, (option_id, text) in enumerate(zip(ids, texts))],
@@ -29,7 +28,6 @@ def choice(ids=("a", "b", "c", "d"), texts=("3", "12", "14", "8"), right=1, prom
 
 
 def blank(prompt, key, **more):
-    """A fill-in question; `key` is one accepted answer or a list of them."""
     question = {"type": "fill_in_blank", "prompt": prompt,
                 "blanks": key if isinstance(key, list) else [key], "explanation": "", "difficulty": 1}
     question.update(more)
@@ -37,8 +35,8 @@ def blank(prompt, key, **more):
 
 
 def sealed(*questions):
-    """(canonical questions, warnings) for a test-out made of `questions`, filled up to six with plain questions.
-    The last two are transfer questions, because a test-out with only one draws a warning."""
+    """Validate `questions` as a test-out, filled up to six. The last two become transfer questions: only one
+    draws a warning."""
     quiz = list(questions)
     while len(quiz) < 6:
         quiz.append(blank("Filler %d: compute %d plus 1." % (len(quiz), len(quiz)), str(len(quiz) + 1)))
@@ -47,7 +45,6 @@ def sealed(*questions):
 
 
 def refusal(*questions):
-    """The message of the E_BAD_QUIZ that a test-out made of `questions` draws."""
     try:
         sealed(*questions)
     except EttaError as error:
@@ -61,13 +58,8 @@ def verdict(question, answer):
     return grading.grade_objective(question, answer)["verdict"]
 
 
-# --- American English in a quiz -----------------------------------------------------------
-
 class AmericanEnglishInAQuizTest(unittest.TestCase):
-    """The engine refuses a quiz on these rules without reading the sentence, so correct wording must pass."""
-
     def with_text(self, field, text):
-        """A standard quiz with `text` in one field of its first question."""
         quiz = standard_quiz("American")
         if field == "option":
             options = [dict(option) for option in quiz[0]["options"]]
@@ -106,11 +98,7 @@ class AmericanEnglishInAQuizTest(unittest.TestCase):
                 self.assertIn(use, caught.exception.message)
 
 
-# --- multiple-choice answers and option ids -----------------------------------------------
-
 class LetterWithItsTextTest(unittest.TestCase):
-    """A learner who types the letter and the option's text beside it has chosen that option."""
-
     QUESTION = choice()
 
     def test_the_letter_with_its_own_text_is_credited(self):
@@ -125,7 +113,6 @@ class LetterWithItsTextTest(unittest.TestCase):
             with self.subTest(answer=answer):
                 result = grading.grade_objective(self.QUESTION, answer)
                 self.assertEqual(result["verdict"], "incorrect")
-        # What cannot be read as one option is shown as typed, so the tutor can verify it.
         self.assertEqual(grading.grade_objective(self.QUESTION, "b) 14")["learner_answer"], "b) 14")
 
     def test_a_wrong_letter_with_its_own_text_is_that_wrong_option(self):
@@ -202,11 +189,7 @@ class OptionIdsAsWrittenTest(unittest.TestCase):
         self.assertIn("- q1: options a and b have the same text", caught.exception.message)
 
 
-# --- what makes two questions the same question -------------------------------------------
-
 class SameQuestionWhateverTheKeyTest(unittest.TestCase):
-    """A question is what the learner sees: its prompt, its figure and its options."""
-
     def marks(self, *questions, **how):
         return quizschema.question_fingerprints(list(questions), **how)
 
@@ -258,8 +241,6 @@ class SameQuestionWhateverTheKeyTest(unittest.TestCase):
 
 
 class SeenBeforeWhateverTheKeyTest(QuizCase):
-    """The learner saw the answer in the review of the earlier quiz, however the next quiz spells its key."""
-
     def earlier(self):
         quiz = standard_quiz("A")
         quiz[5] = blank("What is 7 squared? Give a single number.", "49")
@@ -295,11 +276,7 @@ class SeenBeforeWhateverTheKeyTest(QuizCase):
         self.assertEqual(self.new(FIRST, "testout", choice_quiz("T", 8))["n"], 8)
 
 
-# --- commas -------------------------------------------------------------------------------
-
 class CommasTest(unittest.TestCase):
-    """A comma is a thousands separator only where it can be nothing else."""
-
     def test_a_leading_zero_group_is_not_a_thousands_separator(self):
         self.assertIsNone(mathq.numeric_value("0,125"))
         self.assertEqual(mathq.compare("0,125", ["125"]), "uncertain")
@@ -369,11 +346,7 @@ class CommasTest(unittest.TestCase):
         self.assertEqual(verdict(questions[3], "12000"), "correct")
 
 
-# --- a key given as a bare number ---------------------------------------------------------
-
 class NumberKeysTest(unittest.TestCase):
-    """JSON holds 0.00001 as a number, and Python prints it as 1e-05, which the checker does not read."""
-
     def key_of(self, value, **more):
         questions, warnings = sealed(blank("Give the value.", [value], **more))
         return questions[0], warnings
@@ -419,11 +392,7 @@ class NumberKeysTest(unittest.TestCase):
         self.assertEqual(verdict(question, "6.67*10^(-11)"), "uncertain", "the tutor judges it")
 
 
-# --- whole numbers a float cannot hold, and numbers too small for one ---------------------
-
 class NumberAnswersTest(QuizCase):
-    """An answers file may hold 0.00001 as a JSON number. It is stored in the same form as a key, never as "1e-05"."""
-
     NUMBERS = ((0.00001, "1*10^(-5)"), (6.67e-11, "6.67*10^(-11)"), (1e20, "1*10^(20)"),
                (-2.5e-7, "-2.5*10^(-7)"), (1.5e300, "1.5*10^(300)"))
     PLAIN = ((12, "12"), (-4, "-4"), (0.5, "0.5"), (0, "0"), (123456789012, "123456789012"),
@@ -439,7 +408,6 @@ class NumberAnswersTest(QuizCase):
                 self.assertNotIn("e", text)
 
     def test_text_is_kept_as_the_learner_wrote_it(self):
-        # Only a bare number is rewritten: what was typed is trimmed and nothing more.
         for typed in ("1e-05", " 6.67e-11 ", "0.00001", "x = 4"):
             self.assertEqual(quizflow._answer_text("q1", typed), typed.strip())
         self.assertEqual(quizflow._answer_text("q1", None), "")
@@ -449,8 +417,6 @@ class NumberAnswersTest(QuizCase):
             self.assertEqual(caught.exception.code, "E_BAD_ANSWERS")
 
     def sit_numbers(self, given):
-        """A standard quiz keyed 0.00001 (q6) and 6.67e-11 (q7), with `given` as the answers to those two.
-        Returns (the quiz, the submit reply)."""
         quiz = standard_quiz("A")
         quiz[5] = blank("One hundred-thousandth as a decimal?", [0.00001])
         quiz[6] = blank("G in N m^2/kg^2, to 3 significant figures?", [6.67e-11], tolerance=0.01)
@@ -502,11 +468,7 @@ class NumberAnswersTest(QuizCase):
 
 
 class TheQuestionTypedBackInParenthesesTest(QuizCase):
-    """A prompt that is an expression, typed back as the answer, equals the key without being worked out."""
-
     def sat(self, answer):
-        """(the submit reply, the record reply) of eight questions: q1 asks for 3*4+2^3 and is answered with
-        `answer`, q8 is missed. If asked, the tutor marks q1 wrong. 6 of 8 is not a pass, and 7 of 8 is."""
         QuizCase.setUp(self)
         quiz = choice_quiz("A", 8, 2)
         quiz[0] = blank("Compute 3*4+2^3.", "20", explanation="12 + 8 = 20.")
@@ -589,8 +551,6 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
 
 
 class WholeNumbersInDigitsTest(unittest.TestCase):
-    """Without a tolerance, two whole numbers written out in digits are compared exactly."""
-
     def test_large_whole_numbers_one_apart_are_different(self):
         for key, answer in (("1125899906842624", "1125899906842625"), ("9007199254740993", "9007199254740992"),
                             ("1000000000000000001", "1000000000000000000"),
@@ -633,10 +593,7 @@ class WholeNumbersInDigitsTest(unittest.TestCase):
 
 
 class WholeNumbersWorkedOutTest(unittest.TestCase):
-    """A float rounds some whole numbers to their neighbors, so a value worked out is compared exactly too."""
-
     def test_a_different_whole_number_is_not_credited(self):
-        # The tutor cannot take back an answer the key credited.
         for answer, key in (("9007199254740992.0", "9007199254740993"), ("4503599627370496*2", "9007199254740993"),
                             ("(10^16 + 1) - 10^16", "0"), ("2^60+1", "1152921504606846976"),
                             ("4503599627370500.0", "4503599627370496"), ("10^20+1", "10^20"),
@@ -659,7 +616,6 @@ class WholeNumbersWorkedOutTest(unittest.TestCase):
                 self.assertEqual(mathq.compare(answer, [key]), "correct")
 
     def test_what_has_no_exact_whole_value_is_decided_as_before(self):
-        # A root, pi, a power that is not whole, a result that is not whole: floats decide.
         for answer, key in (("sqrt(4)*2^53", "2^54"), ("2^53+0.5", "2^53"), ("2^0.5*2^0.5*2^53", "2^54"),
                             ("1000000000.5", "1000000001"), ("0.1+0.2", "0.3"), ("2*pi", "6.283185307179586"),
                             ("9007199254740992.5", "9007199254740993.5")):
@@ -675,8 +631,8 @@ class WholeNumbersWorkedOutTest(unittest.TestCase):
         self.assertEqual(mathq.compare("2^53+1", ["2^53", "nine quadrillion"]), "incorrect")
 
     def test_the_exact_check_gives_up_on_a_value_too_long_to_carry(self):
-        # Each squaring doubles the digits of the exact value: thirty of them make about 10^11 digits. The check
-        # stops there and the float comparison stands. (Deeper nesting than mathq.DEPTH_MAX is not read at all.)
+        # Each squaring doubles the digits of the exact value: thirty of them make about 10^11 digits.
+        # (Deeper nesting than mathq.DEPTH_MAX is not read at all.)
         answer = "1+1/10^300"
         for _ in range(30):
             answer = "(%s)^2" % answer
@@ -692,8 +648,6 @@ class WholeNumbersWorkedOutTest(unittest.TestCase):
 
 
 class TooSmallForAFloatTest(unittest.TestCase):
-    """A product, quotient or power of numbers that are not 0 is not 0, whatever a float makes of it."""
-
     def test_an_underflow_goes_to_the_tutor(self):
         for answer in ("10^(-400)", "1/10^400", "10^(-200)*10^(-200)", "10^(-200)/10^200",
                        "-10^(-400)", "0.1^400", "3 + 10^(-400) - 3", "sqrt(10^(-400))"):

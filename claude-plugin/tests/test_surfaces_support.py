@@ -1,6 +1,5 @@
 """Shared set-up for the test_surfaces_* files; no tests here. `HomeCase` runs on the shipped curriculum,
-`SmallHomeCase` on a small one of known shape, for tests that need exact answers. Learner states are built directly
-with `store`."""
+`SmallHomeCase` on a small one of known shape, for tests that need exact answers."""
 
 import copy
 import json
@@ -41,8 +40,6 @@ def contrast(one, other):
     return high / low
 
 
-# --- a small curriculum with known shape ------------------------------------------------
-
 def _concept(cid, title, prerequisites=(), kind=None):
     record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
               "learning_objectives": ["Explain " + title], "error_patterns": ["mixes_up_" + cid],
@@ -62,8 +59,8 @@ def _subject(domain, name, phase, builds_on, modules, projects=()):
 
 
 def small_curriculum_files():
-    """Six subjects, 20 concepts, 3 projects. The subject map has a chain, one arrow that skips a layer (algebra to
-    precalculus, past trigonometry) and a layer of two."""
+    """The subjects form a chain. Precalculus also builds on algebra directly, past trigonometry, and the last layer
+    has two subjects."""
     c = _concept
     return [
         _subject("algebra", "Algebra", 1, [], [
@@ -100,7 +97,6 @@ def small_curriculum_files():
 
 
 def write_curriculum(folder, files):
-    """Write curriculum data (index.json and one file per subject) into `folder`; return a Curriculum."""
     os.makedirs(folder, exist_ok=True)
     for data in files:
         with open(os.path.join(folder, data["domain"] + ".json"), "w", encoding="utf-8") as handle:
@@ -111,8 +107,6 @@ def write_curriculum(folder, files):
 
 
 class HomeCase(unittest.TestCase):
-    """A fresh Etta home in a temporary folder, with the clock pinned to NOW."""
-
     learner = {"name": "Ada", "goal": "physics", "target": "astrophysics"}
     settings = {"daily_goal_minutes": 30}
     created = NOW
@@ -135,8 +129,6 @@ class HomeCase(unittest.TestCase):
         else:
             os.environ["ETTA_NOW"] = self._old_now
 
-    # --- building a learner ---
-
     def update_row(self, cid, **fields):
         row = store.row(self.state, cid)
         row.update(fields)
@@ -150,7 +142,6 @@ class HomeCase(unittest.TestCase):
         self.update_row(cid, **fields)
 
     def place(self, cid):
-        """Mark a concept as the placement check does: known, but never quizzed."""
         self.update_row(cid, seeded=True, mastery=0.85, due=day(60), last_correct=day(0))
 
     def finish_onboarding(self):
@@ -158,8 +149,6 @@ class HomeCase(unittest.TestCase):
 
     def save(self, at=NOW):
         return store.commit(self.home, self.state, "test_setup", {}, at)
-
-    # --- looking at the folder ---
 
     def path(self, *parts):
         return os.path.join(self.home, *parts)
@@ -182,7 +171,6 @@ class HomeCase(unittest.TestCase):
                 for cid in self.cur.ids()}
 
     def saved_state(self, home=None):
-        """The state as a fresh load reads it, without the working keys."""
         loaded = store.load(home or self.home)
         return {key: copy.deepcopy(value) for key, value in loaded.items() if not key.startswith("_")}
 

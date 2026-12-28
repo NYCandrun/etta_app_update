@@ -11,7 +11,7 @@ from . import constants as C
 from . import session, store
 
 AWARD_FLAGS = "lqm"   # lesson, first quiz, mastered
-# (days since the last quiz, extra XP), largest first.
+# Largest first.
 REVIEW_BONUSES = ((C.REVIEW_BONUS_30_DAYS, C.REVIEW_BONUS_30_XP), (C.REVIEW_BONUS_7_DAYS, C.REVIEW_BONUS_7_XP))
 # Scales the XP badges with the cost of a level.
 XP_SCALE = C.LEVEL_STEP // 100
@@ -20,7 +20,6 @@ XP_SCALE = C.LEVEL_STEP // 100
 # --- XP ----------------------------------------------------------------------------
 
 def award(state, amount, reason, day):
-    """Add XP, without checking for repeats. Returns {"amount", "reason"}, or None when there is nothing to add."""
     amount = int(amount)
     if amount <= 0:
         return None
@@ -31,8 +30,7 @@ def award(state, amount, reason, day):
 
 
 def award_once_concept(state, cid, flag, amount, reason, day):
-    """Award XP unless the concept's row already carries `flag`. This stores the row, so a caller holding a copy
-    must read it again."""
+    """This stores the concept's row, so a caller holding a copy must read it again."""
     if flag not in AWARD_FLAGS or len(flag) != 1:
         raise ValueError("award flag must be one of %r, got %r" % (AWARD_FLAGS, flag))
     row = store.row(state, cid)
@@ -45,8 +43,7 @@ def award_once_concept(state, cid, flag, amount, reason, day):
 
 
 def award_review(state, cid, before, passed, day):
-    """XP for a passed review, once per concept per local day. `before` is the concept's row before this quiz.
-    This stores the row, as award_once_concept does."""
+    """`before` is the concept's row before this quiz. This stores the row, as award_once_concept does."""
     if not passed:
         return None
     day = _iso(day)
@@ -117,7 +114,6 @@ def check_completions(state, cur, cid, today):
 
 
 def xp_words(grant, cur):
-    """What an XP grant was for, in plain words. A project's `reason` already is."""
     reason = str(grant.get("reason") or "")
     kind, _, key = reason.partition(":")
 
@@ -150,7 +146,7 @@ def label_xp(items, cur):
 
 
 def level(total_xp):
-    """The level for a total of XP. "xp_for_next" is the full cost of the current level, not what is left of it."""
+    """In the result, "xp_for_next" is the full cost of the current level, not what is left of it."""
     left = max(0, int(total_xp or 0))
     number = 1
     while left >= number * C.LEVEL_STEP:
@@ -190,7 +186,6 @@ def _book_day(xp, amount, day):
 # --- badges --------------------------------------------------------------------------
 
 def _badge(badge_id, name, requirement, category, rule, value):
-    """`_rule` and `_value` say what earns the badge (_BadgeFacts.met); replies leave them out."""
     return {"id": badge_id, "name": name, "requirement": requirement, "category": category,
             "_rule": rule, "_value": value}
 
@@ -268,8 +263,6 @@ COUNTED_RULES = ("quizzes", "streak", "xp", "mastered", "modules", "projects", "
 
 
 def badges(state, cur=None, today=None):
-    """Every badge with "earned": its date, or None while locked. Given `cur` and `today`, a locked badge earned by
-    a count also has "progress" ("9 of 10")."""
     earned = state.get("badges") if isinstance(state.get("badges"), dict) else {}
     out = [_public(badge, earned.get(badge["id"])) for badge in _ALL_BADGES]
     if cur is None or today is None:
@@ -416,7 +409,7 @@ def touch_streak(state, today):
     last = streak.get("last_active")
     if last == today:
         return
-    gap = clock.days_between(last, today)   # None when there is no usable last date
+    gap = clock.days_between(last, today)
     if gap is not None and gap < 0:
         return
     if gap == 1:

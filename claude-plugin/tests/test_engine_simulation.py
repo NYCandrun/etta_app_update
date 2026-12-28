@@ -23,7 +23,7 @@ from test_engine_support import make_state
 from ettalib import constants as C
 from ettalib import curriculum, mastery, placement, session, sm2
 
-START = date(2027, 1, 4)              # a Monday
+START = date(2027, 1, 4)
 MIN_DAYS = 300
 # The always-right learner must finish well before this many days per concept;
 # the slowest configuration (15 minutes, four days a week) needs about 5.
@@ -31,8 +31,8 @@ MAX_DAYS_PER_CONCEPT = 8
 GOALS = (15, 30, 45, 60)
 EVERY_DAY = (0, 1, 2, 3, 4, 5, 6)
 FOUR_DAYS_A_WEEK = (0, 1, 3, 5)       # Mon, Tue, Thu, Sat
-TWICE_A_WEEK = (1, 4)                 # Tue, Fri
-ONCE_A_WEEK = (5,)                    # Sat
+TWICE_A_WEEK = (1, 4)
+ONCE_A_WEEK = (5,)
 PASSING = 0.8                         # the imperfect learner's chance of a right answer
 
 # (questions, of which transfer questions) per quiz the learner takes
@@ -41,20 +41,19 @@ REVIEW_QUIZ = (C.QUIZ_KINDS["review"][0], 1)
 MIXED_SHARE = (C.MIXED_QUESTIONS_PER_CONCEPT, 0)
 CHECK_QUIZ = (C.QUIZ_KINDS["check"][0], C.CHECK_TRANSFER_MAX)
 TESTOUT_QUIZ = (C.QUIZ_KINDS["testout"][0], 2)
-PLACED_SUBJECT = "algebra"            # the placed learner passed a test-out on this subject's capstone
+PLACED_SUBJECT = "algebra"
 
 # A learner who forgets. The model and its numbers are assumed, not measured.
-#   chance = FORGET_FLOOR + (fresh - FORGET_FLOOR) * FORGET_HOLD ** (days since the last quiz / interval)
 Forgetting = collections.namedtuple("Forgetting", "fresh")     # fresh: the chance on the day of a quiz
-FORGET_FLOOR = 0.3                    # the chance of a right answer on something wholly forgotten
+FORGET_FLOOR = 0.3
 FORGET_HOLD = 0.9                     # the share still known one scheduled interval after the last quiz
 STRONG = Forgetting(0.9)
 STRUGGLING = Forgetting(0.7)
-FORGET_GOAL, FORGET_WEEK = 30, FOUR_DAYS_A_WEEK      # the forgetting learners' schedule
+FORGET_GOAL, FORGET_WEEK = 30, FOUR_DAYS_A_WEEK
 FORGET_SEEDS = (1, 2, 3, 4, 5, 6)
 
 WAIT_LIMIT = {1.0: 3, PASSING: 3, STRONG: 3, STRUGGLING: 3}
-PACE_TOLERANCE = 0.15                 # how far a SIMULATED_PACE figure may be from a fresh run
+PACE_TOLERANCE = 0.15
 PACE_WEEKS = {"every_day": EVERY_DAY, "four_days": FOUR_DAYS_A_WEEK}
 
 _REAL = []
@@ -62,7 +61,6 @@ _RUNS = {}
 
 
 def real_curriculum():
-    """The shipped curriculum, loaded once for the whole module."""
     if not _REAL:
         _REAL.append(curriculum.Curriculum(os.path.join(_paths.DATA_DIR, "curriculum")))
     return _REAL[0]
@@ -86,7 +84,6 @@ def chance(learner, state, cid, today):
 
 
 def place(state, cur, rng):
-    """Start with a passed test-out on PLACED_SUBJECT's capstone, which places every concept of the subject."""
     capstone = [cid for cid in cur.ids()
                 if cur.domain(cid) == PLACED_SUBJECT and cur.kind(cid) == "capstone"][0]
     placement.credit_subject(state, cur, capstone, START)
@@ -111,8 +108,8 @@ def record(state, cid, today, kind, given):
     quiz = {"date": today.isoformat(), "kind": kind,
             "percent": int(100.0 * n_correct / len(given) + 0.5)}
     if kind == "mixed":
-        quiz["passed"] = sm2.share_passed(n_correct, len(given))     # as quizflow writes it
-    session.push_recent(row, quiz)                                    # as quizflow keeps it
+        quiz["passed"] = sm2.share_passed(n_correct, len(given))
+    session.push_recent(row, quiz)
     state["concepts"][cid] = row
 
 
@@ -122,7 +119,6 @@ def started(state):
 
 
 def run(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
-    """simulate(), with its results cached for the whole module."""
     key = (goal, tuple(weekdays), p_right, seed, max_days, placed)
     if key not in _RUNS:
         _RUNS[key] = simulate(cur, goal, weekdays, p_right, seed, max_days, placed)
@@ -130,7 +126,6 @@ def run(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
 
 
 def simulate(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
-    """One learner, day by day. `p_right` is the chance of a right answer, or a Forgetting."""
     rng = random.Random(seed)
     state = make_state(goal=goal, new_per_session=C.NEW_PER_SESSION_DEFAULT,
                        days_per_week=len(weekdays))
@@ -161,15 +156,15 @@ def simulate(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
         served = [item for item in plan["queue"]
                   if item["kind"] in session.REVIEW_KINDS and item["kind"] != "check"]
 
-        if due and not served:                                              # (b)
+        if due and not served:
             log["no_review"].append(today.isoformat())
-        if plan["estimated_minutes"] > goal + C.NEW_MINUTES:                # (d)
+        if plan["estimated_minutes"] > goal + C.NEW_MINUTES:
             log["over_with_check" if checks else "over_limit"].append(
                 (today.isoformat(), plan["estimated_minutes"]))
         if plan["n_due_total"] != len(due) or plan["n_new"] > C.NEW_PER_SESSION_DEFAULT:
             log["bad_count"].append(today.isoformat())
         for cid, info in session.statuses(state, cur, today, ids=started(state)).items():
-            if info["status"] == "locked":                                  # (e)
+            if info["status"] == "locked":
                 log["locked"].append((today.isoformat(), cid))
         log["catch_up"] += plan["mode"] == "catch_up"
         log["new"] += plan["n_new"]
@@ -181,14 +176,14 @@ def simulate(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
         log["stand_ins"] += any("waits for its check" in item["why"] for item in plan["queue"])
         log["reviews_fill"] += alone and plan["n_new"] == 0 and plan["mode"] != "catch_up"
         if log["finished_on_day"] is None and plan["mode"] in ("finished", "maintenance"):
-            log["finished_on_day"] = n                                      # (c)
+            log["finished_on_day"] = n
 
         for item in plan["queue"]:
             cid = item["id"]
             p_today = chance(p_right, state, cid, today)
             if item["kind"] == "check":
                 record(state, cid, today, "check", answers(rng, p_today, CHECK_QUIZ))
-                state["concepts"][cid]["checked_on"] = today.isoformat()   # as quizflow keeps it
+                state["concepts"][cid]["checked_on"] = today.isoformat()
             elif item["kind"] in session.REVIEW_KINDS:
                 log["longest_wait"] = max(log["longest_wait"], index - first_due.pop(cid) + 1)
                 log["reviews"] += 1
@@ -265,8 +260,7 @@ class SimulatedPaceTable(unittest.TestCase):
 
 
 class SparseWeeks(unittest.TestCase):
-    """Once or twice a week: the promises except (c), since the whole curriculum would take years, and a learner who
-    keeps that rhythm is not treated as returning from a break."""
+    """Once or twice a week: the promises except (c), since the whole curriculum would take years."""
 
     def check(self, goal, weekdays, p_right):
         cur = real_curriculum()
@@ -300,7 +294,6 @@ PLACED_LESSONS = {
     45: {"every_day": (302, 217), "four_days": (183, 118)},
     60: {"every_day": (471, 241), "four_days": (251, 141)},
 }
-# Counts in simulate's log that must be above zero in at least one of the placed learner's runs.
 RULES_REACHED = ("checks", "checks_alone", "stand_ins", "reviews_fill", "consolidate", "weekly_new",
                  "catch_up")
 

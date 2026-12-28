@@ -20,7 +20,6 @@ from ettalib import grading, quizflow, quizlog, quizschema, replay, store, typed
 
 ANNOTATED = (quizflow, quizlog, quizschema, grading, store, replay)
 
-# The quiz events typed.py does not declare, with where each is declared instead.
 DECLARED_ELSEWHERE = {
     "placement": "the placement module's event, with no quiz id: its payload is the placement the state "
                  "holds (PLACEMENT in shape.py)",
@@ -44,7 +43,6 @@ def is_typed_dict(kind):
 
 
 def always(kind):
-    """The fields of a TypedDict class that are always there, or None on Python 3.8, which cannot say."""
     return getattr(kind, "__required_keys__", None)
 
 
@@ -138,7 +136,6 @@ def _shown(value):
 
 
 def quiz_problems(home):
-    """`problems` for a learner's folder: each quiz record, the quiz in progress, and every quiz event's payload."""
     found = []
     quizzes = os.path.join(home, "quizzes")
     for base, _folders, names in sorted(os.walk(quizzes)):
@@ -174,8 +171,6 @@ def is_quiz_event(event):
             or isinstance(payload, dict) and "quiz_id" in payload)
 
 
-# --- the arguments of the annotated functions ----------------------------------------------
-
 def declared_arguments():
     """[(module, function name, function, {argument: declaration})] for every function of the ANNOTATED modules
     that uses a class of typed.py. What it returns is declared under "return"."""
@@ -195,11 +190,6 @@ class ArgumentWatch:
     """While it is on, checks each declared argument and return value of the ANNOTATED modules' functions at
     every call.
 
-        with ArgumentWatch() as watch:
-            ...                             commands, quizzes
-        watch.found                         the faults, each said once ([]: everything fitted)
-        watch.checked, watch.functions      how many values were checked, of which functions
-
     Not seen: methods of a class, an argument left to its default, and calls through a reference taken before
     the watch began.
     """
@@ -208,7 +198,7 @@ class ArgumentWatch:
         self.found = []
         self.checked = 0
         self.functions = set()
-        self._replaced = []         # (module, name, the function itself)
+        self._replaced = []
 
     def __enter__(self):
         self.start()

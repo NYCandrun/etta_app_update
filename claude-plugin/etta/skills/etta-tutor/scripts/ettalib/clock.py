@@ -10,7 +10,7 @@ except Exception:  # pragma: no cover
 
 
 def now():
-    """The current UTC time, or ETTA_NOW (ISO 8601, UTC when it has no offset), which the --now flag sets."""
+    """The current UTC time, or ETTA_NOW, which the --now flag sets."""
     raw = os.environ.get("ETTA_NOW")
     if raw:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))

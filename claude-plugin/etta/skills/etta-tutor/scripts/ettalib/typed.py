@@ -1,7 +1,7 @@
 """Type declarations for a quiz's dictionaries, for readers and type checkers: nothing checks them at run time.
 
 A field of a class with `total=False` may be missing. The fields that are always there are then in a base class
-whose name ends in "Always". The learner's state and the fields common to all history events are in shape.py.
+whose name ends in "Always".
 """
 
 from typing import Any, Dict, List, Optional, TypedDict, Union
@@ -21,20 +21,17 @@ class _OptionAlways(TypedDict):
 
 
 class Option(_OptionAlways, total=False):
-    """One option of a multiple-choice question."""
     misconception: str                  # a wrong option only
 
 
 class CommonWrong(TypedDict):
-    """A wrong answer to a fill-in question that the tutor expects, with the mistake behind it."""
     answer: str
     misconception: str
 
 
 class Figure(TypedDict):
-    """A question's chart as `quiz new` drew it (chart.figure)."""
     path: str                           # charts/<quiz id>-<question id>.svg
-    table: Any                          # the chart's values, for a learner who cannot see it
+    table: Any
 
 
 class _QuestionAlways(TypedDict):
@@ -48,13 +45,13 @@ class _QuestionAlways(TypedDict):
 
 class Question(_QuestionAlways, total=False):
     """A question with its answer key (quizschema.validate): never shown to the learner."""
-    concept_id: str                     # only where a question names its concept
+    concept_id: str
     options: List[Option]               # multiple_choice
     blanks: List[str]                   # fill_in_blank: the ways of writing the one answer
     tolerance: float                    # fill_in_blank, relative
     common_wrong: List[CommonWrong]     # fill_in_blank
     rubric: str                         # free_response
-    chart: Dict[str, Any]               # the chart's spec
+    chart: Dict[str, Any]
     figure: Figure                      # added by `quiz new`
 
 
@@ -113,8 +110,8 @@ class Judgment(TypedDict, total=False):
     feedback: Any
     error_pattern: Any                  # stored as a result's "pattern"
     note: Any
-    set_aside: Any                      # a reason in grading.SET_ASIDE
-    not_transfer: Any                   # count a transfer question as an ordinary one, right or wrong
+    set_aside: Any
+    not_transfer: Any
 
 
 class Change(TypedDict, total=False):
@@ -145,17 +142,16 @@ class _GradedAlways(TypedDict):
     feedback: Optional[str]
     pattern: Optional[str]              # the mistake behind a wrong answer
     note: Optional[str]
-    overridden: bool                    # the tutor counted right what the key marked wrong
+    overridden: bool
 
 
 class LoweringMarks(TypedDict, total=False):
-    """Marks that lower what an answer counts for (grading.lowering_marks)."""
     set_aside: str                      # an answer left out of the count: a reason in grading.SET_ASIDE
     not_transfer: bool                  # a transfer question counted as an ordinary one, right or wrong
 
 
 class Graded(_GradedAlways, LoweringMarks, total=False):
-    """The final result of one answer (grading.apply_judgment)."""
+    pass
 
 
 class Result(Graded):
@@ -204,7 +200,6 @@ class WasGraded(TypedDict):
 
 
 class Amended(TypedDict):
-    """A quiz record's note of one corrected question."""
     basis: str
     at: str
     was: WasGraded
@@ -216,7 +211,6 @@ class WasLabeled(TypedDict):
 
 
 class Relabeled(TypedDict):
-    """A quiz record's note of one relabeled mistake."""
     at: str
     was: WasLabeled
     reason: str
@@ -255,14 +249,13 @@ class _GrantAlways(TypedDict):
 
 
 class Grant(_GrantAlways, total=False):
-    """One grant of XP (gamify.award). The fields below are on the bonus for a completed module or subject."""
+    """The fields below are on the bonus for a completed module or subject."""
     title: str
     placed: int                         # how many of its concepts are placed and were never quizzed
     of: int                             # how many concepts it has
 
 
 class RowPart(TypedDict, total=False):
-    """What a sheet did to one of its concepts."""
     before: Row
     quality: Optional[str]
     after: Row
@@ -276,7 +269,7 @@ class TaggedMistakes(TypedDict):
 class _QuizBeingGradedAlways(TypedDict):
     quiz_id: str
     kind: str
-    concept: Optional[str]              # None for a placement check and for a sheet
+    concept: Optional[str]
     title: str
     date: str                           # the learner's local day of `quiz record`; a correction keeps it
     created_at: str                     # when `quiz new` ran
@@ -289,16 +282,16 @@ class _QuizBeingGradedAlways(TypedDict):
 
 
 class _QuizSometimes(TypedDict, total=False):
-    concepts: List[str]                 # a sheet only: the planned concept ids
+    concepts: List[str]
     # These three are not on a placement check; on a sheet they are under "per_concept".
     before: Row                         # the row before the quiz; each correction grades again from it
     after: Row
     quality: Optional[str]              # the review schedule's quality (sm2); removed when a pass becomes a fail
-    per_concept: Dict[str, RowPart]     # a sheet only
+    per_concept: Dict[str, RowPart]
     seeded: List[str]                   # the concepts this quiz placed
     credited: Credited
     subject_credit: str                 # a pass on a subject's capstone: the subject
-    left_for_later: LeftForLater        # the same pass: what waits for a later subject
+    left_for_later: LeftForLater
     tagged: Dict[str, TaggedMistakes]   # a capstone test-out: the kept mistakes of each other concept a question named
     xp: List[Grant]                     # a later grading adds to it; none is removed
     badges: List[str]                   # the same
@@ -348,8 +341,7 @@ class _QuizNewPayloadAlways(TypedDict):
 
 
 class QuizNewPayload(_QuizNewPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_new event."""
-    concepts: List[str]                 # a sheet only
+    concepts: List[str]
 
 
 class _QuizSubmitPayloadAlways(TypedDict):
@@ -359,7 +351,7 @@ class _QuizSubmitPayloadAlways(TypedDict):
 
 
 class QuizSubmitPayload(_QuizSubmitPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_submit event."""
+    pass
 
 
 class _QuizSavePayloadAlways(TypedDict):
@@ -369,7 +361,7 @@ class _QuizSavePayloadAlways(TypedDict):
 
 
 class QuizSavePayload(_QuizSavePayloadAlways, Replayed, total=False):
-    """The payload of a quiz_save event."""
+    pass
 
 
 class _QuizDroppedPayloadAlways(TypedDict):
@@ -380,7 +372,7 @@ class QuizDroppedPayload(_QuizDroppedPayloadAlways, Replayed, total=False):
     """The payload of a quiz_discard event, or of a quiz_expired event (left too long, then replaced)."""
     kind: Optional[str]
     concept: Optional[str]
-    damaged: bool                       # True, only for a file that could not be read
+    damaged: bool
 
 
 class _GradedQuestionAlways(TypedDict):
@@ -415,7 +407,7 @@ class GradedPayload(_GradedPayloadAlways, Replayed, total=False):
     concepts: List[str]                 # a sheet only: the concepts graded by this command
     amended: Dict[str, WasAmended]      # EVERY question amended so far, not only this correction's
     log_n: int                          # the log entry this event committed
-    changes: Dict[str, Change]          # that entry's changes
+    changes: Dict[str, Change]
 
 
 class RelabeledQuestion(TypedDict):
@@ -435,4 +427,4 @@ class _RelabelPayloadAlways(TypedDict):
 
 
 class RelabelPayload(_RelabelPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_relabel event."""
+    pass

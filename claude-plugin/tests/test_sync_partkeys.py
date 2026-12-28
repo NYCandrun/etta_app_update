@@ -53,7 +53,7 @@ class EveryRowOfTheTable(unittest.TestCase):
     def test_february_of_a_common_year_has_four_weeks(self):
         keys = set(key("history/2026-02/2026-02-%02d.jsonl" % day) for day in range(1, 29))
         self.assertEqual(keys, {"log-2026-02-1", "log-2026-02-2", "log-2026-02-3", "log-2026-02-4"})
-        self.assertEqual(key("history/2028-02/2028-02-29.jsonl"), "log-2028-02-5")   # a leap year
+        self.assertEqual(key("history/2028-02/2028-02-29.jsonl"), "log-2028-02-5")
 
     def test_quiz_records_go_by_the_date_in_the_quiz_id(self):
         self.assertEqual(key("quizzes/2026-12/%s.json" % QUIZ_ID), "quiz-2026-12-3")
@@ -91,15 +91,15 @@ class EveryRowOfTheTable(unittest.TestCase):
     def test_any_other_file_is_other(self):
         self.assertKeys("other", [
             "notes.txt", ".DS_Store", "my-folder/paper.pdf", "loose/x.md", "state.json.old",
-            "lessons/overview.md",                        # not inside a subject
-            "projects/readme.md",                         # not inside a project
-            "charts/photo.png", "charts/sub/figure.svg",  # not an .svg directly in charts/
+            "lessons/overview.md",
+            "projects/readme.md",
+            "charts/photo.png", "charts/sub/figure.svg",
             "history/README.md", "history/2026-12/notes.txt",
-            "history/2026-12/2026-02-30.jsonl",           # no February 30
-            "history/december/2026-12-01.jsonl",          # not a month folder
-            "history/2026-13/2026-12-01.jsonl",           # no thirteenth month
-            "history/2026-12/extra/2026-12-01.jsonl",     # one level too deep
-            "quizzes/q-20261220-153000-alg_026.json",     # not in a month folder
+            "history/2026-12/2026-02-30.jsonl",
+            "history/december/2026-12-01.jsonl",
+            "history/2026-13/2026-12-01.jsonl",
+            "history/2026-12/extra/2026-12-01.jsonl",
+            "quizzes/q-20261220-153000-alg_026.json",
             "quizzes/2026-12/sub/%s.json" % QUIZ_ID,
             "quizzes/2026-12/Q-20261220-153000-alg_026.json",
             "quizzes/2026-12/q-2026122-153000-alg_026.json",
@@ -237,7 +237,7 @@ class TheWalk(unittest.TestCase):
             if data is not None:
                 handle.write(data)
             else:
-                handle.truncate(size)       # a sparse file: the size is what counts
+                handle.truncate(size)
         return path
 
     def test_a_folder_with_every_kind_of_file(self):
@@ -296,10 +296,10 @@ class TheWalk(unittest.TestCase):
     def test_other_files_up_to_their_limits_in_path_order(self):
         each, total = C.OTHER_FILE_MAX_BYTES, C.OTHER_TOTAL_MAX_BYTES
         sizes = [("mine/1", each), ("mine/2", each), ("mine/3", each),
-                 ("mine/4", total - 3 * each - 64000),     # 64,000 bytes left
-                 ("mine/5", 100000),                       # does not fit
-                 ("mine/6", each + 1),                     # too large on its own
-                 ("mine/7", 64000)]                        # fits exactly
+                 ("mine/4", total - 3 * each - 64000),
+                 ("mine/5", 100000),
+                 ("mine/6", each + 1),
+                 ("mine/7", 64000)]
         for rel, size in sizes:
             self.put(rel, size)
         found = partkeys.carried_files(self.home)
@@ -318,7 +318,7 @@ class TheWalk(unittest.TestCase):
         shuffled = list(files)
         random.Random(7).shuffle(shuffled)
         self.assertEqual(partkeys.choose(shuffled), first)
-        self.assertEqual(len(first["parts"]["other"]), 5)             # 5 x 400,000 = 2 MB
+        self.assertEqual(len(first["parts"]["other"]), 5)
         self.assertEqual(first["parts"]["other"][0], {"path": "mine/0", "size": 400000, "mtime_ns": 0})
         self.assertEqual([e["path"] for e in first["left_out"]], ["mine/5", "mine/6", "mine/7", "projects/p/huge.bin"])
         self.assertEqual(first["not_carried"], [{"path": "backups/state-2026-12-20.json",
@@ -375,8 +375,6 @@ class TheWalk(unittest.TestCase):
         real_scandir = os.scandir
 
         class Listing(object):
-            """A folder listing taken just before notes.txt is deleted."""
-
             def __init__(self, path):
                 self.entries = list(real_scandir(path))
                 if os.path.abspath(path) == self_home and os.path.exists(doomed):
@@ -456,7 +454,7 @@ class PartIds(unittest.TestCase):
     def test_a_key_with_underscores_is_recovered_whole(self):
         pid = syncids.new_part_id("lessons-single_variable_calculus", self.SHA.upper())
         self.assertEqual(syncids.part_id_key(pid), "lessons-single_variable_calculus")
-        self.assertIn("_" + self.SHA[:6], pid)                  # the hash is written in lower case
+        self.assertIn("_" + self.SHA[:6], pid)
 
     def test_every_plan_gets_a_fresh_part_id_for_the_same_content(self):
         ids = set(syncids.new_part_id("core", self.SHA) for _ in range(500))
@@ -617,7 +615,7 @@ class TheSizeLimits(unittest.TestCase):
         self.assertLess(C.EXPORT_WARN_BYTES, C.CHAT_ATTACHMENT_MAX_BYTES)
         self.assertLessEqual(C.OTHER_FILE_MAX_BYTES, C.OTHER_TOTAL_MAX_BYTES)
         self.assertLessEqual(C.IMPORT_FILE_MAX_BYTES, C.IMPORT_TOTAL_MAX_BYTES)
-        self.assertLessEqual(C.SLICE_MAX_BYTES, C.CALL_BUDGET_BYTES)    # a slice always fits in one call
+        self.assertLessEqual(C.SLICE_MAX_BYTES, C.CALL_BUDGET_BYTES)
 
     def test_kept_cores_stand_in_for_the_daily_backups(self):
         self.assertEqual(C.KEPT_CORES, C.BACKUPS_KEPT)
@@ -647,7 +645,6 @@ class AgreesWithTheEngine(unittest.TestCase):
         self.assertEqual(partkeys.QUIZ_ID.match(QUIZ_ID).group(1, 2, 3), ("2026", "12", "20"))
         for not_an_id in (QUIZ_ID + "\n", QUIZ_ID + "/x", "x" + QUIZ_ID,
                           QUIZ_ID.replace("2026", "202\u0666"), QUIZ_ID.replace("2026", "\uff12026")):
-            # The pattern ends at the end of the text, so .match and .fullmatch agree.
             self.assertIsNone(partkeys.QUIZ_ID.match(not_an_id), repr(not_an_id))
             self.assertIsNone(partkeys.QUIZ_ID.fullmatch(not_an_id), repr(not_an_id))
             with self.assertRaises(EttaError) as raised:

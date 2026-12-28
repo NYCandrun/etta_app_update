@@ -39,8 +39,6 @@ def update(row, n_correct=5, n_total=5, felt=None, mastery_after=0.9, today=TODA
 
 
 class EarlyPass(unittest.TestCase):
-    """A pass before the due date keeps at least the days the review had left."""
-
     def test_a_pass_one_day_into_thirty_keeps_the_old_date(self):
         row = held_row(30, 1)
         fields = update(row)
@@ -95,8 +93,6 @@ class EarlyPass(unittest.TestCase):
         row = held_row(30, 1, due=days_from_today(400))
         self.assertEqual(update(row)["interval"], C.INTERVAL_MAX)
 
-    # These still come back sooner.
-
     def test_a_pass_that_felt_hard_comes_back_sooner(self):
         fields = update(held_row(30, 1), felt="hard")
         self.assertEqual((fields["interval"], fields["due"]), (C.FIRST_GROWTH_DAYS, days_from_today(6)))
@@ -106,15 +102,14 @@ class EarlyPass(unittest.TestCase):
         self.assertEqual((fields["interval"], fields["due"]), (5, days_from_today(5)))
 
     def test_a_placed_concept_starts_at_the_first_interval(self):
-        # Placement, not a quiz, set this due date about two months out.
         placed = held_row(1, 1, attempts=0, streak=0, seeded=True, last_attempt=None, last_correct=None,
                           lesson_done=None, due=days_from_today(C.SEED_REVIEW_DAYS - 1))
         fields = update(placed, n_correct=6, n_total=6)
         self.assertEqual((fields["interval"], fields["due"]), (C.FIRST_GROWTH_DAYS, days_from_today(6)))
 
     def test_a_miss_comes_back_sooner(self):
-        self.assertEqual(update(held_row(30, 10), n_correct=1)["interval"], C.INTERVAL_MIN)   # failed
-        self.assertEqual(update(held_row(30, 10), n_correct=3)["interval"], 5)                # a near miss: half
+        self.assertEqual(update(held_row(30, 10), n_correct=1)["interval"], C.INTERVAL_MIN)
+        self.assertEqual(update(held_row(30, 10), n_correct=3)["interval"], 5)
 
     def test_a_near_miss_before_the_due_date_never_moves_the_review_later(self):
         # 20 days are left; half of the 160 held would be 80.
@@ -140,15 +135,12 @@ class EarlyPass(unittest.TestCase):
         fields = update(held_row(30, 1), mastery_after=0.7)
         self.assertEqual((fields["interval"], fields["due"]), (C.INTERVAL_MIN, days_from_today(1)))
 
-    # The rule leaves these alone.
-
     def test_a_review_on_or_after_its_due_date_is_scheduled_as_before(self):
         self.assertEqual(update(held_row(6, 6))["interval"], 15)
         self.assertEqual(update(held_row(6, 9))["interval"], 15)
         self.assertEqual(update(held_row(6, 6), mastery_after=0.97)["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
 
     def test_a_second_quiz_on_the_same_day_is_scheduled_as_before(self):
-        # After an ordinary first quiz of the day, and after a milestone slip (interval 3, due tomorrow).
         again = held_row(30, 0)
         fields = update(again)
         self.assertEqual((fields["interval"], fields["due"], fields["streak"]), (30, again["due"], 1))
@@ -163,8 +155,6 @@ def questions(start, count):
 
 
 class CommandLineCase(unittest.TestCase):
-    """A learner folder driven through the command line's own dispatcher (etta.run)."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-review-schedule-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -194,7 +184,6 @@ class CommandLineCase(unittest.TestCase):
         return path
 
     def sit(self, day, concept, kind, sheet, felt=None):
-        """One quiz on `day`, every answer right: quiz new, quiz submit, quiz record."""
         now = day + "T10:05:00Z"
         self.etta(now, "quiz", "new", "--accept-warnings",
                   concept, "--kind", kind, "--file", self.write("quiz.json", sheet))
@@ -254,7 +243,7 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
     NOW = "2026-01-10T02:00:00Z"
 
     def with_zone(self):
-        """A folder whose stored time zone is New York, stored directly so that no time-zone data is needed."""
+        """The time zone is stored directly so that no time-zone data is needed."""
         self.etta(self.NOW, "init", "--utc-offset", -300)
         state = store.load(self.home)
         state["settings"]["tz"] = "America/New_York"
@@ -293,7 +282,6 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
         self.assertEqual((self.settings()["tz"], self.today()), (None, "2026-01-09"))
 
     def test_the_offset_is_taken_when_the_stored_zone_cannot_be_used_here(self):
-        # As on Python 3.8 or a machine with no time-zone data: there the clock reads the offset.
         self.with_zone()
         with mock.patch.object(clock, "ZoneInfo", None):
             self.assertEqual(self.today(), "2026-01-09")

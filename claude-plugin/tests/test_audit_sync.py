@@ -24,19 +24,16 @@ from sync_fake_store import FakeStore  # noqa: E402
 from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz  # noqa: E402
 from test_sync_replay import ReplayCase, at, history_lines, read_events  # noqa: E402
 
-TESTOUT = "alg_010"        # not yet quizzed; alg_008 before it is not completed either
-STANDARD = "alg_008"       # open (alg_006 and alg_007 are completed), not yet quizzed
+TESTOUT = "alg_010"
+STANDARD = "alg_008"
 
-
-# --- a replayed quiz gives the result the device gave ----------------------------------------------
 
 class ReplayedResultCase(ReplayCase):
     """The other device does nothing after the two part, so the replay must give exactly what this
     device recorded."""
 
     def sit(self, when, cid, kind, wrong=(), marks=None):
-        """A whole quiz on this device, judged with `marks` ({question id: {"set_aside": "repeat"} or
-        {"not_transfer": True}}). Returns the quiz id."""
+        """`marks` is {question id: {"set_aside": "repeat"} or {"not_transfer": True}}."""
         quiz = standard_quiz("AU")
         out = self.mine.command(when, lambda state: quizflow.new(self.mine.home, state, CUR, cid, kind,
                                                                  copy.deepcopy(quiz), when))
@@ -51,8 +48,6 @@ class ReplayedResultCase(ReplayCase):
         return out["quiz_id"]
 
     def outcome(self, quiz_id):
-        """What this device's folder holds of a quiz and of everything it touched: results, marks,
-        amendments, the event that recorded it, every concept's row and the XP."""
         home = self.mine.home
         record = store.load_quiz_record(home, quiz_id)
         state = store.load(home)
@@ -78,7 +73,6 @@ class ReplayedResultCase(ReplayCase):
                                                        "due", "awards", "placed", "last_correct"))
 
     def replayed_outcome(self, quiz_id):
-        """Replay this device's sitting onto the unchanged record. Returns (the reply, the quiz's outcome)."""
         aside = self.set_aside()
         reply = self.replay(aside)
         now_ids = [item["now"] for item in reply["carried"] if item.get("quiz_id") == quiz_id and item.get("now")]
@@ -99,7 +93,6 @@ class ReplayedResultCase(ReplayCase):
 class MarksAtFirstGradingTest(ReplayedResultCase):
 
     def test_a_test_out_that_failed_with_a_repeated_question_left_out_does_not_pass_in_the_replay(self):
-        # Eight right of ten, one of them a repeat of an earlier question: seven of nine counts.
         quiz_id = self.sit(at(40), TESTOUT, "testout", wrong=("q2", "q3"), marks={"q1": {"set_aside": "repeat"}})
         device = self.outcome(quiz_id)
         self.assertFalse(device["passed"])
@@ -110,7 +103,6 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(store.row(store.load(self.mine.home), TESTOUT).get("attempts"), 0, "nothing credited")
 
     def test_a_test_out_too_short_to_count_does_not_pass_in_the_replay(self):
-        # Ten right, five of them repeats set aside: five counted answers are too few for a pass.
         marks = {"q%d" % n: {"set_aside": "repeat"} for n in range(1, 6)}
         quiz_id = self.sit(at(40), TESTOUT, "testout", marks=marks)
         device = self.outcome(quiz_id)
@@ -135,8 +127,6 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(unmarked.get("attempts"), 0, "the other device never took this quiz")
 
     def test_marks_from_the_first_grading_and_from_a_later_amendment_are_each_put_back_once(self):
-        # The first grading leaves out q9 as a repeat and marks q10 "not_transfer". The amendment gives each of them
-        # the other mark, and corrects q2.
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",),
                            marks={"q9": {"set_aside": "repeat"}, "q10": {"not_transfer": True}})
         self.mine.amend(at(45), quiz_id, {"q9": {"basis": "not_transfer"}, "q10": {"basis": "repeat"},
@@ -151,7 +141,7 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(self.kinds(reply["carried"]), ["quiz", "quiz"])
 
     def test_a_record_whose_marks_cannot_be_given_again_is_named_and_not_replayed_without_them(self):
-        # Changed by hand: its log is gone, and the wrong answer carries a mark only a right one can have.
+        # The wrong answer carries a mark only a right one can have.
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
         record = store.load_quiz_record(self.mine.home, quiz_id)
         del record["log"]
@@ -159,15 +149,12 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertNotCarriedAsChanged(quiz_id, record)
 
     def test_a_logged_first_result_that_cannot_be_given_again_is_named_the_same_way(self):
-        # The same change by hand, in a record that has its log.
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",), marks={"q1": {"set_aside": "repeat"}})
         record = store.load_quiz_record(self.mine.home, quiz_id)
         record["log"][0]["results"]["q2"]["set_aside"] = "repeat"
         self.assertNotCarriedAsChanged(quiz_id, record)
 
     def assertNotCarriedAsChanged(self, quiz_id, record):
-        """The hand-changed `record`, set aside and replayed, is named as one whose grading could not be
-        repeated, and is not added."""
         self.mine.stamp(store.save_quiz_record(self.mine.home, record), at(43))
         aside = self.set_aside()
         reply = self.replay(aside)
@@ -179,7 +166,6 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
 class TwoCorrectionsTest(ReplayedResultCase):
 
     def test_a_test_out_passed_by_two_separate_corrections_passes_in_the_replay(self):
-        # Six right, then two separate key corrections: eight of ten.
         quiz_id = self.sit(at(40), TESTOUT, "testout", wrong=("q1", "q2", "q3", "q4"))
         self.assertFalse(self.outcome(quiz_id)["passed"])
         self.mine.amend(at(45), quiz_id, {"q1": {"verdict": "correct", "basis": "key_error"}})
@@ -202,8 +188,7 @@ class TwoCorrectionsTest(ReplayedResultCase):
         self.assertEqual(before["score"]["correct"], 10)
 
     def test_a_second_correction_made_after_the_devices_parted_is_added_to_the_first(self):
-        # Both records hold the quiz and its first correction. Only the second is in the sitting set aside, and its
-        # event lists both questions.
+        # Only the second correction is in the sitting set aside, and its event lists both questions.
         quiz = standard_quiz("SH")
         quiz_id = self.other.quiz(at(31), STANDARD, quiz, wrong=("q1", "q2"))
         self.other.amend(at(35), quiz_id, {"q1": {"verdict": "correct", "basis": "key_error"}})
@@ -251,8 +236,6 @@ class TwoCorrectionsTest(ReplayedResultCase):
         self.assertEqual(store.load_quiz_record(self.mine.home, quiz_id)["amended"]["q9"]["basis"], "not_transfer")
 
 
-# --- a setting the newer record held and has since changed -----------------------------------------
-
 class SettingMovedOnTest(ReplayCase):
 
     def test_a_value_the_other_device_held_and_then_changed_is_not_taken_as_already_there(self):
@@ -290,7 +273,6 @@ class SettingMovedOnTest(ReplayCase):
         self.assertEqual(store.load(self.mine.home)["settings"]["daily_goal_minutes"], 30)
 
     def test_a_replay_planned_afresh_does_not_take_an_earlier_value_for_a_later_change(self):
-        # The replay is stopped after two of the three changes, and its progress file is lost.
         self.mine.set(at(40), "daily_goal_minutes", 30)
         self.mine.set(at(41), "daily_goal_minutes", 45)
         self.mine.set(at(42), "daily_goal_minutes", 30)
@@ -304,13 +286,9 @@ class SettingMovedOnTest(ReplayCase):
         self.assertEqual([event["payload"]["value"] for event in self.replayed()], [30, 45, 30])
 
 
-# --- the common point ------------------------------------------------------------------------------
-
 class CommonPointTest(ReplayCase):
 
     def test_an_identical_line_after_different_histories_is_not_the_common_point(self):
-        # Each device changes a setting its own way, then both write the same note in the same second: that line
-        # is the same on both, byte for byte.
         self.mine.set(at(40), "daily_goal_minutes", 30)
         self.other.set(at(41), "daily_goal_minutes", 45)
         self.mine.note(at(50), "Same words, same second")
@@ -351,10 +329,7 @@ class CommonPointTest(ReplayCase):
         self.assertEqual(replayaside.common_point(self.mine.home, self.other.home, head=head), self.point)
 
 
-# --- sync unlink keeps a set-aside sitting it cannot write as a sitting file -------------------------
-
 def snapshot(folder):
-    """{path: SHA-256} of every file under a folder, and every folder's own path (None)."""
     out = {}
     for base, folders, names in os.walk(folder):
         for name in folders:
@@ -366,9 +341,6 @@ def snapshot(folder):
 
 
 class UnlinkKeepsSetAsideWorkTest(unittest.TestCase):
-    """A linked folder that took the newer record, with this device's own sitting (one note) still
-    waiting in .etta-sync/aside/."""
-
     NOTE = b"Keep this note"
 
     def setUp(self):
@@ -390,8 +362,6 @@ class UnlinkKeepsSetAsideWorkTest(unittest.TestCase):
         return at(minutes)
 
     def damage(self):
-        """Damage the set-aside copy of the old state.json, so the sitting can be neither replayed nor
-        written as a sitting file."""
         with open(os.path.join(self.aside, replayaside.STATE_COPY), "wb") as handle:
             handle.write(b"{")
 
@@ -439,7 +409,7 @@ class UnlinkKeepsSetAsideWorkTest(unittest.TestCase):
     def test_an_unlink_that_can_neither_write_nor_move_the_sitting_is_refused_with_nothing_removed(self):
         self.damage()
         with open(os.path.join(self.home, "exports"), "w") as handle:
-            handle.write("in the way")                    # a file where exports/ would be
+            handle.write("in the way")
         before = snapshot(self.home)
         for attempt in (1, 2):
             with self.assertRaises(EttaError) as caught:
@@ -500,12 +470,7 @@ class UnlinkKeepsSetAsideWorkTest(unittest.TestCase):
         self.assertNotIn("holds everything up to now", out["say"], "the shared record lacks the work kept")
 
 
-# --- a closing save planned again still closes the sitting --------------------------------------------
-
 class ClosingSavePlannedAgainTest(unittest.TestCase):
-    """Ada's computer folder, linked and saved once. The learner writes a note and ends the sitting
-    (`sync next --closing`); eight minutes later a chat starts on another device."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-audit-closing-")
         self.addCleanup(shutil.rmtree, self.tmp, True)

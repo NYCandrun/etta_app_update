@@ -19,10 +19,7 @@ from test_cli import FIRST, CliCase, at  # noqa: E402
 from test_quizflow_support import answers_for, one_transfer, standard_quiz  # noqa: E402
 
 
-# --- building questions --------------------------------------------------------------------
-
 def fill(prompt, key, **extra):
-    """A fill-in question as the tutor writes it; `key` is one accepted answer or a list."""
     question = {"type": "fill_in_blank", "prompt": prompt, "blanks": [key] if isinstance(key, str) else key,
                 "explanation": "See the definition.", "difficulty": 1}
     question.update(extra)
@@ -30,7 +27,6 @@ def fill(prompt, key, **extra):
 
 
 def choice(prompt, texts, right, **extra):
-    """A multiple-choice question with these option texts (lettered a, b, c, d in order)."""
     question = {"type": "multiple_choice", "prompt": prompt, "explanation": "See the definition.",
                 "difficulty": 1, "options": [{"text": text, "isCorrect": text == right} for text in texts]}
     question.update(extra)
@@ -53,7 +49,6 @@ def canonical(question, qid="q1"):
 TRANSFER = fill("A hike of 2 km ends with another 5 km. What total distance in km?", "7", is_transfer=True)
 MEGAWATTS = ["5 MW", "50 MW", "500 W", "5 kW"]
 
-# Of AUDIT_ANSWERS only the last is right.
 AUDIT_SHEET = [
     choice("Which is equal to 5 million watts?", MEGAWATTS, "5 MW"),
     fill("Compute 11 divided by 2.", "5.5"),
@@ -71,8 +66,6 @@ def compare(answer, *accepted, **options):
 
 
 class SheetCase(CliCase):
-    """A learner's folder and one quiz, driven through the command line."""
-
     def open_quiz(self, questions, kind="testout"):
         self.init()
         return self.etta("quiz", "new", "--accept-warnings",
@@ -95,7 +88,6 @@ class SheetCase(CliCase):
                          now=at(5))
 
     def files(self):
-        """{path: bytes} of every file in the learner's folder."""
         found = {}
         for folder, _, names in os.walk(self.home):
             for name in names:
@@ -138,8 +130,6 @@ class WorkingCopy(unittest.TestCase):
             self.assertTrue(os.path.realpath(_paths.SCRIPTS_DIR).startswith(here + os.sep), _paths.SCRIPTS_DIR)
 
 
-# --- one sheet, end to end -----------------------------------------------------------------
-
 class AuditSheet(SheetCase):
 
     def test_only_the_right_answer_is_credited_and_every_blank_scores_zero(self):
@@ -153,7 +143,6 @@ class AuditSheet(SheetCase):
         self.assertEqual(shown, {"q1": "5 mW", "q2": "1 1/2", "q4": "1/(1/0)", "q5": "<="},
                          "the tutor is shown what the learner wrote, not an option's text")
 
-        # The two answers the checker could not read wait for the tutor, and a blank cannot be credited.
         self.assertIn("q4", self.refused("E_MISSING_JUDGMENT", "quiz", "record", now=at(4))["message"])
         wrong = {"q4": {"verdict": "incorrect"}, "q5": {"verdict": "incorrect"}}
         for attempt in ({"override": "correct", "basis": "key_error"}, {"verdict": "correct"}):
@@ -184,8 +173,6 @@ class AuditSheet(SheetCase):
         self.assertEqual(result["score"], {"correct": 6, "total": 6, "percent": 100})
         self.assertIs(result["passed"], True)
 
-
-# --- the text of an option -------------------------------------------------------------------
 
 class OptionText(SheetCase):
 
@@ -254,15 +241,12 @@ class OptionText(SheetCase):
         self.assertEqual(submitted["auto_correct"], ["q1", "q4", "q6"])
         self.assertEqual({item["id"]: item["learner_answer"] for item in submitted["to_verify"]},
                          {"q2": "5 mW", "q3": "5 mW", "q5": "No Solution"})
-        # The capitalized words are the right option, so the tutor credits them.
         result = self.record({"q5": {"override": "correct", "basis": "equivalent_answer"}})
         self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
         review = self.full_review(result["quiz_id"])
         self.assertEqual([review[qid]["your_answer"] for qid in ("q1", "q2", "q3", "q5")],
                          ["5 MW", "5 mW", "5 mW", "No Solution"])
 
-
-# --- blanks and relation signs ---------------------------------------------------------------
 
 class BlanksAndRelationSigns(SheetCase):
 
@@ -297,7 +281,7 @@ class BlanksAndRelationSigns(SheetCase):
         prompts = ["2/4 __ 0.5", "3/6 __ 0.5", "4/8 __ 0.5", "5/10 __ 0.5", "6/12 __ 0.5"]
         quiz = [fill("Enter <, = or >: %s" % prompt, "=") for prompt in prompts] + [TRANSFER]
         self.open_quiz(quiz)
-        answers = {"q1": "", "q2": "   ", "q3": None, "q5": "=", "q6": "7"}        # q4 is not in the file
+        answers = {"q1": "", "q2": "   ", "q3": None, "q5": "=", "q6": "7"}
         self.refused_file("E_INCOMPLETE", "submit", "answers.json", {"answers": answers})
         submitted = self.submit(answers, "--blank-rest")
         self.assertEqual(submitted["blank"], ["q1", "q2", "q3", "q4"])
@@ -323,15 +307,13 @@ class BlanksAndRelationSigns(SheetCase):
         self.assertEqual(result["score"], {"correct": 3, "total": 6, "percent": 50})
 
 
-# --- mixed numbers and numbers side by side ---------------------------------------------------
-
 class MixedNumbers(SheetCase):
 
     def test_a_mixed_number_is_never_read_with_its_digits_run_together(self):
         self.assertEqual(compare("1 1/2", "5.5"), "incorrect")
         self.assertEqual(compare("1 1/2", "11/2"), "incorrect")
         self.assertEqual(compare("2 1/4", "5.25"), "incorrect")
-        self.assertEqual(compare("1\u00a01/2", "5.5"), "incorrect")         # a non-breaking space
+        self.assertEqual(compare("1\u00a01/2", "5.5"), "incorrect")
         self.assertEqual(compare("-1 1/2", "-5.5"), "incorrect")
         self.assertIsNone(mathq.numeric_value("3 4"))
 
@@ -357,7 +339,6 @@ class MixedNumbers(SheetCase):
         for answer, key in (("3 4", "34"), ("3 4", "7"), ("1 000", "1000"), ("1 3/2", "2.5"), ("1 1/0", "1"),
                             ("1 .5", "1.5"), ("1 1/2 + 1", "2.5"), ("2 1/2 1/2", "2.5"), ("1.5 1/2", "2")):
             self.assertEqual(compare(answer, key), "uncertain", (answer, key))
-        # Another accepted form that reads cleanly still decides.
         self.assertEqual(compare("1000", "1 000", "1000"), "correct")
         self.assertEqual(compare("999", "1 000", "1000"), "incorrect")
 
@@ -383,8 +364,6 @@ class MixedNumbers(SheetCase):
         self.assertEqual(result["score"], {"correct": 3, "total": 6, "percent": 50})
 
 
-# --- arithmetic that leaves the real numbers on the way ---------------------------------------
-
 class UndefinedArithmetic(unittest.TestCase):
 
     def test_a_value_reached_through_infinity_is_not_credited(self):
@@ -396,7 +375,6 @@ class UndefinedArithmetic(unittest.TestCase):
         self.assertEqual(compare("1/0", "0"), "uncertain")
 
     def test_the_port_of_the_app_still_follows_floating_point(self):
-        # `evaluate` follows floating point by default. Grading asks it for finite steps.
         self.assertEqual(mathq.evaluate("1/(1/0)"), 0.0)
         self.assertIsNone(mathq.evaluate("1/(1/0)", finite_steps=True))
         self.assertEqual(mathq.evaluate("1/(1/2)", finite_steps=True), 2.0)
@@ -408,8 +386,6 @@ class UndefinedArithmetic(unittest.TestCase):
             self.assertEqual(compare(answer, key), "correct", (answer, key))
         self.assertEqual(compare("9.8", "9.81", tolerance=0.01), "correct")
 
-
-# --- a key of zero, and neighboring whole numbers ---------------------------------------------
 
 class ZeroAndWholeNumbers(SheetCase):
 
@@ -423,7 +399,6 @@ class ZeroAndWholeNumbers(SheetCase):
             self.assertEqual(compare(answer, "0"), "correct", answer)
         for answer in ("0.00000001", "0.001", "1", "-3"):
             self.assertEqual(compare(answer, "0"), "incorrect", answer)
-        # A relative tolerance allows nothing around 0, so the tutor decides.
         self.assertEqual(compare("1.6*10^(-19)", "0", tolerance=0.01), "uncertain")
         self.assertEqual(compare("0", "0", tolerance=0.01), "correct")
 
@@ -436,7 +411,6 @@ class ZeroAndWholeNumbers(SheetCase):
             self.assertEqual(compare(answer, "0", tolerance=0.01), "correct", answer)
         for answer in ("0.00000001", "0.001", "1", "-3"):
             self.assertEqual(compare(answer, "0", tolerance=0.01), "incorrect", answer)
-        # Another accepted answer still decides when the tolerance reaches it.
         self.assertEqual(compare("5.01", "0", "5", tolerance=0.01), "correct")
         self.assertEqual(compare("sqrt(2)^2-2", "5", "0", tolerance=0.01), "uncertain")
         self.assertEqual(compare("6", "5", "0", tolerance=0.01), "incorrect")
@@ -482,9 +456,7 @@ class ZeroAndWholeNumbers(SheetCase):
         self.assertEqual(result["score"], {"correct": 4, "total": 6, "percent": 67})
 
 
-# --- a free response's score ------------------------------------------------------------------
-
-HUGE = 10 ** 400                    # a whole number too large for a float
+HUGE = 10 ** 400
 BAD_SCORES = (10, 2, 50, 82, 1.0001, 1.0000001, -1, -0.0001, HUGE, -HUGE, float("inf"), float("-inf"),
               float("nan"), True, False, "0.8", None, [0.8])
 
@@ -514,7 +486,6 @@ class Scores(SheetCase):
             self.assertEqual((final["score"], final["verdict"]), (float(score), verdict))
 
     def judgments(self, score):
-        """A judgments file whose q8 (the free response) has this score, as JSON text."""
         return '{"judgments": {"q8": {"score": %s}}}' % score
 
     def test_record_refuses_the_score_and_changes_nothing(self):
@@ -554,8 +525,6 @@ class Scores(SheetCase):
         self.assertEqual(self.stored(first["quiz_id"])["results"][7]["score"], 0.7)
 
 
-# --- odd values in a file the tutor wrote ------------------------------------------------------
-
 class OddValuesInAFile(SheetCase):
 
     def answered(self):
@@ -563,7 +532,6 @@ class OddValuesInAFile(SheetCase):
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(self.quiz)))
 
     def judgments(self, entry):
-        """The judgments of the standard quiz as JSON text, with `entry` (JSON text) for q8."""
         return '{"judgments": {"q8": %s}}' % entry
 
     def test_a_list_as_set_aside_is_refused(self):
@@ -617,8 +585,6 @@ class OddValuesInAFile(SheetCase):
         self.assertIs(self.etta("quiz", "status")["pending"], False)
 
 
-# --- one entry for each question --------------------------------------------------------------
-
 class OneEntryPerQuestion(SheetCase):
 
     def setUp(self):
@@ -626,8 +592,7 @@ class OneEntryPerQuestion(SheetCase):
         self.open_standard_quiz()
         self.answers = answers_for(self.quiz)["answers"]
 
-    def twice(self, first, second, wrong="a"):
-        """The answers with q1 given under two spellings, the right one and a wrong one."""
+    def twice(self, first, second):
         answers = dict(self.answers)
         del answers["q1"]
         ordered = {first[0]: first[1], second[0]: second[1]}
@@ -661,7 +626,6 @@ class OneEntryPerQuestion(SheetCase):
                                   '{"q8": {"basis": "regrade", "score": 0.3}, "q8": {"basis": "regrade", "score": 1}}',
                                   first["quiz_id"])
         self.assertIn('the key "q8" more than once', reply["message"])
-        # The same goes for a quiz file, at any depth, and for a file of the learner's words.
         quiz = json.dumps(standard_quiz("B")).replace('"difficulty": 2', '"difficulty": 2, "difficulty": 5', 1)
         reply = self.refused("E_BAD_FILE", "quiz", "new", FIRST, "--kind", "review", "--file",
                              self.write("quiz.json", quiz), now=at(9))
@@ -707,28 +671,20 @@ class OneEntryPerQuestion(SheetCase):
         self.assertEqual(amended["score"]["correct"], 10)
 
 
-# --- nothing that was rightly accepted is now refused -----------------------------------------
-
 class StillAccepted(SheetCase):
 
     ACCEPTED = (
-        # fractions and decimals
         ("1/2", "0.5"), ("0.50", "1/2"), ("$1/2$", "0.5"), ("x = 1 / 2", "0.5"), ("3/4", "0.75"), ("6/8", "3/4"),
         ("-1/2", "-0.5"), ("7/3", "7/3"), ("(1+2)/4", "0.75"), ("1/(1/2)", "2"), (".5", "0.5"), ("5.", "5"),
-        # powers and roots
         ("2^3", "8"), ("2^-2", "0.25"), ("2^3^2", "512"), ("(-2)^2", "4"), ("-2^2", "-4"), ("sqrt(16)", "4"),
         ("sqrt(2)/2", "1/sqrt(2)"), ("2*pi", "6.283185307179586"), ("e^2", "7.38905609893065"),
-        # negative numbers
         ("-4", "-4"), ("- 4", "-4"), ("-(3-5)", "2"), ("3 - 5", "-2"), ("-0.5", "-1/2"), ("--3", "3"),
         ("2*-3", "-6"), ("x = -4", "-4"),
-        # scientific notation as the notes tell the tutor to write it
         ("6.67*10^(-11)", "6.67*10^(-11)"), ("6.67 * 10^(-11)", "6.67*10^(-11)"), ("6.67*10^-11", "6.67*10^(-11)"),
         ("45*10^(-11)", "4.5*10^(-10)"), ("3*10^8", "300000000"), ("3.0 * 10^8", "3*10^8"),
         ("1.6*10^(-19)", "1.6*10^(-19)"), ("6.02*10^23", "6.02*10^23"), ("300,000,000", "3*10^8"),
-        # thousands separators, spaces around operators
         ("1,000", "1000"), ("12,345,678.5", "12345678.5"), ("1 + 2", "3"), ("2 * (3 + 4)", "14"),
         ("1 / 2", "0.5"), ("2 ^ 3", "8"), ("( 1 + 2 ) / 4", "0.75"), ("10 - 3 - 2", "5"),
-        # units and other text, matched as written
         ("5 MW", "5 MW"), ("5MW", "5 MW"), ("3.77 m/s", "3.77 m/s"), ("9.8 m/s^2", "9.8 m/s^2"),
         ("12 kg", "12kg"), ("2x + 1", "2x+1"), ("undefined", "undefined"), ("(1, 2)", "(1,2)"),
         ("x = 2 or x = 3", "x=2 or x=3"), ("no solution", "no solution"), ("y = 2x + 1", "y=2x+1"),
@@ -768,11 +724,7 @@ class StillAccepted(SheetCase):
         self.assertEqual(self.record()["score"], {"correct": 7, "total": 7, "percent": 100})
 
 
-# --- replay grades stored records again -------------------------------------------------------
-
 def record_of(question, answer, verdict, overridden=False, pattern=None, sent=None):
-    """The part of a stored quiz record that a replay grades again: one question, its answer, its result, and the
-    log's first entry with the judgment the tutor sent (`sent`; none when the checker settled it by itself)."""
     result = {"id": "q1", "verdict": verdict, "score": 1.0 if verdict == "correct" else 0.0,
               "pattern": pattern, "note": None, "feedback": None, "overridden": overridden}
     return {"questions": [canonical(question)], "answers": {"q1": answer}, "results": [result],
@@ -782,9 +734,6 @@ def record_of(question, answer, verdict, overridden=False, pattern=None, sent=No
 
 
 class Replay(SheetCase):
-    """quizlog.first_judgments returns the judgments from the record's log if grading with them under the current
-    checker gives the record's first results again. Otherwise it returns None, and the quiz is not carried."""
-
     def assertCarried(self, record, expected):
         rebuilt = quizlog.first_judgments(record)
         self.assertEqual(rebuilt, {"judgments": expected})
@@ -799,11 +748,9 @@ class Replay(SheetCase):
         self.assertIsNone(quizlog.first_judgments(record))
 
     def assertCreditedAsThen(self, record):
-        """Carried with no judgment for q1, which is named as an answer the key credited at first grading."""
         self.assertEqual(quizlog.first_judgments(record), {"judgments": {}, "key_credited": ["q1"]})
 
     def test_a_result_the_old_checker_credited_by_itself_is_not_given_a_judgment_nobody_sent(self):
-        # An older checker credited each of these by the key, so the tutor sent nothing.
         self.assertCreditedAsThen(record_of(choice("Which?", MEGAWATTS, "5 MW"), "5 mW", "correct"))
         self.assertCreditedAsThen(record_of(fill("11 divided by 2?", "5.5"), "1 1/2", "correct"))
         self.assertCreditedAsThen(record_of(fill("10^9 + 7?", "1000000007"), "1000000008", "correct"))
@@ -811,7 +758,6 @@ class Replay(SheetCase):
         self.assertCreditedAsThen(record_of(fill("30 plus 4?", "34"), "3 4", "correct"))
         self.assertCreditedAsThen(record_of(fill("3 minus 3?", "0"), "1/(1/0)", "correct"))
         self.assertCreditedAsThen(record_of(fill("Net force in N?", "0"), "1.6*10^(-19)", "correct"))
-        # What the checker still credits by itself is carried with nothing to send.
         self.assertCarried(record_of(fill("11 divided by 2?", "5.5"), "5 1/2", "correct"), {})
 
     def test_an_answer_the_key_of_1_15_credited_and_the_checker_now_leaves_to_the_tutor_is_credited_as_then(self):
@@ -823,7 +769,7 @@ class Replay(SheetCase):
             self.assertCreditedAsThen(record_of(question, answer, "correct"))
 
     def test_an_answer_the_key_credited_and_the_checker_now_marks_wrong_is_credited_as_then(self):
-        # Exactly 5/2, whose float is 2.0.
+        # The exact value is 5/2; in floats it is 2.0.
         question, answer = fill("Calculate 9 minus 7", "2"), "(10^16 + 2.5) - 10^16"
         self.assertEqual(grading.grade_objective(canonical(question), answer)["verdict"], "incorrect")
         self.assertCreditedAsThen(record_of(question, answer, "correct"))
@@ -841,23 +787,18 @@ class Replay(SheetCase):
         def first(record):
             return record["log"][0]["results"]["q1"]
 
-        # Something was sent for it: a verdict, a note for the learner, a mark.
         for sent in ({"verdict": "incorrect", "error_pattern": "types_the_question_back"},
                      {"feedback": "Work it out."}, {"set_aside": "repeat"}, {"not_transfer": True}):
             self.assertNotCarried(changed(lambda record: record["log"][0]["judgments"].update(q1=sent)))
-        # The first result is not the key's plain credit.
         for field, value in (("verdict", "incorrect"), ("score", 0.0), ("score", 0.5), ("overridden", True),
                              ("set_aside", "repeat"), ("not_transfer", True), ("pattern", "a_label"),
                              ("note", "typed the question back")):
             with self.subTest(field=field, value=value):
                 self.assertNotCarried(changed(lambda record: first(record).update({field: value})))
-        # The key marked it wrong then, and the checker now leaves it to the tutor: nobody sent a verdict.
         self.assertNotCarried(record_of(typed_back, "(3*4+2^3)", "incorrect"))
         self.assertNotCarried(record_of(fill("30 plus 4?", "34"), "3 4", "incorrect"))
-        # The key never credits a written answer, and nothing credits a blank.
         self.assertNotCarried(record_of(written("Explain why 3*4+2^3 is 20."), "Powers come first.", "correct"))
         self.assertNotCarried(record_of(typed_back, "", "correct"))
-        # The tutor credited it then, and the checker now marks it wrong: the verdict that was sent is no override.
         self.assertNotCarried(record_of(fill("3 plus 4?", "7"), "8", "correct", sent={"verdict": "correct"}))
 
     def test_an_answer_the_tutor_credited_and_the_key_now_credits_is_carried_with_what_was_sent(self):
@@ -875,7 +816,6 @@ class Replay(SheetCase):
                                      sent=wrong), {"q1": wrong})
         self.assertCarried(record_of(fill("3 plus 2?", "5"), "1/(1/0)", "incorrect", pattern="adds_the_digits",
                                      sent=wrong), {"q1": wrong})
-        # No verdict was sent, and none is made up.
         self.assertNotCarried(record_of(fill("3 plus 4?", "7"), "3 4", "incorrect", pattern="adds_the_digits",
                                         sent={"error_pattern": "adds_the_digits"}))
 
@@ -887,15 +827,12 @@ class Replay(SheetCase):
                                      overridden=True, sent=override), {"q1": override})
         self.assertCarried(record_of(choice("Which?", ["5 mW", "5 MW", "500 W", "5 kW"], "5 MW"), "5 MW", "correct",
                                      overridden=True, sent=override), {"q1": override})
-        # The checker now leaves it to the tutor.
         self.assertCarried(record_of(fill("1000?", "1000"), "1 000", "correct", overridden=True, sent=override),
                            {"q1": override})
-        # An override the key still needs is still an override.
         self.assertCarried(record_of(fill("3 divided by 2?", "1.5"), "3", "correct", overridden=True, sent=override),
                            {"q1": override})
 
     def test_a_credited_blank_cannot_be_made_again(self):
-        # The old checker matched a blank to the key "=". Nothing can credit a blank now.
         self.assertNotCarried(record_of(fill("Enter <, = or >.", "="), "", "correct"))
 
     def test_a_record_written_after_the_fixes_is_rebuilt_exactly(self):

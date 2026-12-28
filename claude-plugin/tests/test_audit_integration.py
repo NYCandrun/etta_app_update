@@ -22,14 +22,11 @@ from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz
 from test_sync_replay import at  # noqa: E402
 
 
-# --- answers submitted before the checker was corrected ------------------------------------------
-
 class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
     """A quiz in progress keeps the verdicts its answers got when they were submitted. These tests rewrite them
-    to an older checker's, which credited every answer of the audit's sheet."""
+    to an older checker's."""
 
     def seal_as_credited(self, *ids):
-        """Rewrite the quiz in progress's sealed verdicts for these questions to "correct"."""
         path = os.path.join(self.home, "pending", "quiz.json")
         with open(path, encoding="utf-8") as handle:
             pending = json.load(handle)
@@ -53,7 +50,6 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(self.ids(lists["to_verify"]), ["q1", "q2"])
         self.assertEqual(self.ids(lists["to_judge"]), ["q4", "q5"])
 
-        # q3 is blank, so it is wrong under any checker and needs no judgment.
         refused = self.refused("E_MISSING_JUDGMENT", "quiz", "record", now=cli_at(4))
         for qid in ("q1 was credited when the answers were submitted", "q2 was credited",
                     "q4 could not be checked automatically", "q5 could not be checked automatically"):
@@ -61,7 +57,6 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertNotIn("q3", refused["message"])
         self.assertNotIn("q6", refused["message"])
 
-        # These two verdicts do not count as a look at q1 and q2.
         unread = {"q4": {"verdict": "incorrect"}, "q5": {"verdict": "incorrect"}}
         refused = self.refused_file("E_MISSING_JUDGMENT", "record", "judgments.json", {"judgments": unread})
         self.assertIn("q1 was credited", refused["message"])
@@ -79,8 +74,6 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
                                   "q4": ("incorrect", 0.0), "q5": ("incorrect", 0.0), "q6": ("correct", 1.0)})
 
     def test_an_answer_that_was_right_all_along_is_credited_by_the_tutor(self):
-        # The old checker matched an option in any letter case. "No Solution" is right, so the tutor is asked and
-        # it is never just marked wrong.
         sheet = [choice("How many solutions has 0x = 5?", ["one", "no solution", "two", "every number"],
                         "no solution")] + AUDIT_SHEET[1:]
         self.open_quiz(sheet)
@@ -95,7 +88,6 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertIs(result["passed"], True)
 
     def test_answers_this_engine_took_in_are_recorded_as_before(self):
-        # An answer the key marks wrong needs no judgment to be recorded.
         self.open_quiz(AUDIT_SHEET)
         submitted = self.submit(dict(RIGHT_ANSWERS, q2="6"))
         self.assertEqual(self.ids(submitted["to_verify"]), ["q2"])
@@ -104,7 +96,6 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(result["score"], {"correct": 5, "total": 6, "percent": 83})
 
     def test_an_answer_the_corrected_checker_now_credits_is_credited(self):
-        # The old checker marked "1 1/2" for 1.5 wrong.
         sheet = [fill("What is 3 divided by 2?", "1.5")] + AUDIT_SHEET[1:]
         self.open_quiz(sheet)
         self.submit(dict(RIGHT_ANSWERS, q1="1 1/2"))
@@ -120,11 +111,9 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(self.record()["score"], {"correct": 6, "total": 6, "percent": 100})
 
 
-# --- a replayed quiz gives what the device recorded -------------------------------------------------------
-
 class ReplayedWithEveryFix(ReplayedResultCase):
     """Compares each concept's whole row, apart from the fields that name a quiz (a replayed quiz has a
-    new id), and the onboarding."""
+    new id)."""
 
     NAMES_A_QUIZ = ("last_quiz", "last_testout", "quiz_ids", "seeded_by")
 
@@ -147,7 +136,6 @@ class ReplayedWithEveryFix(ReplayedResultCase):
         return out
 
     def whole_quiz(self, when, cid, kind, quiz, answers, judgments):
-        """new, submit and record on this device, a minute apart. Returns (quiz id, submit's reply)."""
         home = self.mine.home
         new = self.mine.command(when, lambda state: quizflow.new(home, state, CUR, cid, kind,
                                                                  copy.deepcopy(quiz), when))
@@ -220,7 +208,6 @@ class ReplayedWithEveryFix(ReplayedResultCase):
                           "correct"])
 
     def test_a_check_keeps_its_day_through_a_replay(self):
-        # Both devices start with alg_003 placed and never quizzed; this one then checks it.
         def place(state):
             row = store.row(state, "alg_003")
             row.update(seeded=True, mastery=0.85, attempts=0, window=[], due="2026-12-21")

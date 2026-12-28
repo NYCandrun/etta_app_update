@@ -20,7 +20,6 @@ def _install(seed):
     import hashlib
     import time
 
-    # --- 1. random bytes -------------------------------------------------------------------
     counter = [0]
 
     def urandom(size):
@@ -34,10 +33,8 @@ def _install(seed):
     import random
     random._urandom = urandom      # what random.SystemRandom draws from
 
-    # --- 2. the process id -----------------------------------------------------------------
     os.getpid = lambda: PINNED_PID
 
-    # --- 3. the time of files written during this command ----------------------------------
     raw_now = os.environ.get("ETTA_LOCK_NOW_NS")
     if not raw_now:
         return
@@ -47,7 +44,6 @@ def _install(seed):
     result_type = os.stat_result
 
     def pinned(result):
-        """`result`, with the scenario's modification time if the file was written during this command."""
         if not began_ns <= result.st_mtime_ns <= time.time_ns() + CLOCK_SLACK_NS:
             return result
         values, named = result.__reduce__()[1]
@@ -68,8 +64,6 @@ def _install(seed):
         return pinned(real_fstat(fd))
 
     class Entry(object):
-        """One entry of a folder listing, whose stat() is pinned too."""
-
         def __init__(self, entry):
             self._entry = entry
             self.name = entry.name
@@ -88,8 +82,6 @@ def _install(seed):
             return repr(self._entry)
 
     class Listing(object):
-        """What os.scandir returns: an iterator that is also a context manager."""
-
         def __init__(self, found):
             self._found = found
 

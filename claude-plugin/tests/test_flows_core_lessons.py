@@ -14,7 +14,7 @@ from ettalib import constants as C
 from ettalib import gamify, lessons, requestlist, session, store
 from ettalib.errors import EttaError
 
-OPEN = "alg_001"        # no prerequisites: open to a brand-new learner
+OPEN = "alg_001"
 LOCKED = "alg_002"      # needs alg_001
 
 
@@ -51,7 +51,7 @@ class LessonStartTests(HomeCase):
             lessons.start(self.home, state, self.cur, LOCKED, NOW)
         error = caught.exception
         self.assertEqual(error.code, "E_LOCKED")
-        self.assertIn("Real Numbers", error.message)     # the prerequisite, by title
+        self.assertIn("Real Numbers", error.message)
         self.assertIn("testout", error.fix)
         self.assertEqual(state["concepts"], before)
         self.assertEqual(self.reload()["seq"], seq)
@@ -118,11 +118,10 @@ class LessonStartTests(HomeCase):
 
 class LessonPageTitleTests(HomeCase):
 
-    # (what the tutor wrote, what stands under the page's header)
     CASES = (("# Real Numbers\n\n## The idea\n\nA line.", "## The idea\n\nA line."),
              ("# Real numbers, in short\n\nA line.", "A line."),
              ("No title.\n\nA line.", "No title.\n\nA line."),
-             ("# The idea\n\nA.\n\n# Example\n\nB.", "# The idea\n\nA.\n\n# Example\n\nB."),    # sections
+             ("# The idea\n\nA.\n\n# Example\n\nB.", "# The idea\n\nA.\n\n# Example\n\nB."),
              ("# Nothing else", "# Nothing else"))
 
     def test_a_page_has_one_title_and_loses_nothing_else(self):
@@ -137,8 +136,6 @@ class LessonPageTitleTests(HomeCase):
 
 
 class FirstLessonTests(HomeCase):
-    """`first_lesson` tells the tutor to explain how a lesson runs, once."""
-
     def test_a_fresh_record_starts_its_first_lesson(self):
         state = self.new_state()
         self.assertIs(lessons.start(self.home, state, self.cur, OPEN, NOW)["first_lesson"], True)
@@ -146,7 +143,7 @@ class FirstLessonTests(HomeCase):
     def test_placement_and_a_passed_testout_finish_no_lesson(self):
         state = self.new_state()
         seeded(state, OPEN)
-        quizzed(state, "alg_002", mastery=0.9)                # a test-out that passed
+        quizzed(state, "alg_002", mastery=0.9)
         out = lessons.start(self.home, state, self.cur, "alg_003", NOW)
         self.assertIs(out["first_lesson"], True)
 
@@ -198,8 +195,6 @@ class RequestTests(HomeCase):
 
 
 class LessonNotesTests(HomeCase):
-    """`lesson notes` rewrites the page and records one event. It counts no lesson, streak day or study time."""
-
     PAGE = "lessons/algebra/alg_001-real-numbers.md"
 
     def folder_bytes(self):
@@ -217,7 +212,6 @@ class LessonNotesTests(HomeCase):
             return hashlib.sha256(handle.read()).hexdigest()
 
     def page_as_it_is(self):
-        """The page's digest and modification time, or None."""
         path = os.path.join(self.home, *self.PAGE.split("/"))
         return (self.page_digest(), os.stat(path).st_mtime_ns) if os.path.exists(path) else None
 
@@ -242,7 +236,6 @@ class LessonNotesTests(HomeCase):
         self.assertNotEqual(was, self.page_digest())
         self.assertEqual((added[0]["patch"]["concepts"], added[0]["patch"]["activity"]["seconds"]), ({}, {}),
                          "the save changed no concept's row and counted no study time")
-        # The record is the same but for the count and time of its last save.
         saved = {"seq": kept["seq"] + 1, "updated_at": "2026-12-30T15:00:00Z",
                  "activity": dict(kept["activity"], last_event_at="2026-12-30T15:00:00Z",
                                   last_event_kind="lesson_notes")}
@@ -334,7 +327,7 @@ class LessonNotesTests(HomeCase):
     def test_a_page_of_a_lesson_finished_before_1_16_is_recorded_when_it_is_corrected(self):
         state = self.new_state()
         lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
-        del state["concepts"][OPEN]["notes"]            # as 1.15 saved the row
+        del state["concepts"][OPEN]["notes"]
         store.commit(self.home, state, "test_setup", {}, NOW)
         before = copy.deepcopy(state["concepts"][OPEN])
         lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=1), "the page")
@@ -364,7 +357,6 @@ class LessonDoneTests(HomeCase):
                          [C.LESSON_XP, 0, 0, 0])
 
     def test_a_lesson_finished_without_notes_says_in_its_event_that_it_wrote_no_page(self):
-        # "notes" is "" when no page was written: an event without the field does not say whether there was one.
         state = self.new_state()
         lessons.start(self.home, state, self.cur, OPEN, NOW)
         lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=5))
@@ -373,7 +365,6 @@ class LessonDoneTests(HomeCase):
         done = [event["payload"] for event in self.events() if event["type"] == "lesson_done"]
         self.assertEqual([payload["notes"] for payload in done], ["", with_page["notes_path"], ""])
         self.assertEqual(list(done[0]), ["concept", "rungs", "worked", "xp", "notes"], "after the fields it had")
-        # The last lesson wrote no page, so the row still names the one before.
         self.assertEqual(self.reload()["concepts"][OPEN]["notes"], with_page["notes_path"])
 
     def test_done_records_dates_and_touches_the_streak(self):
@@ -421,7 +412,7 @@ class LessonDoneTests(HomeCase):
         lines = text.split("\n")
         self.assertEqual(lines[0], "# Real Numbers")
         self.assertIn("Algebra", lines[2])
-        self.assertIn("Numbers and Operations", lines[2])      # the module
+        self.assertIn("Numbers and Operations", lines[2])
         self.assertIn("alg_001", lines[2])
         self.assertIn("2026-12-21", lines[2])
         objectives = self.cur.concept(OPEN)["learning_objectives"]
@@ -747,7 +738,7 @@ class ClipTests(unittest.TestCase):
         self.assertEqual(lessons.clip("short", 10), "short")
         self.assertEqual(lessons.clip("exactly10!", 10), "exactly10!")
         self.assertEqual(lessons.clip("one two three", 8), "one two\u2026")
-        self.assertEqual(lessons.clip("one two three", 9), "one two\u2026")   # no space before the ellipsis
+        self.assertEqual(lessons.clip("one two three", 9), "one two\u2026")
 
 
 if __name__ == "__main__":

@@ -32,7 +32,6 @@ def at(text):
 
 
 def tree(home):
-    """{relative path: content} of every file under a folder."""
     out = {}
     for folder, _dirs, names in os.walk(home):
         for name in names:
@@ -47,7 +46,6 @@ def temporary_files(home):
 
 
 def write_lock(home, age_seconds=0.0):
-    """A lock file as another command's save would leave it, `age_seconds` old (negative: dated ahead)."""
     path = os.path.join(home, store.LOCK_FILE)
     with open(path, "wb") as handle:
         handle.write(b"4242 another-command\n")
@@ -57,7 +55,6 @@ def write_lock(home, age_seconds=0.0):
 
 
 def keep_only(home, *kept):
-    """Delete everything in the folder except the named files and folders."""
     for name in os.listdir(home):
         if name in kept:
             continue
@@ -167,7 +164,7 @@ class OneSaveAtATime(HomeCase):
     def test_a_lock_left_by_a_command_that_died_never_locks_the_learner_out(self):
         for age in (store.LOCK_ABANDONED_SECONDS + 30, -3600):
             write_lock(self.home, age)
-            with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0):      # no waiting for a dead command
+            with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0):
                 saved = self.change("Saved past a lock aged %d" % age)
             self.assertEqual(store.load(self.home)["seq"], saved["seq"])
             self.assertNotIn(store.LOCK_FILE, tree(self.home))
@@ -191,8 +188,8 @@ class OneSaveAtATime(HomeCase):
         real_append = store._append_line
 
         def replaced(*args):
-            os.remove(self.path(store.LOCK_FILE))       # taken for abandoned by another command ...
-            write_lock(self.home)                       # ... which now holds its own
+            os.remove(self.path(store.LOCK_FILE))
+            write_lock(self.home)
             real_append(*args)
 
         with mock.patch.object(store, "_append_line", side_effect=replaced):
@@ -239,16 +236,15 @@ class OneSaveAtATime(HomeCase):
     def test_the_lock_is_known_as_its_own_where_text_files_get_windows_line_ends(self):
         with self.windows_text_mode(), mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
             with store.writer(self.home):
-                self.change("Bea")          # a save inside a command that holds the lock
+                self.change("Bea")
             self.assertNotIn(store.LOCK_FILE, tree(self.home))
             saved = self.change("Cam")
         self.assertEqual(saved["seq"], 3)
         self.assertNotIn(store.LOCK_FILE, tree(self.home))
 
     def refusing(self, lock, goes_after=None):
-        """A stand-in for os.open that refuses every try at the lock file, as Windows does while a removed lock is still
-        going away. After `goes_after` refusals the other command's lock is removed. Returns the stand-in and a list
-        that says, for each try, whether the lock was there."""
+        """(a stand-in for os.open that refuses the lock file, as Windows does while a removed lock is still going
+        away; whether the lock was there at each try). After `goes_after` refusals, the lock goes and opens work."""
         real_open, tries = os.open, []
 
         def stand_in(path, flags, *args, **kwargs):
@@ -264,7 +260,6 @@ class OneSaveAtATime(HomeCase):
         return stand_in, tries
 
     def test_permission_refused_while_the_lock_is_there_is_waited_out_and_then_saved(self):
-        """While the lock file is there, "permission denied" means that another command holds the lock."""
         lock = write_lock(self.home)
         stand_in, tries = self.refusing(lock, goes_after=3)
         held, real_write = [], store._write_file
@@ -311,7 +306,6 @@ class OneSaveAtATime(HomeCase):
         self.assertEqual(self.change("Bea")["seq"], 2)
 
     def test_permission_refused_behind_an_abandoned_lock_does_not_lock_the_learner_out(self):
-        """A folder that refuses the lock file when there is none allows no lock, so the save goes ahead without it."""
         lock = write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
         stand_in, tries = self.refusing(lock)
         with mock.patch.object(store.os, "open", side_effect=stand_in), \
@@ -382,8 +376,6 @@ class OneSaveAtATime(HomeCase):
 
 
 class OneLockForAWholeCommand(HomeCase):
-    """store.writer holds the lock from before a command reads the record to its last write."""
-
     def lock_time(self):
         return os.path.getmtime(self.path(store.LOCK_FILE))
 
@@ -406,7 +398,7 @@ class OneLockForAWholeCommand(HomeCase):
             state["learner"]["name"] = "Bea"
             store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
             store.refuse_if_stale(self.home, state)
-            with store.writer(self.home):               # a function that takes the lock, called by one that holds it
+            with store.writer(self.home):
                 self.change("Cy", "2026-12-20T15:05:10Z")
             self.assertIn(store.LOCK_FILE, tree(self.home), "the inner block did not release the outer one's lock")
         self.assertLess(time.monotonic() - started, store.LOCK_WAIT_SECONDS / 2)
@@ -433,7 +425,6 @@ class OneLockForAWholeCommand(HomeCase):
         self.assertEqual(self.change("Bea")["seq"], 2)
 
     def test_each_save_brings_the_locks_time_up_to_date(self):
-        """A long replay saves many times: its lock must not come to look abandoned meanwhile."""
         with store.writer(self.home):
             old = time.time() - (store.LOCK_ABANDONED_SECONDS - 10)
             os.utime(self.path(store.LOCK_FILE), (old, old))
@@ -441,7 +432,6 @@ class OneLockForAWholeCommand(HomeCase):
             self.assertLess(abs(time.time() - self.lock_time()), 5)
 
     def test_a_save_made_outside_a_command_is_still_one_save_at_a_time(self):
-        """Holding another folder's lock does not let a save past this folder's."""
         other = os.path.join(self.tmp, "Other")
         store.init_home(other, SETTINGS, LEARNER)
         with store.writer(other):
@@ -453,7 +443,6 @@ class OneLockForAWholeCommand(HomeCase):
                 self.assert_code("E_BUSY", store.refuse_if_stale, self.home, state)
 
     def test_a_command_whose_lock_was_taken_for_abandoned_saves_as_any_save_does(self):
-        """A command that ran for over a minute without a save may find its lock replaced by another command's."""
         with store.writer(self.home):
             state = store.load(self.home)
             os.remove(self.path(store.LOCK_FILE))
@@ -513,7 +502,7 @@ class OneSaveAtATimeOnTheCommandLine(CliCase):
         self.assertNotIn(store.LOCK_FILE, tree(self.home))
 
     def test_commands_started_at_the_same_moment_never_lose_an_acknowledged_change(self):
-        """Real processes. The fault showed in about one pair of commands in a hundred, so a pass proves little."""
+        """A lost change showed in about one pair of commands in a hundred, so a pass proves little."""
         self.init()
         for trial in range(10):
             wanted = {"new_concepts_per_session": 1 + trial % 3, "days_per_week": 1 + trial % 7}
@@ -535,7 +524,6 @@ class OneSaveAtATimeOnTheCommandLine(CliCase):
         self.assertEqual(leftovers, [])
 
 
-# Every command, as the parser names it. One that writes in the learner's folder goes in etta.WRITERS too.
 WRITES, READS = "holds the lock for the whole command", "takes no lock"
 # `open` saves at most a curriculum upgrade, under the lock of that save; `init` makes its folder.
 OWN_WAY = "writes, in its own way"
@@ -559,7 +547,6 @@ LOCKING = {
 
 
 def commands_of(parser, words=()):
-    """Every command the parser takes, as ("quiz new", its handler)."""
     import argparse
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
@@ -571,8 +558,6 @@ def commands_of(parser, words=()):
 
 
 class AWritingCommandHoldsTheLock(CliCase):
-    """These commands run in this process, so that the test can look at the folder while one is running."""
-
     def setUp(self):
         super().setUp()
         previous = os.environ.get("ETTA_NOW")
@@ -583,7 +568,6 @@ class AWritingCommandHoldsTheLock(CliCase):
         return code, out
 
     def lock_at_each_load(self, *args, **kwargs):
-        """Run a command here. Returns (exit code, reply, [whether the lock was held at each load])."""
         held, real_load = [], store.load
 
         def load(home, *more, **named):
@@ -677,7 +661,7 @@ class AWritingCommandHoldsTheLock(CliCase):
         with mock.patch.object(store, "_take_lock", side_effect=take):
             for args in (("sync", "next"), ("sync", "sitting-file"), ("sync", "verify"), ("sync", "unlink"),
                          ("sync", "link", "--slug", "S", "--record", "abcdefghij"),):
-                self.run_here(*args, home=self.root)        # the folder that holds the Etta folder
+                self.run_here(*args, home=self.root)
             self.assertEqual(made, [])
             for args in (("sync", "next"), ("sync", "sitting-file"), ("sync", "verify"), ("sync", "unlink")):
                 code, out = self.run_here(*args)
@@ -754,8 +738,6 @@ class AStaleQuizCommandTouchesNothing(QuizCase):
         return CUR
 
 
-# --- status reports a hole in a history the record was rebuilt from --------------------------
-
 class StatusReportsAHoleInTheHistory(CliCase):
 
     def day_file(self):
@@ -774,7 +756,7 @@ class StatusReportsAHoleInTheHistory(CliCase):
             lines = handle.read().splitlines(True)
         self.assertEqual([json.loads(line)["seq"] for line in lines], [0, 1, 2])
         with open(self.day_file(), "wb") as handle:
-            handle.write(lines[0] + lines[2])            # the placement event is gone
+            handle.write(lines[0] + lines[2])
 
         status = self.etta("status")
         self.assertEqual((status["recovered_from"], status["log_missing"]), ("history", 1))
@@ -799,11 +781,7 @@ class StatusReportsAHoleInTheHistory(CliCase):
         self.assertIn("before anything is saved", text)
 
 
-# --- one rule for a record without its marker -------------------------------------------------
-
 class OneRuleForARecordWithoutItsMarker(HomeCase):
-    """init refuses every folder that load() can open. Where init says to open the folder instead, that works."""
-
     def setUp(self):
         super().setUp()
         self.change("Bea")           # seq 2: state.json.bak now holds the finished onboarding
@@ -874,7 +852,7 @@ class OneRuleForARecordWithoutItsMarker(HomeCase):
         with open(day_file, "rb") as handle:
             lines = handle.read().splitlines(True)
         with open(day_file, "wb") as handle:
-            handle.write(b"".join(lines[1:]))           # a working copy's log: no first event
+            handle.write(b"".join(lines[1:]))
         before = tree(self.home)
         self.assertFalse(store.is_home(self.home))
         self.assert_code("E_NO_HOME", store.load, self.home)
@@ -962,7 +940,7 @@ class RecordedToday(HomeCase):
 
     def test_answers_judged_days_later_count_on_the_day_they_were_recorded(self):
         inside = self.record("q-20261218-200000-alg_001", "2026-12-21")
-        self.record("q-20261217-200000-alg_002", "2026-12-21")       # opened before the days that are searched
+        self.record("q-20261217-200000-alg_002", "2026-12-21")
         self.assertEqual(store.QUIZ_LOOKBACK_DAYS, 3)
         self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 21)), [inside])
 
@@ -978,8 +956,6 @@ class RecordedToday(HomeCase):
 # --- an error that comes later than the save says the work was saved ---------------------------
 
 class AnsweredQuiz(unittest.TestCase):
-    """A quiz whose answers are in, run in this process so that a fault can be placed anywhere in a command."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-audit-saved-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -1088,8 +1064,6 @@ class AnErrorAfterTheSave(AnsweredQuiz):
 
 
 class ASaveStoppedAtOneOfItsOwnWrites(unittest.TestCase):
-    """A save stopped after its history line has saved the change. One stopped at that line has saved nothing."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-audit-receipt-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -1158,7 +1132,6 @@ class ASaveStoppedAtOneOfItsOwnWrites(unittest.TestCase):
         self.assertEqual((loaded["settings"]["days_per_week"], loaded["seq"]), (self.before, 0))
 
     def test_a_history_line_cut_short_is_not_called_saved_and_the_step_can_be_repeated(self):
-        # No load reads a cut line as an event, and the next save starts a new line after it.
         def cut_short(path, line):
             with open(path, "ab") as handle:
                 handle.write(line.encode("utf-8")[:len(line) // 2])
@@ -1176,8 +1149,7 @@ class ASaveStoppedAtOneOfItsOwnWrites(unittest.TestCase):
         self.assertIs(self.command("doctor", minute=12)[1]["healthy"], True)
 
     def test_a_history_line_that_is_whole_in_the_file_is_saved_whatever_the_folder_then_said(self):
-        # A network share can drop while the file is closed, after the whole line was written. The next load then has
-        # the change, so the error must not tell the tutor to record it again.
+        # A network share can drop while the file is closed, after the whole line was written.
         real = store._append_line
 
         def fail_after_writing(path, line):
@@ -1356,7 +1328,6 @@ class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
         self.assert_recorded()
 
     def test_with_a_file_given_the_advice_is_to_correct_it_and_try_once_more(self):
-        # The likeliest cause is the file that the tutor wrote.
         with mock.patch.object(quizflow, "_grade_and_save", side_effect=RuntimeError("too early")):
             code, out = self.command("quiz", "record", "--file", self.judgments)
         self.assertEqual((code, out["code"]), (1, "E_INTERNAL"), out)
@@ -1381,16 +1352,12 @@ class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
 
 
 class AFileThatCannotBeReadRightNow(HomeCase):
-    """A synced folder may hold a file it cannot hand over right now. A load then falls back to an older copy, which
-    must not be saved over the newer record."""
-
     def setUp(self):
         HomeCase.setUp(self)
-        self.change("Ada Lovelace")                 # seq 2, the change the older copy lacks
+        self.change("Ada Lovelace")
         self.day_file = self.path("history", "2026-12", "2026-12-20.jsonl")
 
     def unreadable(self, *paths):
-        """Reads of these files fail; writes still work."""
         real_open, refused = open, set(os.path.realpath(path) for path in paths)
 
         def fake_open(file, mode="r", *args, **kwargs):
@@ -1426,7 +1393,6 @@ class AFileThatCannotBeReadRightNow(HomeCase):
         self.assertEqual(store.load(self.home)["learner"]["name"], "Ada Lovelace")
 
     def test_an_older_snapshot_that_reads_is_not_saved_over_a_history_that_does_not(self):
-        # state.json is a valid older copy, as in a synced folder that has not brought the newest one in.
         shutil.copy(self.path("state.json.bak"), self.path("state.json"))
         before = tree(self.home)
         with self.unreadable(self.day_file):
@@ -1442,8 +1408,6 @@ class AFileThatCannotBeReadRightNow(HomeCase):
             loaded = store.load(self.home)
             self.assert_code("E_WRITE_FAILED", store.refuse_if_stale, self.home, loaded)
 
-
-# --- a command stopped at each of its writes ------------------------------------------------------
 
 class EveryStopPoint(unittest.TestCase):
     """Each command is run once for every low-level write it makes, with that one write refused, and checked against the
@@ -1483,7 +1447,6 @@ class EveryStopPoint(unittest.TestCase):
         return code, out
 
     def new_home(self):
-        """A learner who has completed what the project draws on and has started a lesson."""
         from ettalib import curriculum
         self.homes += 1
         home = os.path.join(self.tmp, "home-%d" % self.homes, "Etta")
@@ -1511,8 +1474,6 @@ class EveryStopPoint(unittest.TestCase):
         return max(event["seq"] for path in store.history_paths(home) for event in store.events_in(path))
 
     def stopped(self, home, args, stop):
-        """Run the command with its `stop`th low-level write refused. Returns (exit code, reply, the writes it reached,
-        each as "write <path>", "append <path>" or "delete <path>")."""
         reached = []
 
         def gate(kind, path):
@@ -1542,7 +1503,6 @@ class EveryStopPoint(unittest.TestCase):
         return code, out, reached
 
     def sweep(self, name, args, at_least, first_run=None):
-        """`first_run`: a command run in each new home before the one that is stopped."""
         def new_home():
             home = self.new_home()
             if first_run:
@@ -1557,12 +1517,11 @@ class EveryStopPoint(unittest.TestCase):
             home = new_home()
             code, first, reached = self.stopped(home, args, stop)
             if len(reached) < stop:
-                break                       # the command makes fewer writes than this
+                break
             checked += 1
             where = reached[stop - 1]
             with self.subTest(command=name, refused=where, stop=stop):
                 if code == 0:
-                    # Rule 1: the command may succeed only when the refused write was a safety copy.
                     self.assertIn("safety copy", " ".join(first.get("warnings") or []), first)
                 else:
                     self.assertEqual((code, first.get("code")), (2, "E_WRITE_FAILED"), first)
@@ -1596,7 +1555,6 @@ class EveryStopPoint(unittest.TestCase):
         self.sweep("lesson done", ("lesson", "done", "alg_001", "--notes-file", self.inputs["notes"]), 4)
 
     def test_a_corrected_lesson_page(self):
-        # The page, the history line, state.json.bak, state.json.
         self.sweep("lesson notes", ("lesson", "notes", "alg_001", "--notes-file", self.inputs["notes"]), 4,
                    first_run=("lesson", "done", "alg_001", "--notes-file",
                               self.put("first.md", "Slope is run over rise.\n")))

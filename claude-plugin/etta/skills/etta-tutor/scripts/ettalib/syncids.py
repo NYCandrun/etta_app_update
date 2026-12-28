@@ -2,8 +2,6 @@
 
 The record is a set of parts (groups of files, each under a part key), each stored in one or more slots (documents),
 and a head, the document that lists the parts and their slots.
-
-Check text read from the store or from a file with is_record_id, is_slot_id or part_id_key before using it.
 """
 
 import base64
@@ -15,8 +13,6 @@ import random
 import re
 
 from . import partkeys
-
-# --- the formats of the identifiers ---------------------------------------------------------
 
 RECORD_ID_CHARS = 10
 SLOT_ID_PREFIX = "s"
@@ -35,8 +31,6 @@ _HEX = re.compile(r"[0-9a-fA-F]+")
 LARGEST_EXACT_INTEGER = 2 ** 53
 
 
-# --- record ids -------------------------------------------------------------------------------
-
 def record_id(created_at):
     """A learner's record id, made only from the state's created_at, so that all their devices get the same one."""
     if not isinstance(created_at, str) or not created_at:
@@ -48,8 +42,6 @@ def record_id(created_at):
 def is_record_id(text):
     return isinstance(text, str) and _RECORD_ID.fullmatch(text) is not None
 
-
-# --- slot ids and part ids ---------------------------------------------------------------------
 
 _SYSTEM_RANDOM = random.SystemRandom()
 
@@ -86,10 +78,7 @@ def part_id_key(part_id):
     return key
 
 
-# --- the head's tip and checksum --------------------------------------------------------------
-
 def tip_hash(line):
-    """The SHA-256 (hex) of one history line, leaving out its line ending if it has one."""
     if isinstance(line, str):
         data = line.encode("utf-8")
     elif isinstance(line, (bytes, bytearray)):
@@ -120,7 +109,6 @@ def head_checksum(head):
     return hashlib.sha256(canonical_json(fields).encode("ascii")).hexdigest()
 
 
-
 def _canonical(value):
     if value is None or isinstance(value, (bool, str)):
         return value
@@ -144,10 +132,8 @@ def _canonical(value):
     raise ValueError("%r cannot be written as JSON" % (type(value).__name__,))
 
 
-# --- the store's paths ----------------------------------------------------------------------------
-
-STORE_ROOT = "etta"             # holds each learner's directory entry
-PARTS_COLLECTION = "p"          # etta/<record id>/p holds the head and the slots
+STORE_ROOT = "etta"
+PARTS_COLLECTION = "p"
 HEAD_NAME = "head"
 
 
@@ -175,16 +161,14 @@ def _checked_record_id(rec):
     return rec
 
 
-# --- the names inside .etta-sync/ -----------------------------------------------------------------
-
-SYNC_DIR = partkeys.SYNC_DIR    # never saved to the shared record or exported
-LINK_FILE = "link.json"         # the artifact, record, learner and device, and the call limit learned from refusals
+SYNC_DIR = partkeys.SYNC_DIR
+LINK_FILE = "link.json"         # the artifact, record, learner and device, and the call limit
 BASE_FILE = "base.json"         # the head this folder last loaded or saved (its "base"), and the parts it does not hold
 INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each file of the record, as of the base
 STEP_FILE = "step.json"         # the progress of `sync next`
 OUT_DIR = "out"                 # the documents of the pending save
 PLAN_FILE = "plan.json"
-RECORD_PAGE_FILE = "record-page.html"   # in out/
+RECORD_PAGE_FILE = "record-page.html"
 INCOMING_DIR = "incoming"       # a loaded record not yet moved into place
 ASIDE_DIR = "aside"             # aside/<time>/: a sitting's work, set aside to be replayed on a newer record
 REPLAY_FILE = "replay.json"     # in aside/<time>/: the replay's progress

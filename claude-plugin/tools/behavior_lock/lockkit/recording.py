@@ -27,8 +27,8 @@ import json
 from . import textdelta
 
 FORMAT = 1
-SHOWN_LINES = 80            # of one difference
-SHOWN_WIDTH = 600           # characters of one line of a difference
+SHOWN_LINES = 80
+SHOWN_WIDTH = 600
 
 
 def dumps(value):
@@ -58,10 +58,7 @@ def totals(recording):
     return len(scenarios), sum(item.get("commands", 0) for item in scenarios.values())
 
 
-# --- comparing ------------------------------------------------------------------------------------
-
 def compare(before, after):
-    """(identical, lines to print)."""
     lines = []
     if before["header"] != after["header"]:
         lines.append("The two recordings were not made the same way (their headers differ):")
@@ -205,7 +202,7 @@ def _entry_summary(entry):
 
 def text_at(steps, index, path):
     """The lines of the text file `path` as it stood after step `index`, or None when its text was not kept."""
-    texts = {}                  # path -> lines
+    texts = {}
     for step in steps[:index + 1]:
         files = step.get("files")
         if not files:
@@ -227,7 +224,6 @@ def text_at(steps, index, path):
 
 
 def _pretty_lines(lines):
-    """Spread one-line JSON over several lines, so that a difference is readable. Other text is unchanged."""
     text = "\n".join(lines)
     stripped = text.strip()
     if stripped[:1] in "{[" and len(lines) <= 2:

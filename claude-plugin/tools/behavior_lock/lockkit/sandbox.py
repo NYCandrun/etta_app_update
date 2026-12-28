@@ -31,7 +31,7 @@ PIN_DIR = os.path.join(os.path.dirname(HERE), "pin")
 ROOT_TOKEN = "<SANDBOX>"
 ROOT_NAME_TOKEN = "<SANDBOX-NAME>"
 SKILL_TOKEN = "<SKILL>"
-TEXT_MAX_BYTES = 1024 * 1024        # the content of a text file up to this size is kept
+TEXT_MAX_BYTES = 1024 * 1024
 COMMAND_TIMEOUT_SECONDS = 180
 CLOCK_SLACK_NS = 100 * 1000 * 1000  # as in pin/sitecustomize.py
 QUIET_NS = 1000 * 1000 * 1000       # a file unchanged for this long when it was hashed is not hashed again
@@ -69,19 +69,17 @@ class Sandbox(object):
             os.makedirs(folder)
         self.steps = []
         self.commands = 0
-        self.listing = {}           # relative path -> entry, as of the last listing
-        self.texts = {}             # relative path -> the lines of its text, as of the last listing
-        self.live = set()           # relative paths whose time is the real clock's, never stamped
+        self.listing = {}
+        self.texts = {}
+        self.live = set()
         self.copies = {}            # relative folder -> the engine's skill folder it is a copy of
-        self._same = {}             # relative path -> (stat key, whether it is the same as in that folder)
-        self._cache = {}            # relative path -> (stat key, hashed at, entry, lines)
-        self._notes = []            # what the scenario did since the last listing
+        self._same = {}
+        self._cache = {}
+        self._notes = []
         self._changed = True        # the three folders above were just made
         self._stamp_ns = None
         self._last_listing_ns = time.time_ns()
         self._tokens = self._path_tokens()
-
-    # --- paths ------------------------------------------------------------------------------
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -90,7 +88,6 @@ class Sandbox(object):
         return os.path.relpath(path, self.root).replace(os.sep, "/")
 
     def _path_tokens(self):
-        """(real text, token) pairs, longest first."""
         skill = os.path.dirname(self.scripts)
         pairs = {self.root: ROOT_TOKEN, skill: SKILL_TOKEN, os.path.realpath(skill): SKILL_TOKEN}
         ordered = sorted(pairs.items(), key=lambda item: (-len(item[0]), item[0]))
@@ -104,7 +101,6 @@ class Sandbox(object):
         return data
 
     def clean(self, data):
-        """`data` as text with the real paths replaced, or {"base64": ...} when it is not UTF-8."""
         if isinstance(data, str):
             data = data.encode("utf-8", "surrogateescape")
         data = self.clean_bytes(data)
@@ -112,8 +108,6 @@ class Sandbox(object):
             return data.decode("utf-8")
         except UnicodeDecodeError:
             return {"base64": base64.b64encode(data).decode("ascii")}
-
-    # --- what the scenario does itself ---------------------------------------------------------
 
     def touched(self, note, when=None):
         """Record that the scenario changed files itself. The next listing gives them the time `when`."""
@@ -123,7 +117,6 @@ class Sandbox(object):
             self._stamp_ns = epoch_ns(when)
 
     def note(self, entry):
-        """Record something that is neither a command nor a change of files."""
         self._flush_setup()
         self.steps.append(entry)
 
@@ -137,11 +130,8 @@ class Sandbox(object):
         self._notes = []
         self._changed = False
 
-    # --- running the engine --------------------------------------------------------------------
-
     def engine(self, argv, now, stdin=None, env=None, cwd=None, scripts=None, tz=None):
-        """Run `python3 -B etta.py <argv>` at the scenario's time `now` and record it.
-        Returns (exit code, standard output as text with its real paths)."""
+        """Returns (exit code, standard output as text with its real paths)."""
         now_ns = epoch_ns(now)
         self._flush_setup(now_ns)
         self.commands += 1
@@ -190,11 +180,8 @@ class Sandbox(object):
         self.steps.append(entry)
         return code, out.decode("utf-8", "replace")
 
-    # --- listing the sandbox -------------------------------------------------------------------
-
     def _list_again(self, stamp_ns, since_ns):
-        """List the sandbox and return what changed since the listing before: {"changed": {path: entry}, "removed":
-        [path]}. What was written since `since_ns` (real clock) gets the scenario's time `stamp_ns`."""
+        """What was written since `since_ns` (real clock) gets the scenario's time `stamp_ns`."""
         started = time.time_ns()
         current, lines_now = {}, {}
         for base, dirs, names in os.walk(self.root):
@@ -245,7 +232,6 @@ class Sandbox(object):
         return {"changed": changed, "removed": removed}
 
     def _stamp(self, full, stamp_ns, since_ns, until_ns):
-        """Give a file or folder written since `since_ns` the scenario's time."""
         if stamp_ns is None:
             return
         try:
@@ -256,7 +242,6 @@ class Sandbox(object):
             pass
 
     def _file_entry(self, full, rel, stamp_ns, since_ns, started):
-        """(the listing's entry for one file, its lines if its text is kept else None)."""
         info = os.lstat(full)
         if stat.S_ISLNK(info.st_mode):
             return {"link": self.clean(_read_link(full))}, None
@@ -312,10 +297,7 @@ class Sandbox(object):
             return known[1]
         return False
 
-    # --- the end -------------------------------------------------------------------------------
-
     def finish(self):
-        """The scenario's part of the recording; the sandbox is then removed."""
         self._flush_setup()
         whole = json.dumps(self.listing, sort_keys=True, separators=(",", ":"))
         out = {"tz": self.tz, "commands": self.commands, "steps": self.steps,
@@ -331,7 +313,6 @@ def _json_size(value):
 
 
 def _zip_members(data):
-    """[[name, size, CRC, [year, month, day, hour, minute, second]], ...], or None when it cannot be read as a zip."""
     import io
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -342,7 +323,6 @@ def _zip_members(data):
 
 
 def folder_fingerprint(folder):
-    """{relative path: [size, modification time in ns]} of every file under a folder."""
     seen = {}
     for base, dirs, names in os.walk(folder):
         dirs.sort()

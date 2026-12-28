@@ -1,5 +1,3 @@
-"""The scenarios: every Python file in this folder, imported in name order. See lockkit/play.py."""
-
 import importlib
 import os
 

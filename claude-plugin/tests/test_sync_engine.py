@@ -25,7 +25,6 @@ ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 SETTINGS = {"utc_offset_minutes": -300, "daily_goal_minutes": 45}
 LEARNER = {"name": "Ada", "goal": "physics", "target": "astrophysics"}
 START = "2026-12-20T15:00:00Z"
-# A modification time with every nanosecond digit in use: 2026-12-20, 17:00:00.123456789 UTC.
 EXACT_NS = 1797786000123456789
 CURRENT = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
 NEWER = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION + 1}
@@ -52,7 +51,6 @@ def read_json(path):
 
 
 def every_file(folder):
-    """{relative path: (bytes, modification time in nanoseconds)} of every file under `folder`."""
     found = {}
     for root, _dirs, names in os.walk(folder):
         for name in names:
@@ -88,7 +86,6 @@ class FolderCase(unittest.TestCase):
         return os.path.join(self.home, *parts)
 
     def commit_row(self, when, cid="alg_001", **fields):
-        """One load, change and commit, as a separate command would do it."""
         state = store.load(self.home)
         row = store.row(state, cid)
         row.update(fields)
@@ -102,8 +99,6 @@ class FolderCase(unittest.TestCase):
         self.assertTrue(caught.exception.message and caught.exception.fix)
         return caught.exception
 
-
-# --- the raw writer ---------------------------------------------------------------------------
 
 class WriteRawTest(FolderCase):
     def test_the_exact_bytes_and_modification_time_are_written(self):
@@ -183,7 +178,7 @@ class WriteRawTest(FolderCase):
         self.assertEqual(os.listdir(self.home), ["state.json"])
 
     def test_a_failed_write_says_so_and_leaves_no_temporary_file(self):
-        os.makedirs(self.path("charts", "a.svg"))          # a folder where the file should go
+        os.makedirs(self.path("charts", "a.svg"))
         error = self.assert_refused(lambda: store.write_raw(self.home, "charts/a.svg", b"x", EXACT_NS),
                                     code="E_WRITE_FAILED")
         self.assertIn("Could not save", error.message)
@@ -198,7 +193,6 @@ class WriteRawTest(FolderCase):
         self.assertFalse(os.path.exists(self.path("a.txt")))
 
     def test_a_whole_record_copied_with_the_raw_writer_is_identical_and_loads(self):
-        """Applying a load copies every file in this way, with exact bytes and times."""
         self.init()
         for minute in range(1, 6):
             self.commit_row("2026-12-20T15:%02d:00Z" % minute, attempts=minute, mastery=0.1 * minute)
@@ -261,8 +255,6 @@ class RemoveRawTest(FolderCase):
         self.assertTrue(os.path.isfile(self.path("history", "2026-12", "2026-12-20.jsonl")))
 
 
-# --- the sync state folder belongs to the engine --------------------------------------------
-
 class SyncFolderTest(FolderCase):
     def test_write_text_refuses_the_sync_folder(self):
         self.init()
@@ -288,17 +280,14 @@ class SyncFolderTest(FolderCase):
                          "lessons/algebra/alg_001.md")
 
 
-# --- an older skill never lowers the curriculum version -----------------------------------
-
 class CurriculumVersionTest(FolderCase):
     def setUp(self):
         super().setUp()
         self.init()
         self.commit_row("2026-12-20T15:01:00Z", "alg_001", attempts=2, mastery=0.9)
-        self.commit_row("2026-12-20T15:02:00Z", "zzz_999", attempts=1, mastery=0.4)   # an id no curriculum has
+        self.commit_row("2026-12-20T15:02:00Z", "zzz_999", attempts=1, mastery=0.4)
 
     def saved_as(self, curriculum):
-        """Rewrite state.json and etta.json as a skill with `curriculum` would have left them."""
         marker = read_json(self.path("etta.json"))
         marker["curriculum"] = dict(curriculum)
         with open(self.path("etta.json"), "w", encoding="utf-8") as handle:
@@ -332,13 +321,13 @@ class CurriculumVersionTest(FolderCase):
 
     def test_the_newer_skill_then_finds_nothing_to_record(self):
         newer_skill = mock.patch.object(constants, "CURRICULUM_VERSION", NEWER["version"])
-        with newer_skill:                                     # the newer device upgrades the record
+        with newer_skill:
             state = store.load(self.home)
             self.assertEqual(state["_curriculum_changed"]["to"], NEWER)
             store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
-        self.commit_row("2026-12-20T15:06:00Z", "alg_003", attempts=1)   # the older device studies
+        self.commit_row("2026-12-20T15:06:00Z", "alg_003", attempts=1)
         self.assertEqual(store.load(self.home)["curriculum"], NEWER)
-        with newer_skill:                                     # the newer device comes back
+        with newer_skill:
             state = store.load(self.home)
             self.assertNotIn("_curriculum_changed", state)
             self.assertIsNone(store.record_curriculum_upgrade(self.home, state))
@@ -391,8 +380,6 @@ class CurriculumVersionTest(FolderCase):
         self.assertNotIn("curriculum_upgrade", [event["type"] for event in read_events(self.home)])
 
 
-# --- replayed events carry their original time ----------------------------------------------
-
 class ReplayOriginTest(FolderCase):
     ORIGINAL = "2026-12-19T18:30:00Z"
 
@@ -423,7 +410,6 @@ class ReplayOriginTest(FolderCase):
         self.assertEqual(events[1]["at"], "2026-12-20T15:01:00Z", "the event keeps its own new time")
 
     def test_an_event_written_inside_takes_the_origin_it_is_given_and_names_the_original_quiz(self):
-        # A replayed event keeps the id of the event it repeats.
         own = read_events(self.home)[0]["origin"]
         with store.replay_origin(self.ORIGINAL, origin="dphone0001-7-20261219T183000Z",
                                  quiz_id="q-20261219-183000-alg_001"):
@@ -447,7 +433,7 @@ class ReplayOriginTest(FolderCase):
     def test_a_time_is_written_as_event_times_are(self):
         with store.replay_origin(datetime(2026, 12, 19, 13, 30, tzinfo=timezone.utc)) as stamp:
             self.assertEqual(stamp, "2026-12-19T13:30:00Z")
-        with store.replay_origin(datetime(2026, 12, 19, 13, 30)) as stamp:    # no zone: taken as UTC
+        with store.replay_origin(datetime(2026, 12, 19, 13, 30)) as stamp:
             self.assertEqual(stamp, "2026-12-19T13:30:00Z")
         with store.replay_origin("  2026-12-19T13:30:00Z ") as stamp:
             self.assertEqual(stamp, "2026-12-19T13:30:00Z")
@@ -503,8 +489,6 @@ class ReplayOriginTest(FolderCase):
         for key in ("xp", "concepts", "seq", "settings", "learner"):
             self.assertEqual(rebuilt[key], loaded[key], key)
 
-
-# --- the project evaluation file --------------------------------------------------------------
 
 PID = "alg_proj_01"
 RESULT = {"score": 55, "summary": "A clear model with one slip.\n\n  Check the last step.",
@@ -564,7 +548,6 @@ class EvaluationFileTest(SmallHomeCase):
         self.assertFalse(os.path.exists(self.path("projects", PID)))
 
     def test_recording_the_kept_result_again_gives_the_same_record(self):
-        """A replay records a kept result this way."""
         other_home = os.path.join(self.tmp, "Other")
         shutil.copytree(self.home, other_home)
         other_state = store.load(other_home)

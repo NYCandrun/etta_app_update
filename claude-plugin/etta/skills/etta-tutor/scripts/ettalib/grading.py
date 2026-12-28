@@ -9,7 +9,7 @@ from . import constants, mathq, restate, typed
 from .errors import EttaError
 
 BLANK = "(blank)"
-# Marks an expression still to be worked out. A leading minus is a sign, not an operation.
+# A leading minus is a sign, not an operation.
 _UNWORKED = re.compile(r"[+*/^]|sqrt|\u221a|(?<=.)-")
 _LATEX_FRACTION = re.compile(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}")
 _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"), ("**", "^"),
@@ -17,17 +17,14 @@ _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"
 # An option's id and then its text: "b) 12", "(b) 12", "B. 12", "b: 12".
 _ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
-# The reasons "set_aside" takes, and what the report says about each. "invalid" is not for a right answer
-# that the key marked wrong: an override credits that one ("key_error").
+# "invalid" is not for a right answer that the key marked wrong: an override credits that one ("key_error").
 SET_ASIDE = {"repeat": "left out: repeated an earlier question",
              "invalid": "left out: the answer key was wrong"}
 NOT_TRANSFER_NOTE = "counted as an ordinary question"
 
 
-# --- step 1: the answer key --------------------------------------------------
-
 def grade_objective(question: typed.Question, answer) -> Optional[typed.KeyedResult]:
-    """Grade one answer against the key. None only for an answered free response, which the tutor scores."""
+    """None only for an answered free response, which the tutor scores."""
     text = "" if answer is None else str(answer).strip()
     kind = question.get("type")
     if kind == "multiple_choice":
@@ -102,7 +99,6 @@ def _chosen_option(options, text):
 
 
 def bare_option_id(text):
-    """An option id without what is put around it: "b)", "(b)", "b." and "Option b" are all "b"."""
     bare = text.strip().lstrip("(").rstrip(").:").strip()
     if bare.lower().startswith("option "):
         bare = bare[len("option "):].lstrip("( ")
@@ -110,7 +106,7 @@ def bare_option_id(text):
 
 
 def option_text(text):
-    """An option's text as it is matched. Letter case is kept: "5 mW" is not "5 MW"."""
+    """Letter case is kept: "5 mW" is not "5 MW"."""
     return " ".join(str(text).split())
 
 
@@ -165,7 +161,6 @@ def _stands_in(prompt, answer):
 
 
 def _plain_signs(text):
-    """`text` in lower case, without spaces or dollar signs, with each sign written one way."""
     text = _LATEX_FRACTION.sub(r"\1/\2", str(text or "").lower())
     for other, sign in _SAME_SIGN:
         text = text.replace(other, sign)
@@ -173,7 +168,7 @@ def _plain_signs(text):
 
 
 def _unwrapped(text):
-    """`text` without the parentheses that enclose all of it; "(1+2)*(3+4)" is left as it is."""
+    """`text` without parentheses around the whole of it; "(1+2)*(3+4)" is left as it is."""
     while len(text) >= 2 and text[0] == "(" and text[-1] == ")":
         depth = 0
         for place, char in enumerate(text):
@@ -187,7 +182,6 @@ def _unwrapped(text):
 
 
 def accepted_text(question: typed.Question):
-    """The accepted answers as the learner reads them: "9.81 (within 1%)", "4 or 4.0"."""
     blanks = question.get("blanks") or []
     if not blanks:
         return None
@@ -203,14 +197,11 @@ def tolerance_text(tolerance):
 
 
 def explanation_feedback(question: typed.Question):
-    """The question's explanation, or None. Only safe to show after grading."""
+    """Only safe to show after grading."""
     return _clean(question.get("explanation"))
 
 
-# --- step 2: the tutor's judgment -------------------------------------------
-
 def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedResult], judgment):
-    """Why `judgment` cannot settle this question, or None when it can."""
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     if objective is None:
@@ -231,8 +222,6 @@ def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedRe
 
 
 def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResult], judgment) -> typed.Graded:
-    """The final result for one question. `objective` is what `grade_objective` returned. Raises
-    E_MISSING_JUDGMENT, or E_BAD_JUDGMENT for a judgment that asks for something not allowed."""
     judgment = judgment if isinstance(judgment, dict) else {}
     missing = judgment_problem(question, objective, judgment)
     if missing:
@@ -265,7 +254,7 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
         "overridden": overridden,
     }
     out.update(lowering_marks(question, verdict, judgment))
-    if out.get("set_aside"):                    # a faulty question shows no mistake of the learner's
+    if out.get("set_aside"):
         out["pattern"] = out["note"] = None
     return out
 
@@ -303,16 +292,14 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
 
 
 def usable_score(value):
-    """Whether a free response may be given this score. A number above 1 is refused, not cut to 1: it is
-    probably a count of points or a percentage."""
+    """A number above 1 is refused, not cut to 1: it is probably a count of points or a percentage."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     return 0 <= value <= 1
 
 
 def _adjudicated_verdict(judgment):
-    """The tutor's decision on an uncertain answer, or None. An "override" is read as one too, since there
-    is no verdict yet to override."""
+    """An "override" is read as a verdict too, since there is no verdict yet to override."""
     for key in ("verdict", "override"):
         if judgment.get(key) in ("correct", "incorrect"):
             return judgment[key]
@@ -320,8 +307,6 @@ def _adjudicated_verdict(judgment):
 
 
 def _override_to_correct(question: typed.Question, objective: typed.KeyedResult, judgment):
-    """Whether the tutor overrides a keyed "incorrect" to "correct". Raises E_BAD_JUDGMENT for an override
-    that is not allowed."""
     qid = question.get("id", "?")
     override = judgment.get("override")
     fix = ('To change a keyed verdict use {"override": "correct", "basis": "key_error" or '
@@ -358,7 +343,6 @@ def _override_to_correct(question: typed.Question, objective: typed.KeyedResult,
 
 
 def sanitize_pattern(text):
-    """A mistake's label as it is stored, or None. Characters that could be read as markup are dropped."""
     if not isinstance(text, str):
         return None
     kept = "".join(ch for ch in text if ch not in "<>`")

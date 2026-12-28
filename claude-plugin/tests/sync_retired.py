@@ -14,8 +14,6 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from ettalib import partkeys, store, syncids, syncload, syncpack, syncsave, syncstate, syncsteps  # noqa: E402
 
 
-# --- a save's documents split into calls ------------------------------------------------------------
-
 def write_steps(artifact, documents, limit=None):
     return [syncsteps.write_step(artifact, call) for call in plan_calls(documents, limit)]
 
@@ -23,11 +21,8 @@ def write_steps(artifact, documents, limit=None):
 def plan_calls(documents, limit=None):
     """A save's documents split into write calls, in the order to send them; the last call holds the head.
 
-    Each document is a dict with "path", "expect_version" (a whole number, or syncsteps.NEW)
-    and "bytes" (its size exactly as sent); the same dicts come back, grouped.
-
-    When the head, the directory entry and the reused slots do not all fit in one call, every
-    document goes in a call of its own.
+    Each document is a dict with "path", "expect_version" (a whole number, or syncsteps.NEW) and "bytes" (its size
+    exactly as sent).
     """
     limit = syncsteps.call_limit(limit)
     if not isinstance(documents, (list, tuple)) or not documents:
@@ -64,13 +59,11 @@ def _parts_of(path):
 
 
 def _is_head_path(path):
-    """Whether a store path is etta/<record id>/p/head."""
     parts = _parts_of(path)
     return parts is not None and len(parts) == 4 and path == syncids.head_path(parts[1])
 
 
 def _is_entry_path(path):
-    """Whether a store path is etta/<record id>."""
     parts = _parts_of(path)
     return parts is not None and len(parts) == 2 and parts[0] == syncids.STORE_ROOT
 
@@ -81,8 +74,6 @@ def _record_of(path):
 
 
 def _head_of_one_record(docs):
-    """The one head among the documents. Raises ValueError unless all belong to one record and exactly one is
-    its head."""
     records = set(_record_of(item["path"]) for item in docs)
     if len(records) != 1 or None in records:
         raise ValueError("one save writes the documents of one record under %s/, not %s"
@@ -94,10 +85,7 @@ def _head_of_one_record(docs):
 
 
 def _packed_new_slots(new, order, room_documents, room_bytes, limit):
-    """(the new slots that fit in the last call, beside the head; the earlier calls that hold the rest).
-
-    `room_documents` and `room_bytes` are the space left in the last call; `order` maps the
-    id() of each document to its place in the list given."""
+    """(the new slots that fit in the last call, beside the head; the earlier calls that hold the rest)."""
     by_size = sorted(new, key=lambda item: (-item["bytes"], order[id(item)]))
     beside, earlier = [], []
     for item in by_size:
@@ -116,8 +104,6 @@ def _packed_new_slots(new, order, room_documents, room_bytes, limit):
     return beside, earlier
 
 
-# --- a whole packed record unpacked in one go -------------------------------------------------------
-
 def record_keys(head, keys=None):
     """The keys to unpack, in the order they are applied: sorted, with "loose" last."""
     chosen = sorted(head["parts"]) if keys is None else sorted(set(keys))
@@ -128,8 +114,6 @@ def record_keys(head, keys=None):
 
 
 def iter_record(head, docs, keys=None):
-    """Unpack the parts of a checked head one at a time, "loose" last. Yields (key, part, None), or
-    (key, None, the Damaged error) for a part that failed a check."""
     for key in record_keys(head, keys):
         try:
             yield key, syncpack.unpack_part(head["rec"], key, head["parts"][key], docs), None
@@ -138,11 +122,8 @@ def iter_record(head, docs, keys=None):
 
 
 def unpack_record(head, docs, keys=None):
-    """Every file of the record (or of the given keys), in memory, less the paths the deleted lists name.
-
-    Returns {"files": {path: {"path", "size", "sha256", "mtime_ns", "data", "key"}},
-    "deleted": [paths the deleted lists name], "failed": {key: Damaged}, "loaded": [keys]}.
-    """
+    """Returns {"files": {path: {"path", "size", "sha256", "mtime_ns", "data", "key"}}, "deleted": [paths the deleted
+    lists name], "failed": {key: Damaged}, "loaded": [keys]}."""
     files, deleted, failed, loaded = {}, set(), {}, []
     for key, part, error in iter_record(head, docs, keys):
         if error is not None:
@@ -159,12 +140,6 @@ def unpack_record(head, docs, keys=None):
 
 
 def unpack_into(dest, head, docs, keys=None, write=None, remove=None):
-    """Write the record's files (or the given keys') into the folder `dest`, then delete the paths the
-    deleted lists name.
-
-    `write(dest, path, data, mtime_ns)` and `remove(dest, path)` default to the engine's own.
-    Returns {"written": {key: [paths]}, "deleted": [paths removed], "failed": {key: Damaged}}.
-    """
     write = write or store.write_raw
     remove = remove or store.remove_raw
     written, deleted, failed = {}, set(), {}
@@ -183,11 +158,8 @@ def unpack_into(dest, head, docs, keys=None, write=None, remove=None):
     return {"written": written, "deleted": removed, "failed": failed}
 
 
-# --- the strays the next save may adopt -------------------------------------------------------------
-
 def strays_for_save(home, base=None):
-    """[[slot id, version]] of the stray documents the next save of this folder may adopt into
-    "free". `base` is this folder's base.json (read from the folder when not given)."""
+    """[[slot id, version]] of the stray documents the next save of this folder may adopt into "free"."""
     if base is None:
         base = syncstate.read_base(home, damaged_as_missing=True)
     found = syncload.read_strays(home)

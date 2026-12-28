@@ -1,7 +1,4 @@
-"""The learner's settings and the learner's own fields: what each may hold, and how one is stored.
-
-The `set` command and the replay of another device's sitting (replay.py) both store through `apply`.
-"""
+"""The learner's settings and the learner's own fields: what each may hold, and how one is stored."""
 
 from . import clock
 from . import constants as C
@@ -12,12 +9,12 @@ QUIZ_STYLES = ("sheet", "one")
 MATH_STYLES = ("latex", "plain")
 UTC_OFFSET_RANGE = C.UTC_OFFSET_RANGE
 INTERESTS_KEPT = 8
-NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, goal, target, tz
+NOTHING = ("", "none", "null")
 
 SETTING_KEYS = C.SETTING_KEYS
 LEARNER_SETTINGS = C.LEARNER_SETTINGS
 LEARNER_WORDS = ("name", "goal", "interests")          # `set` reads these from a file
-# A record may still hold one of these; it is never shown or set.
+# A record may still hold one of these.
 RETIRED_SETTINGS = ("engine_profile",)
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
@@ -91,10 +88,7 @@ def in_range(key, value, limits):
     return value
 
 
-# --- the time zone and the fixed offset ----------------------------------------------------
-
 def zone_offset_minutes(name, now):
-    """Minutes east of UTC right now in an IANA zone, or None if the zone cannot be used here."""
     if clock.ZoneInfo is None:
         return None
     try:
@@ -118,7 +112,7 @@ def bad_zone(name):
 
 
 def zone_data():
-    """Whether any IANA zone can be looked up here. UTC is in every copy of the data."""
+    """UTC is in every copy of the time-zone data."""
     if clock.ZoneInfo is None:
         return False
     try:
@@ -128,11 +122,9 @@ def zone_data():
         return False
 
 
-# --- storing one setting -------------------------------------------------------------------
-
 def apply(home, state, key, value, now):
-    """Store and commit one setting or learner field, already checked by `clean`. Setting a time zone also stores
-    its current offset, which the clock reads where zone data is missing."""
+    """The value must already be checked by `clean`. Setting a time zone also stores its current offset, which the
+    clock reads where zone data is missing."""
     zone = (state.get("settings") or {}).get("tz")
     if key == "utc_offset_minutes" and zone and zone_offset_minutes(zone, now) is not None:
         raise EttaError("E_BAD_SETTING", "The time zone %r is set and decides the local day, so an offset "
@@ -156,10 +148,7 @@ def change(home, state, cur, key, value, now):
     return out
 
 
-# --- a new record --------------------------------------------------------------------------
-
 def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now):
-    """What `init` starts a record with: (settings, learner fields, warnings)."""
     settings = {"daily_goal_minutes": clean(cur, "daily_goal_minutes", goal_minutes),
                 "days_per_week": clean(cur, "days_per_week", days_per_week)}
     warnings = []
@@ -184,7 +173,6 @@ def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now)
 
 
 def profile_interests(profile, warnings):
-    """The interests in a profile file, as a list. Anything changed or left out is reported in `warnings`."""
     given = profile.get("interests")
     change_words = "To change the list: set interests --file <file>."
     if given is None:
@@ -206,7 +194,6 @@ def profile_interests(profile, warnings):
 
 
 def interests_from(data, path):
-    """The interests in `data`, the parsed JSON of a `set interests --file` file."""
     if isinstance(data, dict):
         for key in ("interests", "value"):
             if key in data:

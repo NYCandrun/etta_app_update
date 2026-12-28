@@ -49,10 +49,9 @@ TAIL_SCAN_DAY_FILES = 3
 LOCK_FILE = ".etta-lock"
 LOCK_WAIT_SECONDS = 2.0
 LOCK_RETRY_SECONDS = 0.02
-LOCK_ABANDONED_SECONDS = 60.0    # a lock older than this was left by a command that died
+LOCK_ABANDONED_SECONDS = 60.0
 # While this file exists, the folder holds only part of a record and load refuses it (begin_import).
 IMPORT_MARK_FILE = ".etta-importing"
-# Lists the files an unfinished import is adding (begin_import_journal).
 IMPORT_JOURNAL_FILE = ".etta-import-journal"
 QUIZ_LOOKBACK_DAYS = constants.QUIZ_LOOKBACK_DAYS
 # The most a sealed text may unpack to. A pending quiz can come from an imported export, so it is not trusted.
@@ -83,8 +82,8 @@ _DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}\.jsonl$")
 # --- finding and creating a home ----------------------------------------------
 
 def discover(roots):
-    """The Etta homes among each root, root/Etta and the root's subfolders. When there are none, the folders with an
-    unfinished import instead, so that the tutor does not start a new record there."""
+    """When there are no Etta homes, the folders with an unfinished import are returned instead, so that the tutor
+    does not start a new record there."""
     homes = []
     seen = set()
     for root in roots:
@@ -152,7 +151,6 @@ def _homes_among(folders, seen):
 
 
 def _cut_short_among(folders, seen):
-    """The folders with an unfinished import. They hold only part of a record, so no details are read from them."""
     found = []
     for folder in folders:
         real = os.path.realpath(folder)
@@ -201,8 +199,8 @@ def _record_without_marker(folder):
 
 
 def _record_in_history(folder):
-    """The state rebuilt from the history alone, or None when it has no whole-state ("full") event. That test rules out
-    another program's history/ folder, and a working copy with only the newest day file."""
+    """None when the history has no whole-state ("full") event. That test rules out another program's history/ folder,
+    and a working copy with only the newest day file."""
     events, _ = _read_history(folder)
     if not any(event.get("full") and isinstance(_as_dict(event.get("patch")).get("schema_version"), int)
                for event in events):
@@ -235,7 +233,6 @@ def _restore_marker(home, snapshot=None):
 
 
 def probe(home):
-    """Try a write, a rename and a read-back in this folder, and leave nothing behind."""
     result = {"writable": False, "atomic_rename": False, "detail": ""}
     created = not os.path.isdir(home)
     tmp = os.path.join(home, ".etta-probe.tmp")
@@ -299,7 +296,7 @@ def new_state(settings, learner, now):
         "onboarding": {"complete": False, "placement": None},
         "concepts": {},
         "xp": {"total": 0, "modules": [], "domains": [], "projects": []},
-        # previous_active: the study day before last_active, for a greeting after today's first change.
+        # previous_active: the study day before last_active
         "streak": {"current": 0, "longest": 0, "last_active": None, "previous_active": None},
         "activity": {"seconds": {}, "last_event_at": None, "last_event_kind": None},
         "projects": {},
@@ -307,8 +304,7 @@ def new_state(settings, learner, now):
 
 
 def new_folder_id(now):
-    """An id that tells apart the events written in two copies of one record (_new_origin). It is made from the time
-    alone, so that a run with a fixed clock (ETTA_NOW) can be repeated exactly."""
+    """The id is made from the time alone, so that a run with a fixed clock (ETTA_NOW) can be repeated exactly."""
     return "f" + _compact_time(now)
 
 
@@ -317,7 +313,6 @@ def _compact_time(when):
 
 
 def init_home(home, settings, learner, now=None):
-    """Returns the fresh state; state["_dirty"] lists the files written."""
     now = now or clock.now()
     _refuse_unfinished_import(home)
     marker_path = os.path.join(home, constants.MARKER_FILE)
@@ -354,7 +349,7 @@ def init_home(home, settings, learner, now=None):
 # --- concept rows ---------------------------------------------------------------
 
 def row(state, cid):
-    """The concept's row with every default filled in. A copy: change it, then call set_row."""
+    """A copy: change it, then call set_row."""
     out = copy.deepcopy(ROW_DEFAULTS)
     out.update(copy.deepcopy(_as_dict(_as_dict(state.get("concepts")).get(cid))))
     return out
@@ -394,7 +389,6 @@ def merge_mistakes(new, old):
 
 
 def mistake_sources(mistake):
-    """The quiz answers this mistake was seen in, the example's first. A mistake from a project review has none."""
     shown = mistake.get("source")
     return ([shown] if shown else []) + list(mistake.get("also") or [])
 
@@ -412,10 +406,9 @@ def mistake_count(mistake):
 # --- loading and recovery -------------------------------------------------------
 
 def load(home, finishing_import=False):
-    """The learner's state: the best surviving copy, brought up to date with the history events it lacks.
-
-    Keys that start with "_" say what was recovered and what the next save must repair. The only file a load writes is
-    a missing marker. Only the import passes `finishing_import`: it must load the unfinished folder to complete it."""
+    """Keys that start with "_" say what was recovered and what the next save must repair. The only file a load
+    writes is a missing marker. Only the import passes `finishing_import`: it must load the unfinished folder to
+    complete it."""
     if not finishing_import:
         _refuse_unfinished_import(home)
     marker_path = os.path.join(home, constants.MARKER_FILE)
@@ -501,7 +494,6 @@ def _restore_missing_marker(home, marker_path):
 
 
 def _best_copy(home):
-    """(state, the file it came from or "history")."""
     for rel in [STATE_FILE, BAK_FILE] + _backup_paths(home):
         state = _read_snapshot(os.path.join(home, rel))
         if state is not None:
@@ -520,7 +512,6 @@ def _best_copy(home):
 
 
 def _events_after_snapshot(home, state, source):
-    """(the events to apply to the copy read from `source`, the highest seq found in the history)."""
     if source == "history":
         return [], state["seq"]     # _rebuilt has already read every event
     tail, last_logged_seq = _read_tail(home, state["seq"], _mtime(os.path.join(home, source)))
@@ -531,8 +522,7 @@ def _events_after_snapshot(home, state, source):
 
 
 def _note_recovery(state, source, tail, last_logged_seq):
-    """Note in the state's "_" keys what the load recovered. "_history_behind" makes the next save record the whole
-    state, so that the history can rebuild it again."""
+    """"_history_behind" makes the next save record the whole state, so that the history can rebuild it again."""
     if last_logged_seq > state["seq"]:
         # Changes after a gap in the log cannot be applied, but the next save must take a seq above theirs.
         state["_log_gap"] = {"after_seq": state["seq"], "unapplied": last_logged_seq - state["seq"]}
@@ -550,8 +540,8 @@ def _note_recovery(state, source, tail, last_logged_seq):
 
 
 def _warn_if_history_unreadable(home, state):
-    """Warn when the newest day file cannot be read. The load goes on, since refusing would lock the learner out over
-    one file, but _refuse_if_logged refuses the next save."""
+    """The load goes on, since refusing would lock the learner out over one file, but _refuse_if_logged refuses the
+    next save."""
     unreadable = _unreadable_day_file(home)
     if unreadable:
         state.setdefault("_warnings", []).append(
@@ -562,8 +552,7 @@ def _warn_if_history_unreadable(home, state):
 
 
 def _first_gap(events, after):
-    """The last seq before the first gap in `events`, or None without a gap. They are in seq order and should go on
-    from `after`. A repeated seq is not a gap."""
+    """The last seq before the first gap in `events`, or None without a gap. A repeated seq is not a gap."""
     expected = after + 1
     for event in events:
         if event["seq"] > expected:
@@ -591,8 +580,7 @@ def _current_curriculum():
 
 
 def _curriculum_change(state):
-    """{"from", "to"} when the state was last saved with another curriculum, else None. A newer version of the same
-    curriculum gives None, or two devices would keep undoing each other's upgrade."""
+    """A newer version of the same curriculum gives None, or two devices would keep undoing each other's upgrade."""
     stored = state.get("curriculum")
     current = _current_curriculum()
     if isinstance(stored, dict) and stored.get("id") == current["id"]:
@@ -611,7 +599,7 @@ def rebuild(home):
 
 
 def _rebuilt(home):
-    """The state rebuilt from the history alone, still in the data format the history was written in."""
+    """The state is still in the data format the history was written in."""
     events, highest = _read_history(home)
     if not events:
         raise EttaError("E_STATE_UNRECOVERABLE",
@@ -641,7 +629,6 @@ def _state_from(events):
 
 
 def state_before(home, seq):
-    """The state just before event `seq`, or None when the history here cannot tell it."""
     events, _ = _read_history(home)
     earlier = [event for event in events if event["seq"] < seq]
     if not earlier or earlier[-1]["seq"] != seq - 1:
@@ -672,8 +659,7 @@ def _missing_events(events):
 
 
 def _refuse_newer_schema(record):
-    """Raise E_NEWER_SCHEMA for a record in a newer data format. A record that cannot be read passes: other checks deal
-    with damage."""
+    """A record that cannot be read passes: other checks deal with damage."""
     version = record.get("schema_version") if isinstance(record, dict) else None
     if isinstance(version, int) and version > constants.SCHEMA_VERSION:
         raise EttaError("E_NEWER_SCHEMA",
@@ -683,8 +669,7 @@ def _refuse_newer_schema(record):
 
 
 def _refuse_unread_schema(state):
-    """Raise for a state in a data format this version does not read. Not for the marker: it is written after the
-    state, so its format may be older."""
+    """Not for the marker: it is written after the state, so its format may be older."""
     _refuse_newer_schema(state)
     _refuse_older_schema(state)
 
@@ -700,8 +685,6 @@ def _refuse_older_schema(state):
 
 
 def refuse_older_schema(home):
-    """Raise E_OLDER_SCHEMA for a home in an older data format. Called for every command but doctor and selfcheck,
-    because some never load the state."""
     marker = _read_json(os.path.join(home, constants.MARKER_FILE))
     if isinstance(marker, dict) and _is_format(marker.get("schema_version")) and not older_schema(marker):
         return
@@ -714,7 +697,6 @@ def older_schema(record):
 
 
 def older_schema_error(what, version, go_on, say):
-    """`what` names the record at the start of a sentence, `go_on` says how to start again, `say` is for the learner."""
     return EttaError(
         "E_OLDER_SCHEMA",
         "%s was made by an earlier version of Etta (data format %d), and this version does not read it "
@@ -815,7 +797,6 @@ def _lines_in(path):
 
 
 def line_events(lines):
-    """For each line (bytes) that is not blank: its event, or None when it is torn or damaged."""
     for line in lines:
         if not line.strip():
             continue
@@ -827,7 +808,7 @@ def line_events(lines):
 
 
 def _tells_its_change(event):
-    """Whether the event has its patch. A line without one is damaged: its change is lost, but its seq stays taken."""
+    """A line without a patch is damaged: its change is lost, but its seq stays taken."""
     return isinstance(event.get("patch"), dict)
 
 
@@ -845,8 +826,8 @@ def check_history(home, seq):
 
 
 def history_holes(home):
-    """The gaps in the history: [[first seq lost, last], ...]. `rebuild --apply` repairs them by saving a whole-state
-    event."""
+    """The gaps in the history since its last whole-state event: [[first seq lost, last], ...]. `rebuild --apply`
+    repairs them by saving a whole-state event."""
     return _holes_in(_event_numbers(home)[0])
 
 
@@ -879,7 +860,6 @@ def _holes_in(events):
 
 
 def history_counts(events, seq):
-    """check_history's counts for event_number pairs, and "newest", the highest number held (-1 for none)."""
     events = sorted(events, key=lambda event: event[0])
     last = seq if type(seq) is int else -1
     told = [number for number, full in events if full is not None]
@@ -901,10 +881,8 @@ def _read_history(home):
 
 
 def _read_tail(home, newer_than, snapshot_mtime):
-    """(events after seq `newer_than`, in seq order; the highest seq seen).
-
-    Reads the newest day files and any modified after `snapshot_mtime`, or every file when that is None: a date that
-    moved back or a slow synced folder can put a new event in an older file."""
+    """Reads the newest day files and any modified after `snapshot_mtime`, or every file when that is None: a date
+    that moved back or a slow synced folder can put a new event in an older file."""
     files = _history_files(home)
     chosen = set(files[-TAIL_SCAN_DAY_FILES:])
     for path in files:
@@ -982,9 +960,8 @@ def _apply_event(state, event):
 
 
 def _make_patch(base, new):
-    """The changes from `base` to `new`, for _apply_event. A section with any change is recorded whole, except
-    "concepts" and the activity's "seconds", which grow long: only their changed entries are recorded, with None for a
-    removed one."""
+    """A section with any change is recorded whole, except "concepts" and the activity's "seconds", which grow long:
+    only their changed entries are recorded, with None for a removed one."""
     patch = {"concepts": _changed_entries(base.get("concepts"), new.get("concepts"))}
     for key in sorted(set(base) | set(new)):
         if key in _NOT_IN_PATCH or key == "concepts":
@@ -1053,7 +1030,7 @@ def replay_origin(original_time, origin=None, quiz_id=None):
 
     `original_time` becomes "replayed_from"; ISO text is kept as given, to equal the original event's "at". `origin`
     is the original event's, so that a later replay can tell whether the action is already saved. `quiz_id` is the
-    quiz's id in the original sitting."""
+    quiz's id in the earlier sitting: the quiz may get a new id here."""
     stamp = _origin_text(original_time)
     _REPLAY_ORIGIN.append((stamp, origin, quiz_id))
     try:
@@ -1087,7 +1064,7 @@ def _origin_text(original_time):
 
 
 def record_curriculum_upgrade(home, state, now=None):
-    """Save the curriculum change load() noticed, as a separate event. For `open`, which otherwise writes nothing."""
+    """For `open`, which otherwise writes nothing."""
     if not state.get("_curriculum_changed"):
         return None
     now = now or clock.now()
@@ -1135,8 +1112,7 @@ def _log_curriculum_upgrade(home, state, now):
 
 
 def _update_marker(home, **notes):
-    """Set `notes` in the marker file. A failed write is ignored, since the state is what counts. Returns the paths
-    written."""
+    """A failed write is ignored, since the state is what counts."""
     path = os.path.join(home, constants.MARKER_FILE)
     marker = _read_json(path)
     if not isinstance(marker, dict) or all(marker.get(key) == value for key, value in notes.items()):
@@ -1163,8 +1139,8 @@ def wrong_kinds(state, breaking=False):
 
 
 def _refuse_wrong_kinds(state):
-    """Raise when a change puts a value of the wrong kind in the state. One that was there when the record was loaded
-    does not stop the save, since a later change may repair it."""
+    """A wrong value that was there when the record was loaded does not stop the save, since a later change may repair
+    it."""
     found = shape.wrong_values(_without_transient(state))
     if not found:
         return
@@ -1182,8 +1158,8 @@ def _refuse_wrong_kinds(state):
 
 
 def _the_value_itself(problem, value):
-    """A key that tells two wrong values apart. The problem sentence from shape cannot: it calls every table "a table"
-    and cuts long text."""
+    """The problem sentence from shape cannot tell two wrong values apart: it calls every table "a table" and cuts
+    long text."""
     try:
         told = json.dumps(value, sort_keys=True, default=repr)
     except (TypeError, ValueError):
@@ -1205,7 +1181,6 @@ def _save(home, state, event_type, payload, now):
         return _save_held(home, state, event_type, payload, now)
 
 
-# The tokens in the lock files this process holds for a whole command (writer).
 _HELD_LOCKS: Set[bytes] = set()
 
 
@@ -1264,7 +1239,6 @@ def _save_lock(home):
 
 
 def _take_lock(home):
-    """Returns the text written in the lock file, or None when the save goes ahead without one."""
     path = os.path.join(home, LOCK_FILE)
     token = ("%d %s\n" % (os.getpid(), os.urandom(8).hex())).encode("ascii")
     try:
@@ -1313,8 +1287,7 @@ def _busy_saving():
 
 
 def _lock_age(path):
-    """The lock's age in seconds, or None when it is gone. A time in the future counts as age too, or a lock made under
-    a wrong clock would stay forever."""
+    """A time in the future counts as age too, or a lock made under a wrong clock would stay forever."""
     stamp = _mtime(path)
     return None if stamp is None else abs(time.time() - stamp)
 
@@ -1343,8 +1316,7 @@ def _date_as_abandoned(path):
 
 
 def refuse_if_stale(home, state):
-    """Raise E_BUSY when another command has saved since `state` was loaded. For a command that writes another file
-    before its commit, in case `writer` could not take the lock."""
+    """For a command that writes another file before its commit, in case `writer` could not take the lock."""
     _wait_for_lock(home)
     _refuse_if_logged(home, int(state.get("seq") or 0) + 1)
 
@@ -1368,8 +1340,8 @@ def load_unfinished(home):
 
 
 def refuse_while_load_unfinished(home):
-    """Raise when a load of the shared record is only partly moved into the folder. A change saved now would be lost
-    when `sync next` finishes the move, or would stop it from finishing."""
+    """A change saved while a load is only partly moved in would be lost when `sync next` finishes the move, or would
+    stop it from finishing."""
     if load_unfinished(home):
         raise EttaError(SYNC_LOAD_UNFINISHED,
                         "The shared record was being moved into this folder when a sync command was interrupted, "
@@ -1398,8 +1370,7 @@ def _refuse_if_logged(home, seq):
 
 
 def _save_held(home, state, event_type, payload, now, origin=None):
-    """Save the state. The caller holds the lock and has called _refuse_wrong_kinds. `origin` is given when the event
-    repeats an earlier one. Returns the paths written.
+    """The caller holds the lock and has called _refuse_wrong_kinds.
 
     Once the history line is written the change is saved: the next load applies it to the older state.json. So every
     check that can refuse the save comes before that line, and state.json is written after it."""
@@ -1490,7 +1461,6 @@ def _warn_if_day_file_is_new(home, state, snapshot, history_rel):
 
 
 def repeated_seqs(home):
-    """Seqs that more than one event carries: two commands saved at once."""
     seen, repeated = set(), []
     for path in _history_files(home):
         for event in _events_in(path):
@@ -1513,7 +1483,6 @@ def _newest_day_file(home):
 
 
 def _unreadable_day_file(home):
-    """(the newest day file's relative path, the error) when it is there and cannot be opened, else None."""
     newest = _newest_day_file(home)
     if newest is None or not os.path.isfile(newest):
         return None
@@ -1556,8 +1525,8 @@ def _holds_event(path, event):
 
 
 def _keep_safety_copies(home, local_date, new_data):
-    """Write state.json.bak and, when there is none yet, the day's backup. A failure does not stop the save: returns
-    [(relative path, the error)] for each copy not written."""
+    """A copy that cannot be written does not stop the save: returns [(relative path, the error)] for each copy not
+    written."""
     old_data = None
     state_path = os.path.join(home, STATE_FILE)
     if _read_snapshot(state_path) is not None:   # never let a damaged file replace a good copy
@@ -1585,8 +1554,7 @@ def _keep_safety_copies(home, local_date, new_data):
 
 
 def safety_copies(home):
-    """The condition of state.json.bak and the backups, for `doctor`. A missing copy is not damage: a new folder or a
-    working copy may have none."""
+    """A missing copy is not damage: a new folder or a working copy may have none."""
     bak = os.path.join(home, BAK_FILE)
     previous = "missing" if not os.path.lexists(bak) else "ok" if _read_snapshot(bak) is not None else "damaged"
     backups = _backup_paths(home)
@@ -1721,14 +1689,13 @@ def minutes_on(state, date_str):
 # --- the pending quiz and quiz records ----------------------------------------------
 
 def read_pending(home):
-    """The quiz in progress, or None when there is none or its file is unreadable (pending_damaged tells the two
-    apart)."""
+    """None when there is no quiz in progress or its file is unreadable (pending_damaged tells the two apart)."""
     pending = _read_json(os.path.join(home, PENDING_FILE))
     return pending if isinstance(pending, dict) else None
 
 
 def pending_damaged(home):
-    """Whether the file exists but cannot be read. Its answers are lost, and the caller must not report "no quiz"."""
+    """When the file is damaged its answers are lost, and the caller must not report "no quiz"."""
     path = os.path.join(home, PENDING_FILE)
     if not os.path.isfile(path):
         return False
@@ -1744,12 +1711,11 @@ def write_pending(home, obj):
 
 
 def clear_pending(home, state=None):
-    """Returns the paths deleted. With `state`, the next commit also returns them under "removed"."""
+    """With `state`, the next commit also returns the deleted paths under "removed"."""
     return _delete(home, PENDING_FILE, state)
 
 
 def remove_file(home, relpath, state=None):
-    """Delete a learner-facing file, with the path rules of write_text and the reply of clear_pending."""
     return _delete(home, _learner_path(home, relpath), state)
 
 
@@ -1802,8 +1768,7 @@ def save_quiz_record(home, record: typed.QuizRecord):
 
 
 def quiz_id_order(quiz_id):
-    """The sort key for the order quizzes were opened in. A second quiz with the same id ends in "-2", and as text
-    "-10" comes before "-2"."""
+    """A second quiz with the same id ends in "-2", and as text "-10" comes before "-2"."""
     head, dash, last = quiz_id.rpartition("-")
     if dash and head.count("-") >= 3 and last.isascii() and last.isdigit():
         return (head, int(last))
@@ -1916,8 +1881,7 @@ _QUIZ_SCORE_NUMBERS = ("correct", "total", "percent")
 
 
 def quiz_record_fault(record, quiz_id):
-    """What is wrong with this record, in a few words, or None. Unknown fields are allowed, since a newer engine may add
-    some."""
+    """Unknown fields are allowed, since a newer engine may add some."""
     if not isinstance(record, dict):
         return "the file is cut short or does not hold a quiz record"
     if record.get("quiz_id") != quiz_id:
@@ -1951,7 +1915,7 @@ def quiz_record_fault(record, quiz_id):
 
 
 def quiz_record_problem(home, quiz_id):
-    """None, "missing" (no damage by itself: a working copy holds only the records it needs) or "unreadable"."""
+    """"missing" is no damage by itself: a working copy holds only the records it needs."""
     try:
         path = os.path.join(home, _quiz_record_path(quiz_id))
     except EttaError:
@@ -1996,7 +1960,6 @@ def _quiz_record_path(quiz_id):
 # --- learner-facing files -------------------------------------------------------------
 
 def write_text(home, relpath, text):
-    """For a learner-facing file (notes, report, chart). Returns its relative path."""
     rel = _learner_path(home, relpath)
     try:
         _write_file(os.path.join(home, *rel.split("/")), text.encode("utf-8"))
@@ -2013,7 +1976,6 @@ def _learner_path(home, relpath):
 
 
 def _inside_home(home, relpath):
-    """The cleaned relative path, or None when it is empty, absolute, climbs out with ".." or leaves through a link."""
     rel = str(relpath).replace("\\", "/")
     parts = [part for part in rel.split("/") if part not in ("", ".")]
     absolute = rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) is not None
@@ -2034,8 +1996,8 @@ def _bad_path(relpath):
 # --- the raw writer: files copied in whole, with their own times ------------------------
 
 def write_raw(home, relpath, data_bytes, mtime_ns):
-    """Write a file exactly as given, the engine's own included. `mtime_ns` is whole nanoseconds since 1970 (an integer
-    or its text), or None for the time of writing. Returns the relative path."""
+    """Write a file exactly as given, the engine's own included. `mtime_ns` is whole nanoseconds since 1970 (an
+    integer or its text), or None for the time of writing."""
     rel = _raw_path(home, relpath)
     if not isinstance(data_bytes, (bytes, bytearray, memoryview)):
         raise TypeError("write_raw needs the file's bytes, not %s" % type(data_bytes).__name__)
@@ -2053,7 +2015,6 @@ def write_raw(home, relpath, data_bytes, mtime_ns):
 
 
 def remove_raw(home, relpath):
-    """Delete one file, with the path rules of write_raw. An emptied folder stays."""
     rel = _raw_path(home, relpath)
     path = os.path.join(home, *rel.split("/"))
     if not os.path.lexists(path):
@@ -2097,7 +2058,6 @@ def _write_file_at(path, data, mtime_ns):
         try:
             os.replace(tmp, path)
         except OSError:
-            # Some synced or bridged folders refuse a rename over an existing file.
             with open(path, "wb") as handle:
                 handle.write(data)
                 _flush(handle)
@@ -2120,7 +2080,8 @@ def _keep_one_leftover(tmp, fixed):
 # --- an import in progress ----------------------------------------------------------------
 
 def begin_import_journal(home, journal):
-    """Write the list of files an import is about to add. The folder still loads while only the list is there."""
+    """Write the list of the files an import is about to add (transfer._journal_for). The folder still loads while
+    only this list is there."""
     try:
         _write_file(os.path.join(home, IMPORT_JOURNAL_FILE),
                     _pretty_json(dict(journal, app="Etta", kind="import-journal")))
@@ -2129,8 +2090,7 @@ def begin_import_journal(home, journal):
 
 
 def import_journal(home):
-    """The list begin_import_journal wrote, or None when there is none. {} when it cannot be read, since the file still
-    shows that an import began."""
+    """None when there is no list. {} when it cannot be read, since the file still shows that an import began."""
     path = os.path.join(home, IMPORT_JOURNAL_FILE)
     if not os.path.lexists(path):
         return None
@@ -2154,7 +2114,7 @@ def begin_import(home, note):
 
 
 def unfinished_import(home):
-    """The note begin_import left, None when there is none, or {} when it cannot be read."""
+    """None when there is no note, or {} when it cannot be read."""
     path = os.path.join(home, IMPORT_MARK_FILE)
     if not os.path.lexists(path):
         return None
@@ -2162,7 +2122,7 @@ def unfinished_import(home):
 
 
 def end_import(home):
-    """Remove the mark begin_import left. Call this only after the import's own event is saved."""
+    """Call this only after the import's own event is saved."""
     _delete(home, IMPORT_MARK_FILE, None)
 
 

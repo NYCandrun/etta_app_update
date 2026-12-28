@@ -39,7 +39,6 @@ def _run(command, cwd):
 
 
 def main(argv=None, scripts_dir=SCRIPTS_DIR, run=_run, installed=_installed, say=print):
-    """`run`, `installed` and `say` are parameters so that the tests can replace mypy."""
     argv = sys.argv[1:] if argv is None else argv
     if argv:
         say("usage: python3 -B tools/typecheck.py    (it takes no arguments)")

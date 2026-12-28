@@ -1,9 +1,5 @@
-"""Tests of the sync commands other than `sync next` (synccmds.py), and of every move between the ways of
-keeping a record.
-
-Each move is played end to end: the command, then every step it prints, carried out by sync_driver.Tutor
-against the stand-in store.
-"""
+"""Tests of the sync commands other than `sync next` (synccmds.py), and of every move between the ways of keeping a
+record."""
 
 import copy
 import json
@@ -33,7 +29,6 @@ _PARSE_SYNC_NEXT = D.parse_command
 
 
 def parse_any(text, values):
-    """The driver's parser, which also takes the `sync verify --saved ...` commands verify prints."""
     if text.split()[:2] == ["sync", "verify"]:
         out = _PARSE_SYNC_NEXT("sync next" + text.strip()[len("sync verify"):], values)
         out["_verify"] = True
@@ -42,8 +37,6 @@ def parse_any(text, values):
 
 
 class Tutor(D.Tutor):
-    """The driver's tutor, which also follows the reads `sync verify` prints."""
-
     def call(self, kwargs):
         if kwargs.get("_verify"):
             return synccmds.verify(self.home, saved=kwargs.get("saved"), cursor=kwargs.get("cursor"),
@@ -77,13 +70,12 @@ class Careless(Tutor):
             self.writes += 1
             report = D.parse_command(
                 step["then"], lambda words: str(version_of(answer, re.search(r"for (\S+)$", words).group(1))))
-            self.call(report)               # prints the next step, which is never carried out
+            self.call(report)
             return self.call(report)
         return Tutor._write(self, step)
 
 
 def carried(home):
-    """{path: SHA-256} of every file the record carries, without the views."""
     out = {}
     for key, entries in partkeys.carried_files(home)["parts"].items():
         if key == partkeys.VIEWS:
@@ -104,7 +96,6 @@ def head_of(fake, rec):
 
 
 def entries_in(fake):
-    """{record id: learner's name} of the directory entries the page holds."""
     return dict((path.split("/")[1], doc["data"].get("name")) for path, doc in fake.documents("etta/").items()
                 if len(path.split("/")) == 2)
 
@@ -127,8 +118,6 @@ def rewrite_history(home):
 
 
 class MovesTest(unittest.TestCase):
-    """Ada, whose computer folder is linked to a record in the page and saved once."""
-
     def setUp(self):
         patcher = mock.patch.object(D, "parse_command", parse_any)
         patcher.start()
@@ -162,7 +151,6 @@ class MovesTest(unittest.TestCase):
         return last
 
     def twin(self, name="Twin"):
-        """An unlinked copy of Ada's folder as it is now."""
         path = os.path.join(self.tmp, name)
         shutil.copytree(self.home, path, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
         return path
@@ -173,7 +161,6 @@ class MovesTest(unittest.TestCase):
             self.assertEqual(first, carried(other))
 
     def assertStoreHolds(self, home, name="Ada"):
-        """A fresh chat loading the record now gets exactly what `home` holds. Returns the chat's tutor."""
         where = os.path.join(self.tmp, "reader-%d" % len(self.fake.surfaces))
         reader = self.phone("reader-%d" % len(self.fake.surfaces), when=self.at(900), choose=name)
         self.assertEqual(reader.start(slug=self.fake.slug, root=where)["step"], "ready")
@@ -181,8 +168,6 @@ class MovesTest(unittest.TestCase):
         return reader
 
     def link_record(self, tutor, choose=None, expect_ask=None):
-        """Run `sync link --record`, follow its load to "ready", then run it again (with the learner's choice
-        when asked). Returns (the comparison, the last step)."""
         first = synccmds.link(tutor.home, self.fake.slug, record=self.rec, surface="code", now=tutor.now)
         self.assertEqual(first["after_ready"], "sync link --slug %s --record %s" % (self.fake.slug, self.rec))
         loaded = tutor.follow(first)
@@ -205,8 +190,6 @@ class MovesTest(unittest.TestCase):
         self.assertIsNone(syncstate.apply_pending(tutor.home))
         return comparison, last
 
-
-# --- a folder linked to a new record ----------------------------------------------------------------
 
 class NewRecord(MovesTest):
 
@@ -290,8 +273,6 @@ class NewRecord(MovesTest):
             synccmds.link(ben, self.fake.slug, record=self.rec, now=self.at(5))
         self.assertEqual(caught.exception.code, "E_USAGE")
 
-
-# --- joining a folder that has history --------------------------------------------------------------------
 
 class Joining(MovesTest):
 
@@ -410,7 +391,6 @@ class Joining(MovesTest):
         self.assertSameRecord(self.home, twin)
 
     def test_a_linked_folder_with_no_history_in_common_is_joined_again_and_asks(self):
-        # As if the record were replaced by a folder of the same learner rebuilt from an old export.
         twin = self.twin()
         D.note(twin, "Rebuilt from an old export.", self.at(20))
         rewrite_history(twin)
@@ -418,7 +398,6 @@ class Joining(MovesTest):
         tutor.follow(synccmds.link(twin, self.fake.slug, record=self.rec, now=self.at(30)))
         tutor.follow(synccmds.link(twin, self.fake.slug, record=self.rec, choose=syncjoin.KEEP_FOLDER,
                                    now=self.at(31)))
-        # The computer is still linked, but its note cannot go on top of that record.
         self.computer.now = self.at(40)
         D.note(self.home, "On the computer.", self.at(40))
         field, last = self.computer.save_recorded()
@@ -482,8 +461,6 @@ class Joining(MovesTest):
         self.assertStoreHolds(ben, name="Ben")
 
 
-# --- the shared record into an empty folder on a computer --------------------------------------------
-
 class CopyOnComputer(MovesTest):
 
     def test_an_empty_folder_gets_the_whole_record_and_is_linked(self):
@@ -517,12 +494,9 @@ class CopyOnComputer(MovesTest):
         self.assertEqual(caught.exception.code, "E_USAGE")
 
 
-# --- unlinking -------------------------------------------------------------------------------------------
-
 class Unlinking(MovesTest):
 
     def unlink_all(self, tutor, keep):
-        """Run `sync unlink`. If it prints a save, follow that to "ready" and run the command again."""
         out = synccmds.unlink(tutor.home, keep=keep, now=tutor.now)
         if "step" in out:
             self.assertEqual(out["after_ready"], "sync unlink --keep %s" % keep)
@@ -585,7 +559,6 @@ class Unlinking(MovesTest):
                       out["say"])
 
     def test_both_to_shared_only_says_the_folder_is_a_snapshot(self):
-        # The folder is called a snapshot only once `sync verify` has checked the head it is based on.
         self.computer.now = self.at(10)
         self.assertEqual(self.computer.closing()["step"], "ready")
         self.assertEqual(self.computer.verify()["step"], "ready")
@@ -595,7 +568,6 @@ class Unlinking(MovesTest):
         self.assertNotIn("only_here", out)
 
     def assertKeepTheFolder(self, out):
-        """Check the reply of an unlink that could not confirm what the shared record holds."""
         self.assertIsNone(out["lacking"])
         self.assertNotIn("holds everything", out["say"])
         self.assertNotIn("or delete", out["say"])
@@ -668,7 +640,6 @@ class Unlinking(MovesTest):
         self.assertKeepTheFolder(synccmds.unlink(self.home, keep=synccmds.KEEP_SHARED, now=self.at(6)))
 
     def test_files_kept_on_this_device_only_are_named_and_the_folder_is_not_called_deletable(self):
-        # Files over the size the shared record carries.
         os.makedirs(os.path.join(self.home, "projects", "alg_p01"))
         with open(os.path.join(self.home, "projects", "alg_p01", "my-report.pdf"), "wb") as handle:
             handle.write(b"r" * (C.PROJECT_FILE_MAX_BYTES + 1))
@@ -702,7 +673,6 @@ class Unlinking(MovesTest):
         self.assertEqual(len(out["files"]), 1)
         self.assertTrue(out["files"][0].startswith("exports/etta-sitting-"))
         self.assertIn(out["files"][0], out["say"])
-        # On a copy of the record, the sitting file brings the work back.
         self.computer.surface.clear_faults()
         target = os.path.join(self.tmp, "Later")
         tutor = self.laptop(target, self.at(60))
@@ -717,7 +687,6 @@ class Unlinking(MovesTest):
         self.computer.now = self.at(5)
         first = synccmds.unlink(self.home, keep=synccmds.KEEP_FOLDER, now=self.at(5))
         self.assertEqual(self.computer.follow(first)["step"], "ready")
-        # The learner studied on instead; a later unlink saves the new work first.
         self.note_and_save(self.computer, "Studied on.", self.at(60))
         D.note(self.home, "Just before unlinking.", self.at(70))
         self.computer.now = self.at(70)
@@ -732,8 +701,6 @@ class Unlinking(MovesTest):
         self.assertFalse(out["unlinked"])
         self.assertEqual(sorted(os.listdir(ben)), before)
 
-
-# --- sitting files and exports brought back ---------------------------------------------------------------
 
 class BringingBack(MovesTest):
 
@@ -857,8 +824,6 @@ class BringingBack(MovesTest):
     # --- whose sitting file it is ---------------------------------------------------------------------
 
     def someone_with_a_record(self, name, started):
-        """Another person's Etta folder, linked to a record in a page of their own and saved once.
-        Returns (the folder, their tutor)."""
         page = FakeStore()
         self.addCleanup(page.close)
         home = D.new_learner(os.path.join(self.tmp, name), name, started)
@@ -868,7 +833,6 @@ class BringingBack(MovesTest):
         return home, tutor
 
     def sitting_file_of(self, home, text, when):
-        """Record a note that the shared record lacks. Returns a sitting file with it, kept outside the folder."""
         D.note(home, text, when)
         out = synccmds.sitting_file(home, now=when + timedelta(minutes=1))
         self.assertEqual(out["kind"], "sitting")
@@ -888,7 +852,6 @@ class BringingBack(MovesTest):
         self.assertStoreHolds(self.home)
 
     def test_a_folder_that_has_not_loaded_the_newest_work_is_sent_to_load_first_and_is_then_asked_nothing(self):
-        # The phone's file goes on from a save the computer has not loaded yet.
         phone = self.phone()
         phone.start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox"))
         self.note_and_save(phone, "Saved from the bus.", self.at(62))
@@ -914,7 +877,7 @@ class BringingBack(MovesTest):
         self.assertStoreHolds(self.home)
 
     def test_a_sitting_file_of_a_learner_who_started_in_the_same_second_is_stopped_until_the_learner_says(self):
-        # The same start gives both learners one record id. Ben's file is offered in Ada's folder by mistake.
+        # The same start gives both learners one record id.
         ben, _tutor = self.someone_with_a_record("Ben", self.start)
         self.assertEqual(store.load(ben)["created_at"], store.load(self.home)["created_at"])
         kept = self.sitting_file_of(ben, "Ben prefers accounting examples.", self.at(3))
@@ -940,7 +903,6 @@ class BringingBack(MovesTest):
         self.assertEqual(notes_of(self.home), ["Ada likes diagrams."])
 
     def test_a_sitting_file_the_learner_says_is_theirs_is_adopted(self):
-        # The files cannot tell whether the sitting is Ada's or Ben's, so the learner's yes decides.
         ben, _tutor = self.someone_with_a_record("Ben", self.start)
         kept = self.sitting_file_of(ben, "Wants more word problems.", self.at(3))
         with self.assertRaises(EttaError):
@@ -969,7 +931,6 @@ class BringingBack(MovesTest):
         self.assertEqual(syncstate.aside_dirs(self.home), [])
 
     def test_the_learner_s_word_is_not_taken_for_an_export(self):
-        # An export carries its whole history, so the engine compares the two itself.
         twin = self.twin()
         zip_path = os.path.join(self.tmp, "ada.zip")
         transfer.export_zip(twin, zip_path, now=self.at(6))
@@ -981,8 +942,6 @@ class BringingBack(MovesTest):
         self.assertTrue(caught.exception.fix.endswith("Nothing was changed."), caught.exception.fix)
         self.assertEqual(carried(self.home), before)
 
-
-# --- sync verify ------------------------------------------------------------------------------------------
 
 class Verifying(MovesTest):
 
@@ -1110,7 +1069,6 @@ class Verifying(MovesTest):
         def phone_saves_before_the_head_is_read_again(step):
             if step.get("op") == "get" and step["code_args"]["path"] == syncids.head_path(self.rec) and not done:
                 done.append(step)
-                # What looked like damage was a save landing.
                 self.fake.put_document(path, sound["data"], version=sound["version"])
                 phone.follow(dict(field["step"], home=phone.home))
 
@@ -1124,14 +1082,11 @@ class Verifying(MovesTest):
         self.assertIsNone(last["verify"]["repair"])
 
 
-# --- work recorded into a part this device does not hold ---------------------------------------------------
-
 class HistoryNotUploaded(MovesTest):
     """A history week that fails its check on load is marked not held. Saves then leave that part of the
     record as it is, so what this device records in that week reaches no other device."""
 
     def week(self):
-        """(key, store path, document) of the newest history week of Ada's record."""
         head = head_of(self.fake, self.rec)
         key = sorted(key for key in head["parts"] if key.startswith(partkeys.LOG + "-"))[-1]
         path = syncids.slot_path(self.rec, head["parts"][key]["slots"][0][0])
@@ -1159,14 +1114,12 @@ class HistoryNotUploaded(MovesTest):
         told = [text for text in status["warnings"] if "in this folder only" in text]
         self.assertEqual(len(told), 1, status["warnings"])
         self.assertIn(syncpack.describe_key(key), told[0])
-        # There is still nothing a save can carry.
         phone.now = self.at(13)
         self.assertEqual(phone.next()["step"], "ready")
 
     def test_a_check_says_when_the_history_stops_short_of_the_record(self):
         phone, key, path, was = self.phone_without_the_week()
         self.note_and_save(phone, "Written on the phone.", self.at(11))
-        # The week's document is back as it was, without the note's line.
         self.fake.put_document(path, was["data"], version=was["version"])
         tablet = self.phone("tablet", when=self.at(20))
         self.assertEqual(tablet.start(slug=self.fake.slug, root=os.path.join(self.tmp, "tablet"))["step"], "ready")
@@ -1229,13 +1182,8 @@ class HistoryNotUploaded(MovesTest):
         self.assertEqual(last["verify"]["history"], {"events": 2, "short": 0, "holes": 0})
 
 
-# --- a quiz record that can no longer be read ---------------------------------------------------------------
-
 class DamagedQuizRecord(MovesTest):
-    """A save must not replace the shared record's copy of a quiz record with one that cannot be read."""
-
     def recorded_quiz(self):
-        """A quiz recorded and saved. Returns (the record's path in the folder, its bytes)."""
         quiz_id = D.quiz(self.home, self.at(2))
         self.computer.now = self.at(5)
         self.assertEqual(self.computer.next()["step"], "ready")
@@ -1296,7 +1244,6 @@ class DamagedQuizRecord(MovesTest):
         self.assertStoreHolds(self.home)
 
     def test_a_record_that_was_never_readable_in_the_shared_record_does_not_hold_the_week_back(self):
-        # The copy the record holds is the same damaged file.
         quiz_id = D.quiz(self.home, self.at(2))
         rel = [path for path in carried(self.home) if path.endswith("/%s.json" % quiz_id)][0]
         self.put(rel, b'{"quiz_id": "cut sho', self.at(3))
@@ -1310,8 +1257,6 @@ class DamagedQuizRecord(MovesTest):
         self.assertEqual(status["kept_shared"], [])
         self.assertStoreHolds(self.home)
 
-
-# --- a quiz in progress, and a record whose core was repaired without it ------------------------------------
 
 class QuizInProgressElsewhere(MovesTest):
     """The computer has saved a quiz in progress. The record's core is then damaged, and a fresh chat
@@ -1413,8 +1358,6 @@ class QuizInProgressElsewhere(MovesTest):
         self.assertNotIn("in progress", phone.said_text())
 
 
-# --- a record with neither a sound core nor a history to rebuild it from ----------------------------------
-
 class NothingToRebuildFrom(MovesTest):
 
     def spoil(self, key):
@@ -1451,8 +1394,6 @@ class NothingToRebuildFrom(MovesTest):
         self.assertEqual(notes_of(again.home), ["A note."])
 
 
-# --- a save of several calls, and a tutor that slips during it --------------------------------------------
-
 class SeveralCalls(MovesTest):
     """Every new document is reported at the same version, so the version alone does not show a skipped
     write or a report run twice."""
@@ -1469,7 +1410,6 @@ class SeveralCalls(MovesTest):
         syncstate.set_call_limit(home, limit)
 
     def ben(self, **slips):
-        """Ben's folder, linked and never saved."""
         home = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
         D.link_new(home, self.fake.slug, "computer", self.at(2))
         self.charts(home, self.at(3))
@@ -1477,13 +1417,11 @@ class SeveralCalls(MovesTest):
         return Careless(self.fake, self.fake.surface("ben"), home=home, now=self.at(4), **slips)
 
     def ada(self, **slips):
-        """Ada's folder, saved before."""
         self.charts(self.home, self.at(3))
         self.one_document_a_call(self.home)
         return Careless(self.fake, self.fake.default, home=self.home, now=self.at(4), **slips)
 
     def save_then_check(self, tutor, name):
-        """Follow a save to "ready", then run the check it asks for. Returns the check's last step."""
         last = tutor.next()
         self.assertEqual(last["step"], "ready", tutor.steps[-3:])
         self.assertGreater(tutor.printed, 3)
@@ -1576,7 +1514,6 @@ class SeveralCalls(MovesTest):
         self.assertWholeRecord(tutor, "Ben")
 
     def test_a_check_that_found_no_directory_entry_does_not_vouch_for_the_record(self):
-        # The write the check prints is never made.
         tutor = self.ben(skip=1)
         self.assertEqual(tutor.next()["step"], "ready")
         step = synccmds.verify(tutor.home, surface="code", now=self.at(5))
@@ -1622,8 +1559,6 @@ class SeveralCalls(MovesTest):
         self.assertEqual(checked["verify"]["entry"], {"found": True, "repair": False})
         self.assertTrue(self.checked(tutor.home))
 
-
-# --- sync status and sync page ------------------------------------------------------------------------
 
 class StatusAndPage(MovesTest):
 
@@ -1707,7 +1642,6 @@ class StatusAndPage(MovesTest):
         self.assertIs(due(60), True)
 
     def test_a_new_chat_is_not_offered_a_whole_copy_at_every_sitting(self):
-        # A chat that loads the record has no exports/ folder.
         self.note_and_save(self.computer, "Saved.", self.at(5))
         first = self.phone("chat-1", when=self.at(0, days=4))
         self.assertEqual(first.start(slug=self.fake.slug, root=os.path.join(self.tmp, "chat-1"))["step"], "ready")
@@ -1721,7 +1655,6 @@ class StatusAndPage(MovesTest):
         out = synccmds.status(second.home, now=self.at(31, days=4))
         self.assertIsNone(out["last_whole_export"], "the export stayed in the first chat")
         self.assertIs(out["whole_export_offer_due"], False)
-        # A month on, a new chat is offered the copy once.
         self.assertIs(synccmds.status(second.home, now=self.at(0, days=31))["whole_export_offer_due"], True)
 
     def test_an_export_in_this_folder_decides_the_offer_as_before(self):
@@ -1798,8 +1731,6 @@ class StatusAndPage(MovesTest):
         self.assertTrue(os.path.isfile(out["file"]))
 
 
-# --- wrong command lines, and the words -----------------------------------------------------------------
-
 class CommandLines(MovesTest):
 
     def test_wrong_command_lines_are_refused_with_nothing_changed(self):
@@ -1832,21 +1763,15 @@ class CommandLines(MovesTest):
         self.assertFalse(os.path.exists(os.path.join(ben, syncids.SYNC_DIR)))
 
     def test_a_fix_that_names_an_instruction_file_names_the_one_that_holds_what_it_points_to(self):
-        # Each fix is checked against the file it names: that file must hold these words.
         ben = D.new_learner(os.path.join(self.tmp, "Ben"), "Ben", self.at(2))
         self.fake.remove_document(syncids.head_path(self.rec))
         cases = [
-            # a folder that is not linked
             (lambda: synccmds.verify(ben), "ETTA sync link --slug <slug> --new"),
-            # a working copy that is gone
             (lambda: sync.next_step(home=os.path.join(self.tmp, "gone")), "re-enter a quiz recorded after the last save"),
-            # a learner the page lists whose record is not in it
             (lambda: self.phone().start(slug=self.fake.slug, root=os.path.join(self.tmp, "sandbox")),
              "An export file into the shared record"),
-            # a wrong command line
             (lambda: synccmds.unlink(self.home, keep="both"), "ETTA sync unlink --keep folder"),
             (lambda: synccmds.verify(self.home, cursor="c1"), "| `ETTA sync verify` |"),
-            # a wrong `sync next`, and a command given no folder
             (lambda: sync.next_step(home=self.home, wrote="1", lost=True), "**`write`**"),
             (lambda: synccmds.status(None), "with `--home` set to the reply's `home`"),
         ]

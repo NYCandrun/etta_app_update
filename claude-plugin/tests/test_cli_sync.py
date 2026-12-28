@@ -31,17 +31,16 @@ from test_quizflow_support import answers_for, judgments_for, standard_quiz, wit
 
 ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 ETTALIB = os.path.join(_paths.SCRIPTS_DIR, "ettalib")
-CONCEPT = "alg_001"                     # open after placement skip
+CONCEPT = "alg_001"
 CHART = {"title": "A parabola", "funcs": [{"expr": "x^2", "label": "y = x^2"}], "domain": [-3, 3]}
 
-# Every module of ettalib whose name begins with "sync" or "replay". Not syncids (or partkeys): the export
-# uses them too, on a folder that is not linked.
+# Not syncids (or partkeys): the export uses them too, on a folder that is not linked.
 SYNC_MODULES = sorted("ettalib." + name[:-3] for name in os.listdir(ETTALIB)
                       if name.endswith(".py") and name.startswith(("sync", "replay")) and name != "syncids.py")
 
-WHEN = datetime(2026, 12, 21, 15, 0, tzinfo=timezone.utc)   # when the learners of the in-process tests began
+WHEN = datetime(2026, 12, 21, 15, 0, tzinfo=timezone.utc)
 RECORDED = "recorded"                   # the reply carries the write that saves the change
-LATER = "later"                         # the reply carries "later"
+LATER = "later"
 
 
 def iso(when):
@@ -61,7 +60,6 @@ def carried(home):
 
 
 def snapshot(folder):
-    """{relative path: (modification time, SHA-256)} of every file and folder under `folder`."""
     seen = {}
     for base, _, names in os.walk(folder):
         seen[os.path.relpath(base, folder) + os.sep] = os.stat(base).st_mtime_ns
@@ -99,9 +97,6 @@ def clean_env(user_home):
 # --- running the engine the way the tutor does --------------------------------------------------
 
 class Cli(object):
-    """Runs `python3 -B etta.py ...` as a separate program that prints one JSON object.
-    With in_process, calls etta.run in this process instead, which is quicker."""
-
     def __init__(self, test, script=ETTA, in_process=False, cwd=None):
         self.test = test
         self.script = script
@@ -110,7 +105,6 @@ class Cli(object):
         self.env = clean_env(os.path.join(self.cwd, "userhome"))
 
     def run(self, argv, home=None, now=None):
-        """(exit code, the printed object)."""
         full = (["--home", home] if home else []) + (["--now", iso(now)] if now else []) + [str(a) for a in argv]
         if self.in_process:
             saved = os.environ.get("ETTA_NOW")
@@ -157,9 +151,6 @@ def as_argv(text, values):
 
 
 class CliTutor(D.Tutor):
-    """The driver's tutor, running every `sync` command through the command line, with --home (the
-    folder the replies name) and --now added."""
-
     def __init__(self, cli, *args, **kwargs):
         D.Tutor.__init__(self, *args, **kwargs)
         self.cli = cli
@@ -191,8 +182,6 @@ class CliTutor(D.Tutor):
         return self.cli.ok(argv, home=self.home, now=when)
 
     def carry(self, reply):
-        """Carry out a reply's "sync" field, to "ready" (or run the command it names).
-        Returns the last step, or None when there was nothing to do."""
         field = reply.get("sync")
         if isinstance(field, dict) and "step" in field:
             return self.follow(dict(field["step"], home=self.home))
@@ -201,7 +190,6 @@ class CliTutor(D.Tutor):
         return None
 
     def begin(self, reply):
-        """Follow the steps a sync command's own reply starts with."""
         reply = dict(reply)
         reply.pop("ok", None)
         if reply.get("home"):
@@ -210,8 +198,6 @@ class CliTutor(D.Tutor):
 
 
 class LearnerFiles(object):
-    """The files a tutor writes for the engine, in a scratch folder outside the Etta folder."""
-
     def __init__(self, folder):
         self.folder = folder
         os.makedirs(folder, exist_ok=True)
@@ -224,8 +210,6 @@ class LearnerFiles(object):
             json.dump(value, handle, ensure_ascii=False)
         return path
 
-
-# --- the command line itself ------------------------------------------------------------------------
 
 class TheSyncCommandLine(unittest.TestCase):
 
@@ -350,7 +334,6 @@ class TheSyncCommandLine(unittest.TestCase):
         self.assertEqual(seen.pop("status")[0], (home,))
         self.cli.ok(["sync", "page", "--home", home, "--name-file", "/x/name.txt"])
         self.assertEqual(seen.pop("page"), ((home,), {"name_file": "/x/name.txt"}))
-        # --home is passed on exactly as given, even for a folder that holds an Etta folder.
         parent = os.path.dirname(home)
         self.cli.ok(["sync", "link", "--home", parent, "--slug", "pg", "--record", "abcdefghij", "--choose",
                      "keep-shared", "--page-link", "https://example.invalid/page", "--surface", "chat"])
@@ -434,8 +417,6 @@ class TheSyncCommandLine(unittest.TestCase):
         self.assertEqual(len(self.cli.ok(["selfcheck"])["checks"]), len(alone["checks"]))
 
 
-# --- a folder kept on its own -------------------------------------------------------------------------
-
 FOLDER_ONLY_SCRIPT = r"""
 import json, sys
 sys.path.insert(0, %(scripts)r)
@@ -456,8 +437,6 @@ print(json.dumps({"outs": outs, "modules": sorted(sys.modules)}))
 
 
 class FolderKeptOnItsOwn(unittest.TestCase):
-    """A folder without .etta-sync/link.json."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-clisync-alone-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -465,7 +444,6 @@ class FolderKeptOnItsOwn(unittest.TestCase):
         self.files = LearnerFiles(os.path.join(self.tmp, "scratch"))
 
     def day_of_commands(self, home, minute=0):
-        """Every command a tutor uses in a sitting, from init to export, each at its own minute."""
         quiz = standard_quiz("A")
         drifted = self.files.write({"q10": {"verdict": "correct", "basis": "key_error"}}, "changes")
         commands = [
@@ -526,7 +504,6 @@ class FolderKeptOnItsOwn(unittest.TestCase):
                 self.assertNotIn("sync", item["out"])
 
     def test_a_broken_sync_module_never_turns_a_recorded_change_into_a_failure(self):
-        """The fault comes back inside the "sync" field; the change is recorded and its reply is a success."""
         home = D.new_learner(self.home, "Ada", WHEN)
         D.link_new(home, "a-page", "computer", WHEN)
         calls = [["--home", home, "--now", "2026-12-21T15:10:00Z", "note", "--file",
@@ -550,8 +527,6 @@ class FolderKeptOnItsOwn(unittest.TestCase):
 # --- the "sync" field of a linked folder's replies ---------------------------------------------------------
 
 class LinkedTest(unittest.TestCase):
-    """Ada, a learner past placement, whose computer folder is linked to a new record in the page."""
-
     in_process = True
     script = ETTA
 
@@ -596,9 +571,7 @@ class LinkedTest(unittest.TestCase):
         for other in homes[1:]:
             self.assertEqual(first, carried(other))
 
-    def quiz(self, tutor, minute, tag="A", kinds=None):
-        """A whole quiz, each reply's save carried out. Returns the record reply; `kinds` collects
-        (command, what its sync field was)."""
+    def quiz(self, tutor, minute, tag="A"):
         quiz = standard_quiz(tag)
         steps = [(["quiz", "new", "--accept-warnings",
                    CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")], LATER),
@@ -627,7 +600,7 @@ class LinkedTest(unittest.TestCase):
 # that forgets the call would have its change saved late.
 BRIEF = "brief"                         # the reply carries {"linked", "unsaved", "unknown_outcome"}
 NOTHING = "nothing"                     # it changes nothing the shared record carries
-OWN_STEPS = "its own steps"             # a `sync` command: it prints the steps itself
+OWN_STEPS = "its own steps"
 OFFERED = {
     "open": BRIEF,                      # and the save of a curriculum upgrade, when it records one
     "init": NOTHING,                    # a new folder is not linked yet
@@ -635,7 +608,7 @@ OFFERED = {
     "session": NOTHING, "brief": NOTHING, "concept": NOTHING, "outline": NOTHING, "search": NOTHING,
     "lesson start": LATER, "lesson done": RECORDED, "lesson notes": RECORDED,
     "note": RECORDED,
-    "next": RECORDED,                   # when it adds or clears a request
+    "next": RECORDED,
     "mistakes": NOTHING,
     "placement probes": NOTHING, "placement skip": RECORDED,
     "quiz plan": NOTHING, "quiz new": LATER, "quiz status": NOTHING, "quiz save": RECORDED,
@@ -657,7 +630,6 @@ OFFERED = {
 
 
 def commands_of(parser, words=()):
-    """Every command the parser takes, as ("quiz new", its handler)."""
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             found = []
@@ -668,8 +640,6 @@ def commands_of(parser, words=()):
 
 
 def asked_of_the_shared_record(handler):
-    """What a command's handler asks for, read from its code: RECORDED or LATER for with_sync,
-    BRIEF for sync_brief or open's with_upgrade."""
     found = set()
     for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(handler)))):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
@@ -758,7 +728,7 @@ class LinkedReplies(LinkedTest):
         shipped = curriculum.default()
         project = "alg_proj_03"
         state = store.load(self.home)
-        for cid in shipped.projects()[project]["req"]:          # as if learned
+        for cid in shipped.projects()[project]["req"]:
             store.set_row(state, cid, dict(store.row(state, cid), attempts=1, mastery=0.9, due="2027-02-20",
                                            last_attempt="2027-01-03", last_correct="2027-01-03"))
         store.commit(self.home, state, "test_setup", {})
@@ -792,7 +762,6 @@ class LinkedReplies(LinkedTest):
         self.assertEqual(self.computer.command(["status"], self.at(6))["sync"], saved)
 
     def test_sync_status_which_marks_what_it_reported_holds_the_folders_lock(self):
-        # `sync status` writes to link.json which of the files kept only on this device the learner was told about.
         big = "projects/demo/scan.png"
         store.write_raw(self.home, big, b"x" * (constants.PROJECT_FILE_MAX_BYTES + 1), int(self.at(4).timestamp()) * 10 ** 9)
         lock = os.path.join(self.home, store.LOCK_FILE)
@@ -828,7 +797,7 @@ class LinkedReplies(LinkedTest):
 
     def test_open_saves_the_curriculum_upgrade_it_records(self):
         state = store.load(self.home)
-        state["curriculum"] = {"id": "astrolabe-421", "version": 3}      # as an older Etta wrote it
+        state["curriculum"] = {"id": "astrolabe-421", "version": 3}
         store.commit(self.home, state, "test_setup", {})
         marker_path = os.path.join(self.home, "etta.json")
         with open(marker_path, encoding="utf-8") as handle:
@@ -865,7 +834,7 @@ class LinkedReplies(LinkedTest):
         self.quiz(self.computer, 10)
         state = store.load(self.home)
         del state["_base"]
-        state["xp"]["total"] = 5000                                     # as hand-editing state.json would
+        state["xp"]["total"] = 5000
         snapshot_state = dict((key, value) for key, value in state.items() if not key.startswith("_"))
         snapshot_state["checksum"] = store.checksum(snapshot_state)
         with open(os.path.join(self.home, "state.json"), "w", encoding="utf-8") as handle:
@@ -900,7 +869,6 @@ class LinkedReplies(LinkedTest):
     def test_while_a_save_outcome_is_unknown_every_reply_carries_the_check(self):
         note = self.computer.command(["note", "--file", self.files.write({"text": "First note."})], self.at(10))
         self.check_field(note, RECORDED, ["note"])
-        # The turn ended before the write's reply came back, so its outcome is unknown.
         check = {"then": "sync next --check"}
         for argv in (["lesson", "start", CONCEPT], ["note", "--file", self.files.write({"text": "Second note."})],
                      ["chart", "--file", self.files.write(CHART)]):
@@ -1046,8 +1014,6 @@ class ThroughTheCommandLine(LinkedTest):
 
 
 class FromAReadOnlySkillCopy(LinkedTest):
-    """An installed copy of the skill that cannot be written to: nothing inside it is touched."""
-
     in_process = False
 
     def setUp(self):

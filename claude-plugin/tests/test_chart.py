@@ -25,7 +25,6 @@ BOTTOM = chart.MARGIN_TOP + chart.PLOT_H
 
 
 def render(raw):
-    """Validate and render a raw spec; returns (svg text, parsed XML root)."""
     spec = chart.parse_spec(raw)
     assert spec is not None, "test spec failed to validate"
     svg = chart.render_svg(spec)
@@ -41,7 +40,6 @@ def texts(root):
 
 
 def path_steps(d):
-    """[(command, x, y), ...] for a path made of M and L steps."""
     return [(c, float(x), float(y)) for c, x, y in re.findall(r"([ML])(-?[\d.]+) (-?[\d.]+)", d)]
 
 
@@ -53,10 +51,6 @@ def branches_drawn(steps):
 def curve_paths(root):
     return [el for el in tags(root, "path") if el.get("fill") == "none" and el.get("stroke-linecap") == "round"]
 
-
-# =============================================================================
-# parse_spec
-# =============================================================================
 
 class ParseFunctionSpecTests(unittest.TestCase):
     def test_normalizes_a_valid_spec_and_compiles_each_expr(self):
@@ -146,7 +140,6 @@ class ParseDataSpecTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_other_categories_are_left_blank_in_place(self):
-        # Blank, not removed: the names after it must still sit under the right bars.
         spec, problems, _ = chart.check({"kind": "bar", "categories": ["A", None, True, {"x": 1}, "E", 10 ** 400],
                                          "data": [{"points": [[0, 3]]}]})
         self.assertEqual(spec["categories"], ["A", "", "", "", "E", ""])
@@ -177,7 +170,7 @@ class ParseTotalityTests(unittest.TestCase):
         self.assertIsNone(chart.parse_spec({"kind": "line", "data": [{"points": points}]}))
 
     def test_cap_counts_utf8_bytes_not_characters(self):
-        cjk = "\u4e00" * (chart.BODY_MAX_BYTES - 200)   # 3 bytes each
+        cjk = "\u4e00" * (chart.BODY_MAX_BYTES - 200)
         body = '{"funcs":[{"expr":"x"}],"pad":"%s"}' % cjk
         self.assertLess(len(body), chart.BODY_MAX_BYTES)
         self.assertIsNone(chart.parse_spec(body))
@@ -195,10 +188,6 @@ class ParseTotalityTests(unittest.TestCase):
         spec = chart.parse_spec('{"funcs":[{"expr":"x"}],"__proto__":{"polluted":"yes"},"color":"red"}')
         self.assertEqual(sorted(spec), ["domain", "funcs", "type"])
 
-
-# =============================================================================
-# number helpers
-# =============================================================================
 
 class NumberFormatTests(unittest.TestCase):
     def test_fmt_matches_the_app(self):
@@ -235,10 +224,6 @@ class NumberFormatTests(unittest.TestCase):
         self.assertEqual(chart._expand(5, 5), (0, 10))
         self.assertEqual(chart._expand(-3, -3), (-6, 0))
 
-
-# =============================================================================
-# render_svg
-# =============================================================================
 
 ALL_KINDS = {
     "function": {"title": "Two curves", "xlabel": "x", "ylabel": "y", "domain": [-4, 4],
@@ -284,7 +269,7 @@ class SvgDocumentTests(unittest.TestCase):
                         self.assertFalse(key.lower().startswith("on"), key)
                         self.assertNotIn("href", key.lower())
                         self.assertNotIn("javascript:", value.lower())
-                        if "url(" in value:   # only references to this file's own patterns / clip path
+                        if "url(" in value:
                             self.assertRegex(value, r"^url\(#[a-z0-9-]+\)$")
                 lowered = svg.lower()
                 for banned in ("<script", "<style", "@import", "<image", "<use", "<foreignobject", "<a ", "<!doctype",
@@ -347,7 +332,7 @@ class EscapingTests(unittest.TestCase):
             self.assertEqual(tags(root, "script"), [])
             self.assertEqual(tags(root, "title")[0].text, self.NASTY)
             self.assertIn(self.NASTY, tags(root, "desc")[0].text)
-            self.assertIn(self.NASTY, texts(root))          # shown literally, as the title
+            self.assertIn(self.NASTY, texts(root))
         self.assertIn("A &lt;script&gt;alert(1)&lt;/script&gt; &amp; ", svg)
 
     def test_characters_xml_cannot_hold_are_removed(self):
@@ -419,13 +404,12 @@ class FunctionPlotTests(unittest.TestCase):
     def test_branches_run_off_the_frame_at_a_pole(self):
         _, root = render({"domain": [-6.3, 6.3], "funcs": [{"expr": "tan(x)"}]})
         steps = path_steps(curve_paths(root)[0].get("d"))
-        ends = [steps[i - 1] for i in range(1, len(steps)) if steps[i][0] == "M"]   # last point of each branch
+        ends = [steps[i - 1] for i in range(1, len(steps)) if steps[i][0] == "M"]
         self.assertTrue(ends)
         for _, _, y in ends:
             self.assertTrue(y <= TOP or y >= BOTTOM, "a branch stops in mid-air at y=%s" % y)
 
     def test_a_curve_is_drawn_up_to_the_edge_of_a_gap(self):
-        # A pole on a sample, and the end of a root curve between two samples.
         for expr, domain in (("tan(pi*x/2)", [-10, 10]), ("1/sin(pi*x)", [-3, 3]), ("1/(x-1)", [-4, 4])):
             with self.subTest(expr=expr):
                 _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
@@ -454,12 +438,10 @@ class FunctionPlotTests(unittest.TestCase):
                 self.assertAlmostEqual(float(circles[0].get("cx")), scale.x(at[0]), delta=0.5)
                 self.assertAlmostEqual(float(circles[0].get("cy")), scale.y(at[1]), delta=0.5)
                 self.assertEqual(circles[0].get("fill"), chart.SURFACE)
-        # Not at a pole, a jump, an end of the curve, or where it swings without settling.
         for expr in ("1/x", "1/x^2", "abs(x)/x", "floor(x)", "tan(x)", "ln(abs(x))", "sqrt(x)", "x^x", "sin(1/x)",
                      "exp(1/x)", "1/(x-2)", "x^2"):
             with self.subTest(expr=expr):
                 self.assertEqual(tags(render({"domain": [-5, 5], "funcs": [{"expr": expr}]})[1], "circle"), [])
-        # A hole outside the plot is not drawn on its edge.
         self.assertEqual(tags(render({"domain": [-3, 3], "range": [-1, 1],
                                       "funcs": [{"expr": "(x^2-1)/(x-1)"}]})[1], "circle"), [])
 
@@ -479,10 +461,7 @@ class FunctionPlotTests(unittest.TestCase):
         visible = [s for s in steps if TOP <= s[2] <= BOTTOM]
         self.assertTrue(all(command == "L" for command, _, _ in visible[1:]))
 
-    # --- jumps inside the window are breaks ---
-
     def jump_plot(self, expr, domain):
-        """The steps of one curve, after checking that no stroke rises or falls."""
         _, root = render({"domain": domain, "funcs": [{"expr": expr}]})
         steps = path_steps(curve_paths(root)[0].get("d"))
         for (_, _, y0), (command, x1, y1) in zip(steps, steps[1:]):
@@ -501,11 +480,10 @@ class FunctionPlotTests(unittest.TestCase):
         steps = self.jump_plot("floor(x)", [0, 4])
         sample_width = chart.PLOT_W / chart.SAMPLES
         for before, after in zip(steps, steps[1:]):
-            if after[0] == "M":   # the end of one step and the start of the next
+            if after[0] == "M":
                 self.assertLess(abs(after[1] - before[1]), sample_width / 50)
 
     def test_sign_function_breaks_where_no_sample_lands_on_the_jump(self):
-        # On [-3, 4] no sample falls on 0, so only the search between two samples can find the jump.
         self.assertFalse(any(x == 0 for x in chart._sample_xs((-3.0, 4.0))))
         steps = self.jump_plot("abs(x)/x", [-3, 4])
         self.assertEqual([c for c, _, _ in steps].count("M"), 2)
@@ -538,8 +516,7 @@ class FunctionPlotTests(unittest.TestCase):
         self.assertEqual([c for c, _, _ in steps].count("M"), 41)
 
     def test_continuous_curves_keep_their_shape(self):
-        # Steep stretches, and root curves that leave the axis vertically, stay one unbroken line. Points are added
-        # only for a top or a corner that falls between two samples.
+        # Points are added only for a top or a corner that falls between two samples.
         for expr, domain in (("x^(1/3)", [0, 10]), ("x^0.2", [0, 10]), ("x^0.1", [0, 10]), ("x^0.05", [0, 10]),
                              ("sqrt(x)", [0, 10]), ("abs(x)^0.5", [-3, 4]), ("abs(x)^0.1", [-3, 4]),
                              ("1/ln(x)", [0, 0.01]), ("asin(x)", [-1, 1]), ("exp(x)", [-10, 10]), ("x^3", [-4, 4]),
@@ -579,7 +556,7 @@ class FunctionPlotTests(unittest.TestCase):
                 self.assert_no_stroke_across_the_window(steps)
 
     def test_pole_between_two_samples_less_than_a_window_apart_is_a_break(self):
-        # tan(5x) has 32 poles here; at most of them the samples on either side are less than a window height apart.
+        # tan(5x) has 32 poles here.
         _, root = render({"domain": [-10, 10], "funcs": [{"expr": "tan(5*x)"}]})
         steps = path_steps(curve_paths(root)[0].get("d"))
         self.assertEqual([c for c, _, _ in steps].count("M"), 33)
@@ -588,7 +565,6 @@ class FunctionPlotTests(unittest.TestCase):
                 self.assertLessEqual(y1, y0, "a stroke joins two branches near x=%s" % x1)
 
     def test_pole_on_one_side_only_is_a_break(self):
-        # exp(-1/x) shoots up to the left of 0 and is flat, near 0, to the right of it.
         for expr, domain, pole in (("exp(-1/x)", [-3, 4], 0), ("exp(-1/x)", [-1, 2.3], 0),
                                    ("2^(-1/x)", [-3, 4], 0), ("exp(-1/(x-1))", [-3, 4.1], 1)):
             with self.subTest(expr=expr, domain=domain):
@@ -598,11 +574,10 @@ class FunctionPlotTests(unittest.TestCase):
                 pole_x = 56 + chart.PLOT_W * (pole - domain[0]) / (domain[1] - domain[0])
                 self.assertGreaterEqual([c for c, _, _ in steps].count("M"), 2)
                 for (_, _, y0), (command, x1, y1) in zip(steps, steps[1:]):
-                    if command == "L" and pole_x < x1 < pole_x + 10:   # the flat start of the right branch
+                    if command == "L" and pole_x < x1 < pole_x + 10:
                         self.assertLess(abs(y1 - y0), 5, "a stroke joins the two sides of the pole")
 
     def test_a_curve_that_is_constant_up_to_rounding_is_drawn_as_that_constant(self):
-        # The automatic window must not be fitted to the rounding noise, a few parts in 10^16 tall.
         for expr, domain, value in (("sin(x)^2+cos(x)^2", [-10, 10], 1), ("asin(x)+acos(x)", [-1, 1], math.pi / 2),
                                     ("sqrt(x)^2-x", [-10, 10], 0), ("exp(ln(x))-x", [-10, 10], 0),
                                     ("tan(atan(x))-x", [-10, 10], 0), ("(x+1)^2-x^2-2*x", [-10, 10], 1),
@@ -622,7 +597,6 @@ class FunctionPlotTests(unittest.TestCase):
                 self.assertEqual(chart.drawn_faults(spec), ([], []))
 
     def test_a_small_but_real_curve_keeps_its_own_window(self):
-        # Small numbers are not noise, and neither are steps and isolated values that jump between samples.
         for expr, domain in (("1.6e-19*x", [-10, 10]), ("1e-15*sin(x)", [-10, 10]), ("6.67e-11*x", [0, 0.001]),
                              ("1+1e-13*x", [-10, 10]), ("1e5+1e-9*x", [-10, 10]), ("x", [1e9, 1e9 + 1]),
                              ("1e-15*sin(40*x)", [-10, 10]), ("1e-300*x^2", [-10, 10]),
@@ -745,9 +719,7 @@ class LegendAndSeriesTests(unittest.TestCase):
         pairs = [(p.get("stroke"), p.get("stroke-dasharray")) for p in curve_paths(root)]
         self.assertEqual(len(pairs), 20)
         self.assertEqual(len(set(pairs)), 20)
-        # Told apart without color too: the first four differ by dash alone.
         self.assertEqual(len({dash for _, dash in pairs[:4]}), 4)
-        # The legend samples repeat the same pairs, in order.
         samples = [(l.get("stroke"), l.get("stroke-dasharray")) for l in tags(root, "line") if l.get("stroke-linecap")]
         self.assertEqual(samples, pairs[:chart.LEGEND_MAX_ROWS])
         self.assertIn("+ 2 more", texts(root))
@@ -810,7 +782,7 @@ class BarChartTests(unittest.TestCase):
         group_w = chart.PLOT_W / 3
         self.assertAlmostEqual(float(bars[0].get("width")), group_w * 0.7, places=1)
         self.assertAlmostEqual(float(bars[0].get("x")), 56 + group_w * 0.15, places=1)
-        for bar in bars:   # all stand on the zero baseline, which is the bottom of the frame
+        for bar in bars:
             self.assertAlmostEqual(float(bar.get("y")) + float(bar.get("height")), BOTTOM, places=1)
         heights = [float(b.get("height")) for b in bars]
         self.assertAlmostEqual(heights[0] / heights[1], 3 / 5, places=2)
@@ -847,7 +819,6 @@ class TickLabelTests(unittest.TestCase):
 
 
 def y_tick_labels(root):
-    """The y-axis tick labels of a drawn chart (the texts that end at the frame's left side)."""
     return [el for el in tags(root, "text") if el.get("text-anchor") == "end"]
 
 
@@ -856,8 +827,6 @@ def frame_of(root):
 
 
 class LeftMarginTests(unittest.TestCase):
-    """The left margin grows with the y tick labels, so they never run into the axis name."""
-
     ORBIT = {"kind": "line", "xlabel": "day", "ylabel": "distance from the Sun (m)",
              "data": [{"points": [[0, 1.471e11], [91, 1.496e11], [182, 1.521e11], [273, 1.496e11]]}]}
     LONG_LABELS = (
@@ -911,7 +880,6 @@ class LeftMarginTests(unittest.TestCase):
                 else:
                     steps = path_steps(curve_paths(root)[0].get("d"))
                     self.assertAlmostEqual(steps[0][1], left, places=1)
-                # Nothing is pushed off the right side: the frame and any legend end on the canvas.
                 self.assertLessEqual(left + width, chart.W - chart.MARGIN_RIGHT + 0.01)
                 for el in tags(root, "text"):
                     if el.get("text-anchor") == "start":
@@ -928,10 +896,6 @@ class LeftMarginTests(unittest.TestCase):
                 self.assertEqual(frame_of(root).get("x"), "56")
                 self.assertEqual(float(frame_of(root).get("width")), chart.PLOT_W)
 
-
-# =============================================================================
-# value_table
-# =============================================================================
 
 class ValueTableTests(unittest.TestCase):
     def test_function_table_uses_round_x_values(self):
@@ -957,7 +921,6 @@ class ValueTableTests(unittest.TestCase):
         self.assertIn("| 0 | undefined |", chart.value_table(spec))
 
     def test_the_table_has_no_rounding_residue_at_round_x(self):
-        # No float is exactly pi, and 3 * 0.2 is slightly above 0.6.
         def column(expr, domain):
             lines = chart.value_table(chart.parse_spec({"domain": domain, "funcs": [{"expr": expr}]})).split("\n")
             return [line.strip("| ").split(" | ")[1] for line in lines[2:]]
@@ -969,20 +932,17 @@ class ValueTableTests(unittest.TestCase):
         self.assertEqual(column("2+0.5*ceil(x/0.2)", [0, 1])[3], "3.5")
         self.assertEqual(column("1/(x-0.6)", [0, 1])[3], "undefined")
         self.assertEqual(column("sin(x)^2+cos(x)^2-1", [0, 4])[1], "0")
-        # A zero reached by subtraction, and steps written with a division by a decimal.
         self.assertEqual(column("x^2-0.04", [0, 1])[1], "0")
         self.assertEqual(column("tan(pi*x/4)-1", [0, 1])[-1], "0")
         self.assertEqual(column("2*cos(pi*(x+1)/3)-1", [0, 1])[0], "0")
         self.assertEqual(column("floor(x/0.2)", [0, 1]), ["0", "1", "2", "3", "4", "5"])
         self.assertEqual(column("1/(x^2-0.04)", [0, 1])[1], "undefined")
-        self.assertEqual(column("-5*x^2+6*x-1.8", [0, 1])[3], "0")          # a ball that just touches
+        self.assertEqual(column("-5*x^2+6*x-1.8", [0, 1])[3], "0")
         self.assertEqual(column("x^2-2.3*x+0.6", [0, 4])[2], "0")
         self.assertEqual(column("-4.9*x^2+8.33*x+2.94", [0, 4])[2], "0")
         self.assertEqual(column("x/0.2-floor(x/0.2)", [0, 1]), ["0"] * 6)
-        # A first value that is small beside the rest is kept.
         self.assertEqual(column("floor(2^x)", [0, 40])[0], "1")
         self.assertEqual(column("300+1e8*x", [0, 1e10])[0], "300")
-        # So is a value that is truly small.
         self.assertEqual(column("exp(-x^2)", [0, 8])[-1], "1.6e-28")
         self.assertEqual(column("1.6e-19*(x+1)", [0, 4])[0], "1.6e-19")
 
@@ -1036,12 +996,10 @@ class ValueTableTests(unittest.TestCase):
                          ["| 1.00001 | 1 |", "| 1.00002 | 2 |", "| 1.00003 | 3 |"])
         self.assertEqual(rows("bar", [[0, 0.12345678], [1, -2500000.5]], categories=["A", "B"]),
                          ["| A | 0.12345678 |", "| B | -2500000.5 |"])
-        # No rounding residue, no trailing zeros, never "-0".
         self.assertEqual(rows("line", [[0.1 + 0.2, 2.50], [1, -0.0], [2, 1.496e11], [3, 6.626e-34]]),
                          ["| 0.3 | 2.5 |", "| 1 | 0 |", "| 2 | 1.496e+11 |", "| 3 | 6.626e-34 |"])
 
     def test_a_function_table_tells_different_values_apart(self):
-        """Sampled values get more digits when four make different values read the same."""
         def column(raw, index):
             lines = chart.value_table(chart.parse_spec(raw)).split("\n")[2:]
             return [line.strip("| ").split(" | ")[index] for line in lines]
@@ -1051,12 +1009,10 @@ class ValueTableTests(unittest.TestCase):
         xs = column({"domain": [1.00001, 1.00003], "funcs": [{"expr": "x"}]}, 0)
         self.assertEqual(len(set(xs)), len(xs), xs)
         self.assertEqual(xs, ["1.000015", "1.00002", "1.000025", "1.00003"])
-        # Only the column that needs them gets the digits, and only as many as it needs.
         both = chart.value_table(chart.parse_spec(
             {"domain": [0, 2], "funcs": [{"expr": "12345.5+0.4*x"}, {"expr": "x/3"}]})).split("\n")
         self.assertEqual(both[2], "| 0 | 12345.5 | 0 |")
         self.assertEqual(both[3], "| 0.5 | 12345.7 | 0.1667 |")
-        # Rounding noise is not a difference worth showing: this is 1 everywhere.
         self.assertEqual(set(column({"funcs": [{"expr": "sin(x)^2+cos(x)^2"}]}, 1)), {"1"})
 
     def test_cells_are_short(self):
@@ -1068,13 +1024,7 @@ class ValueTableTests(unittest.TestCase):
         self.assertEqual(chart._cell(None), "")
 
 
-# =============================================================================
-# make
-# =============================================================================
-
 class StubStore:
-    """Stands in for ettalib.store: records what make() asks it to write."""
-
     def __init__(self):
         self.written = {}
 
@@ -1186,10 +1136,6 @@ class MakeTests(unittest.TestCase):
             self.assertTrue(store.slug("Demo"))
 
 
-# =============================================================================
-# labels: the light LaTeX clean-up
-# =============================================================================
-
 class PlainTextLabelTests(unittest.TestCase):
     LATEX = [
         (r"$\theta$ (rad)", "θ (rad)"),
@@ -1278,10 +1224,6 @@ class PlainTextLabelTests(unittest.TestCase):
         self.assertTrue(chart.value_table(spec).startswith("| λ (nm) | T = 5800 K |"))
 
 
-# =============================================================================
-# untrusted specs: strict parsing, check(), hostile input
-# =============================================================================
-
 class StrictAndHostileInputTests(unittest.TestCase):
     def test_check_separates_problems_from_warnings(self):
         spec, problems, warnings = chart.check({"title": r"$\alpha$", "domain": [2, 1],
@@ -1318,7 +1260,7 @@ class StrictAndHostileInputTests(unittest.TestCase):
         looped = []
         looped.append(looped)
         nested = []
-        for _ in range(100000):   # far deeper than Python could recurse
+        for _ in range(100000):
             nested = [nested]
         deep_dict = {"funcs": [{"expr": "x"}]}
         for _ in range(100000):
@@ -1379,12 +1321,8 @@ class StrictAndHostileInputTests(unittest.TestCase):
         self.assertIsNone(chart._json_size({(1, 2): 3}))
         for keyed in ({1: 2, True: None}, {2.5: "a", None: []}):
             self.assertEqual(chart._json_size(keyed), len(json.dumps(keyed, separators=(",", ":"))))
-        self.assertLess(chart._json_size({10 ** 5000: 1}), chart.BODY_MAX_BYTES)   # never printed
+        self.assertLess(chart._json_size({10 ** 5000: 1}), chart.BODY_MAX_BYTES)
 
-
-# =============================================================================
-# drawn_faults: what only the drawing shows
-# =============================================================================
 
 def function_plot(expr, domain=None, window=None, **more):
     raw = dict({"funcs": [{"expr": expr}]}, **more)
@@ -1407,8 +1345,6 @@ PLANETS = "Mercury Venus Earth Mars Jupiter Saturn Uranus Neptune".split()
 
 
 class DrawnFaultTests(unittest.TestCase):
-    """A valid spec whose picture does not show what it asks for."""
-
     def faults(self, raw, figure=False):
         spec, problems, _ = chart.check(raw)
         self.assertEqual(problems, [], "the form of the spec is sound")
@@ -1427,7 +1363,6 @@ class DrawnFaultTests(unittest.TestCase):
                 self.assertIn(where, problems[0])
                 self.assertIn('"domain" or "range"', problems[0])
                 self.assertEqual(warnings, [])
-                # No stroke of the path is inside the frame.
                 _, root = render(raw)
                 steps = path_steps(curve_paths(root)[0].get("d") or "")
                 for (_, _, y0), (command, _, y1) in zip(steps, steps[1:]):
@@ -1439,7 +1374,6 @@ class DrawnFaultTests(unittest.TestCase):
         self.assertIn("function 2 does not show", problems[0])
 
     def test_a_curve_drawn_through_the_plot_is_not_reported(self):
-        # A steep line whose samples all lie outside the window still crosses it with a stroke.
         raw = function_plot("100*(x-0.04)", None, [-1, 1])
         _, root = render(raw)
         ys = [y for _, _, y in path_steps(curve_paths(root)[0].get("d"))]
@@ -1469,7 +1403,6 @@ class DrawnFaultTests(unittest.TestCase):
         self.assertIn("about 14 characters fit under each of the 6 bars", problems[0])
         self.assertIn("shorten the names", problems[0])
         self.assertEqual(warnings, [])
-        # Four of these names have room to differ, and a repeated name was never different.
         problems, warnings = self.faults(bar_chart(ENERGIES[:2] + ENERGIES[3:5]))
         self.assertEqual(problems, [])
         self.assertIn("4 of the bar names are cut short", warnings[0])
@@ -1483,7 +1416,6 @@ class DrawnFaultTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("60 of the bar names are not drawn", problems[0])
         self.assertIn("there is no room for a name under each of the 60 bars", problems[0])
-        # A group that was given no name has none to leave out.
         self.assertEqual(self.faults(bar_chart(["A", ""]))[0], [])
 
     def test_bar_names_cut_but_still_different_are_a_warning(self):
@@ -1512,12 +1444,11 @@ class DrawnFaultTests(unittest.TestCase):
             self.assertEqual(self.faults(raw), ([], []))
 
     def test_a_curve_too_fast_for_its_samples_is_a_warning(self):
-        """Without the warning, each looks like a clean wave of the wrong frequency or height."""
         for raw in (function_plot("sin(60*x)"), function_plot("sin(100*x)"), function_plot("sin(20*x)"),
                     function_plot("sin(2*pi*440*x)", [0, 1]), function_plot("sin(2*pi*1000*x)", [0, 1]),
                     # A wave with a whole number of cycles between samples is sampled as zero everywhere.
                     function_plot("sin(2*pi*240*x)", [0, 1]),
-                    function_plot("sin(2*pi*5e14*x)"),   # light, with the domain in seconds left out
+                    function_plot("sin(2*pi*5e14*x)"),
                     function_plot("sin(20*x)+sin(22*x)"), function_plot("sin(x)", [-200, 200]),
                     function_plot("sin(60*x)", None, [-2, 2])):
             with self.subTest(raw=raw):
@@ -1534,7 +1465,6 @@ class DrawnFaultTests(unittest.TestCase):
         plots = [function_plot(expr) for expr in (
             "sin(x)", "sin(5*x)", "sin(10*x)", "sin(15*x)", "sin(10*x)+sin(11*x)", "x^3", "x^9", "exp(x)",
             "abs(x)", "sqrt(x)", "ln(x)", "1/x", "tan(x)", "tan(5*x)", "ln(abs(x))", "sin(x^2)",
-            # Jumps are drawn as breaks, not as lines, so they are no sign of a wave too fast to draw.
             "floor(x)", "x-floor(x)", "abs(x)/x", "abs(sin(7*x))/sin(7*x)", "round(sin(3*x))",
             "floor(3*sin(5*x))", "floor(x)+floor(-x)", "tanh(1000*x)", "x^0.05")]
         plots += [function_plot("sin(2*pi*10*x)", [0, 1]), function_plot("sin(2*pi*50*x)", [0, 1]),
@@ -1582,14 +1512,9 @@ class DrawnFaultTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "E_BAD_CHART")
                 self.assertIn(reason, caught.exception.message)
                 self.assertEqual(store.written, {})
-        # A warning does not refuse a figure.
         for raw in (function_plot("sin(60*x)"), bar_chart(MONTHS), function_plot("x", title="T" * 200)):
             chart.figure("h", raw, "q2", store=StubStore())
 
-
-# =============================================================================
-# figure (quiz questions)
-# =============================================================================
 
 class FigureTests(unittest.TestCase):
     SPEC = {"title": "Which graph?", "domain": [-2, 2], "funcs": [{"expr": "x^2"}]}
@@ -1622,7 +1547,6 @@ class FigureTests(unittest.TestCase):
         self.assertEqual(result["table"], chart.value_table(chart.parse_spec(raw)))
 
     def test_a_data_figure_lists_every_row_a_question_may_ask_about(self):
-        """The lesson table's seven rows would leave out the peak of these eight points."""
         peak = {"kind": "line", "data": [{"points": [[1, 2], [2, 3], [3, 5], [4, 9], [5, 5], [6, 3], [7, 2], [8, 1]]}]}
         table = chart.figure("h", peak, "q5", store=StubStore())["table"]
         self.assertIn("| 4 | 9 |", table)

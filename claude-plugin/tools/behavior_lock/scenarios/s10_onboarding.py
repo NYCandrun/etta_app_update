@@ -1,5 +1,3 @@
-"""Finding or making a learner's folder, the first settings, and placement."""
-
 from lockkit.play import SECOND_TZ, scenario
 from lockkit.quizkit import wrong
 
@@ -23,17 +21,17 @@ def open_looks_for_a_folder(t):
     t.ok("init", home=first)
     t.ok("open", "--root", documents, home=False)
     t.ok("open", "--root", other, "--root", documents, home=False)
-    t.ok("open", home=documents)                                     # --home may name the folder above
+    t.ok("open", home=documents)
     t.ok("status", home=documents)
     t.ok("open", home=False, env={"ETTA_HOME": first})
     t.ok("open", home=False, env={"ETTA_HOME": documents})
     t.ok("open", home=False, cwd=documents)
     t.ok("open", home=False, cwd=first)
-    t.ok("open", home=False)                                         # not found from the work folder
+    t.ok("open", home=False)
     second = t.box.path("Other", "Etta")
     t.ok("init", "--goal-minutes", 45, home=second)
-    t.ok("open", "--root", documents, "--root", other, home=False)   # two: the learner has to choose
-    t.ok("open", "--root", t.box.root, home=False)                   # one level of subfolders is not enough here
+    t.ok("open", "--root", documents, "--root", other, home=False)
+    t.ok("open", "--root", t.box.root, home=False)
     at_home = t.box.path("userhome", "Etta")
     t.ok("init", "--goal-minutes", 15, home=at_home)
     t.ok("open", home=False)
@@ -93,7 +91,7 @@ def init_options_and_refusals(t):
         t.refused(code, "init", *options, home=folder())
     again = t.box.path("Homes", "h01", "Etta")
     t.refused("E_ALREADY_INITIALIZED", "init", home=again)
-    t.ok("init", home=t.box.path("Homes", "h01"))            # allowed, though an Etta folder lies inside it
+    t.ok("init", home=t.box.path("Homes", "h01"))
     t.ok("open", "--root", t.box.path("Homes", "h01"), home=False)
     t.put(t.box.path("Homes", "busy", "notes.txt"), "the learner's own file\n")
     t.ok("init", home=t.box.path("Homes", "busy"))

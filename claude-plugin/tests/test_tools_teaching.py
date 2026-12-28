@@ -178,8 +178,6 @@ class TheLoader(unittest.TestCase):
                 self.assertRaisesRegex(scenario.BadScenario, "a_test: .*" + saying, self.load, **changes)
 
 
-# --- reading the log ---------------------------------------------------------------------------------
-
 class ReadingTheLog(unittest.TestCase):
 
     def test_events_from_the_stream(self):
@@ -471,8 +469,6 @@ class WhichCopyWasUsed(unittest.TestCase):
         self.assertIn("outside the run's own", self.wrong([bash(ENGINE + "--home /home/user/Etta open")]))
 
 
-# --- moves, the judge, the hook -----------------------------------------------------------------------
-
 class MovesAndTheJudge(unittest.TestCase):
 
     def test_a_move_counts_only_when_it_was_due(self):
@@ -556,7 +552,6 @@ class StartingFolders(unittest.TestCase):
         cls.built.clear()
 
     def first(self, name):
-        """(home, facts, fingerprint) of one build, shared by the tests that only read it."""
         if name not in self.built:
             home, facts = self.build(name, keep=True)
             self.built[name] = (home, facts, RUNNER.folder_fingerprint(home))
@@ -595,8 +590,6 @@ def open_text(path):
 
 
 class Scripted(object):
-    """Stands in for a role: says what it was given, in order; an exception is raised."""
-
     def __init__(self, *steps):
         self.steps, self.spent = list(steps), 0.0
 
@@ -689,7 +682,7 @@ class TheDryRun(unittest.TestCase):
     def test_resume_keeps_what_counts_and_plays_the_rest(self):
         out = os.path.join(self.folder, "out")
         given = ("--dry-run", "--only", "hint_during_quiz", "--out", out)
-        self.assertEqual(self.play(*given, "--resume")[0], 2)          # nothing to add to yet
+        self.assertEqual(self.play(*given, "--resume")[0], 2)
         self.assertEqual(self.play(*given, "--runs", "2")[0], 0)
         first, second = [os.path.join(out, "hint_during_quiz", "run-%d" % number, "scores.json") for number in (1, 2)]
         kept = json.loads(open_text(first))
@@ -713,7 +706,7 @@ class TheDryRun(unittest.TestCase):
         self.assertEqual(self.play(*given, "--rejudge")[0], 2)
         self.assertEqual(self.play("--dry-run", "--only", "admitted_guess", "--out", out, "--runs", "1", "--resume")[0], 0)
         summary = open_text(os.path.join(out, "summary.md"))
-        self.assertRegex(summary, r"\| hint_during_quiz .*\| 3 of 3 \|")          # the other scenario is still there
+        self.assertRegex(summary, r"\| hint_during_quiz .*\| 3 of 3 \|")
         self.assertRegex(summary, r"\| admitted_guess .*\| 1 of 1 \|")
         kept["judged"] = {"x": {"result": "fail", "found": ["it said 'What math" + "s, and your work" + "ing?' in " + kept["folder"] + "/a"]}}
         with open(first, "w", encoding="utf-8") as handle:

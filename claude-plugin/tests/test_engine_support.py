@@ -18,7 +18,7 @@ def days_ago(n):
 
 
 class FakeCurriculum:
-    """What session.py needs of a curriculum. concepts: list of (id, domain, [prerequisite ids]) in canonical order."""
+    """`concepts` is a list of (id, domain, [prerequisite ids]) in canonical order."""
 
     def __init__(self, concepts):
         self._order = [cid for cid, _, _ in concepts]
@@ -73,8 +73,6 @@ class FakeCurriculum:
 
 
 class RankedCurriculum(FakeCurriculum):
-    """A FakeCurriculum whose position() follows `ranking` (a list of ids), not ids()."""
-
     def __init__(self, concepts, ranking):
         FakeCurriculum.__init__(self, concepts)
         self._rank = {cid: n for n, cid in enumerate(ranking)}
@@ -85,7 +83,6 @@ class RankedCurriculum(FakeCurriculum):
 
 def make_state(concepts=None, goal=30, new_per_session=3,
                target=None, last_active=None, onboarded=True, **settings):
-    """A learner state; extra keyword arguments go into settings (route, days_per_week...)."""
     out = {
         "settings": {"daily_goal_minutes": goal,
                      "new_concepts_per_session": new_per_session},

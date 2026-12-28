@@ -1,8 +1,7 @@
-"""The learner's progress pages: dashboard.html and PROGRESS.md, a text version. Both show what _gather returns.
+"""The learner's progress pages: dashboard.html and PROGRESS.md, a text version.
 
-No status, score or schedule is decided here: session, mastery and gamify do that. dashboard.html is one
-self-contained file: inline CSS and SVG, no script, nothing fetched. Text from the learner, the tutor or the
-curriculum goes through _e (HTML) or _m (Markdown). A status is shown as a mark and a word, never by color alone.
+dashboard.html is one self-contained file: inline CSS and SVG, no script, nothing fetched. Text from the learner, the
+tutor or the curriculum goes through _e (HTML) or _m (Markdown).
 """
 
 import html
@@ -19,7 +18,7 @@ HTML_FILE = "dashboard.html"
 MARKDOWN_FILE = "PROGRESS.md"
 
 # --- what is shown -----------------------------------------------------------------
-PATTERNS_SHOWN = 8           # the rest are counted and, on the page, folded away
+PATTERNS_SHOWN = 8
 PATTERN_CONCEPTS_SHOWN = 3
 PROGRESS_WEEKS = 52
 SUMMARY_TREND_WEEKS = 5
@@ -33,7 +32,6 @@ MD_BADGES_NEXT = 3
 BADGES_NEXT = 6             # locked badges on the page before the fold
 DAYS_IN_WEEK = 7
 
-# "placed": counted as known after the placement check or a test-out, never quizzed itself
 STATUS_MARKS = {
     "completed": ("✓", "Completed"),
     "placed": ("✓", "Placed (unverified)"),
@@ -50,7 +48,6 @@ PROJECT_MARKS = {
 KIND_WORDS = {"bridge": "Bridge", "capstone": "Capstone"}
 PLAN_KIND_WORDS = {"review": "Review", "relearn": "Relearn", "check": "Check",
                    "continue": "Continue", "new": "New", "testout": "Test-out"}
-# (one, more than one) for each kind, in the order the plan sentence names them
 PLAN_COUNT_WORDS = (("review", ("review", "reviews")), ("check", ("check", "checks")),
                     ("new", ("new concept", "new concepts")),
                     ("continue", ("lesson to finish", "lessons to finish")),
@@ -101,7 +98,6 @@ MAP_PORT_STEP = 16          # spacing of arrow ends along a box edge
 MAP_LANE_MARGIN = 10        # room kept between a detouring arrow and a box
 MAP_ARROW = 7               # arrowhead length
 
-# A table too wide for a phone scrolls inside its own box, and the page does not.
 TABLE_OPEN = '<div class="tablewrap"><table>'
 TABLE_CLOSE = "</table></div>"
 
@@ -206,7 +202,6 @@ body{font-size:11pt}.page{max-width:none;padding:0}
 # =============================================================================
 
 def progress_summary(state, cur, today, home=None):
-    """Compact progress numbers for chat. "weekly", from the history, is added when `home` is given."""
     today = _as_date(today)
     statuses = session.statuses(state, cur, today)
     out = _summary(state, cur, today, statuses)
@@ -220,7 +215,6 @@ def progress_summary(state, cur, today, home=None):
 
 
 def generate(home, state, cur, today, now=None):
-    """Write both pages into the learner's folder. `now` only tells whether a quiz in progress has expired."""
     view = _gather(home, state, cur, _as_date(today), now or clock.now())
     paths = [store.write_text(home, HTML_FILE, render_html(view)),
              store.write_text(home, MARKDOWN_FILE, render_markdown(view))]
@@ -228,8 +222,7 @@ def generate(home, state, cur, today, now=None):
 
 
 def mastery_percent(value):
-    """A mastery score as a whole-number percentage, rounded half up. A score under the gate (C.GATE) never shows as
-    the gate's percentage: 79.96% is shown as 79%."""
+    """A score under the gate (C.GATE) never shows as the gate's percentage: 79.96% is shown as 79%."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     held = mastery_calc.round_mastery(max(0.0, min(1.0, float(value))))
@@ -237,7 +230,6 @@ def mastery_percent(value):
 
 
 def concept_label(info, row=None):
-    """(mark, words) for one concept's status, e.g. ("✓", "Completed · 85%"). `info` is session.status()."""
     placed = info["status"] == "completed" and info.get("unverified")
     mark, word = STATUS_MARKS["placed" if placed else info["status"]]
     row = row if isinstance(row, dict) else {}
@@ -249,13 +241,13 @@ def concept_label(info, row=None):
 def progress_series(home, state, cur, today, weeks=PROGRESS_WEEKS):
     """Progress at the end of each of the last `weeks` weeks (from Monday; fewer when the history is shorter).
     "completed" counts the concepts quizzed with mastery at or above the gate. "mastery" is the average over the
-    concepts quizzed at least once, or None when there were none. "domains" holds both for each subject."""
+    concepts quizzed at least once, or None when there were none."""
     today = _as_date(today)
     this_week = _monday(today)
     domain_of = {cid: cur.domain(cid) for cid in cur.ids()}
     names = [entry["domain"] for entry in cur.domains()]
 
-    snapshots = []          # (Monday, {domain: (completed, mastery sum, started)}), oldest first
+    snapshots = []
     rows, current = {}, None
     for event in store.iter_events(home):
         day = clock.parse_date(event.get("date"))
@@ -327,7 +319,6 @@ def _summary(state, cur, today, statuses):
 
 
 def _target(state, cur, today, statuses):
-    """Progress along the path to the learner's target domain (or the whole curriculum)."""
     domain = _as_dict(state.get("learner")).get("target")
     names = _domain_names(cur)
     route = _as_dict(state.get("settings")).get("route") or C.ROUTE_DEFAULT
@@ -364,9 +355,9 @@ def _path_sentence(target):
 
 
 def _projection(state, ids, statuses, completed, today):
-    """(finish date or None, a sentence about it), from the path concepts completed in the last C.PACE_WINDOW_DAYS
-    days. One without a `completed_on` date counts only when it was also started in them, so the finish date is
-    more likely too late than too early."""
+    """(the projected finish date or None, a sentence about it). A concept without a `completed_on` date counts toward
+    the pace only when it was also started in the last C.PACE_WINDOW_DAYS days, so the date is more likely too late
+    than too early."""
     remaining = len(ids) - completed
     if remaining <= 0:
         return None, "Every concept on this path is completed."
@@ -404,13 +395,12 @@ def _first_worked(row):
     if dates:
         return min(dates)
     if row.get("attempts") == 1:
-        return row.get("last_attempt")   # tested out or quizzed without a lesson
+        return row.get("last_attempt")
     return None
 
 
 def _pattern_tally(state, cur):
-    """{"ranked": the mistake patterns not settled yet, most frequent first, then most recently seen;
-    "mistakes": the number of recorded mistakes, repeats and settled ones included}."""
+    """"mistakes" is the number of recorded mistakes, repeats and settled ones included."""
     tally = {}
     total = 0
     for cid, row in _as_dict(state.get("concepts")).items():
@@ -501,7 +491,6 @@ def _gather(home, state, cur, today, now):
 
 
 def _plan(plan, cur):
-    """session.build()'s plan, with whatever a queue item lacks filled in."""
     queue = []
     for item in plan.get("queue") or []:
         if not isinstance(item, dict):
@@ -543,7 +532,6 @@ def _resume(home, state, cur, today, now):
 
 
 def _pending_quiz(home, state, now):
-    """The quiz in progress in the shape session.resume() reads, or None."""
     from . import quizflow
     try:
         live = quizflow.status(home, state, now)
@@ -555,7 +543,7 @@ def _pending_quiz(home, state, now):
         return None
     try:
         raw = _as_dict(store.read_pending(home))
-    except (EttaError, OSError):   # a race with a writer: only the title stays unknown
+    except (EttaError, OSError):   # a race with a writer
         raw = {}
     ref = _as_dict(live.get("concept"))
     title = (_text(ref.get("title")) or _text(live.get("title")) or _text(raw.get("title"))
@@ -565,8 +553,7 @@ def _pending_quiz(home, state, now):
 
 
 def _badges(state):
-    """gamify.badges(state) as the pages show it. "earned" is the date, None while the badge is locked, or ""
-    when it was earned on an unknown date."""
+    """"earned" is the date, None while the badge is locked, or "" when it was earned on an unknown date."""
     from . import gamify
     out = []
     for badge in gamify.badges(state):
@@ -580,7 +567,6 @@ def _badges(state):
 
 
 def _journal(state, cur):
-    """Every recorded project submission, newest first."""
     known = cur.projects()
     entries = []
     for pid, record in _as_dict(state.get("projects")).items():
@@ -614,8 +600,8 @@ def _submission_result(status, score):
 # --- progress over time, from the history ---------------------------------------------
 
 def _apply_rows(rows, event):
-    """Fold one history event into `rows`, {concept id: (attempts, mastery)}. A patch carries each changed
-    concept's whole row (null when removed); an event marked "full" carries every row."""
+    """A patch carries each changed concept's whole row (null when removed); an event marked "full" carries every
+    row."""
     patch = event.get("patch")
     if not isinstance(patch, dict):
         return
@@ -639,7 +625,7 @@ def _summary_row(row):
 
 
 def _week_totals(rows, domain_of, names):
-    """{domain: (completed, sum of mastery over started concepts, started)} for one moment."""
+    """{domain: (completed, sum of mastery over started concepts, started)}"""
     totals = {name: [0, 0.0, 0] for name in names}
     for cid, (attempts, mastery) in rows.items():
         domain = domain_of.get(cid)
@@ -760,7 +746,7 @@ def _xp_comparison(today, average):
 
 
 def _tile(label, value, note, bar="", about=False):
-    """`note` and `bar` are HTML already. `about` marks an estimate."""
+    """`note` and `bar` are HTML already."""
     shown = ('<span class="about">about</span> ' if about else "") + _e(value)
     return ('<div class="tile"><p class="label">%s</p><p class="value">%s</p>%s<p class="note">%s</p></div>'
             % (_e(label), shown, bar, note))
@@ -926,7 +912,7 @@ def _map_layout(domains):
     def depth(name, trail):
         if name in layer:
             return layer[name]
-        if name in trail:      # a cycle in the data: break it here
+        if name in trail:
             return 0
         trail = trail | {name}
         layer[name] = 1 + max([depth(p, trail) for p in prereqs[name]] or [-1])
@@ -959,8 +945,8 @@ def _map_layout(domains):
 
 
 def _direct_steps(prereqs, layer):
-    """{subject: the subjects it gets an arrow from}. A prerequisite is left out when another prerequisite of the same
-    subject builds on it. Only steps to a layer above are followed, so a cycle in the data cannot loop here."""
+    """A prerequisite is left out when another prerequisite of the same subject builds on it. Only steps to a layer
+    above are followed, so a cycle in the data cannot loop here."""
     above = {}
 
     def reach(name):
@@ -1245,7 +1231,6 @@ def _spark_svg(levels, weeks, name):
 
 
 def _nice_ticks(top):
-    """0 and about TREND_TICKS round whole-number steps, up to at least `top`."""
     top = max(1, top)
     raw = top / float(TREND_TICKS)
     magnitude = 10 ** int(math.floor(math.log10(raw))) if raw >= 1 else 1
@@ -1371,7 +1356,6 @@ def _html_locked_badge(badge):
 
 
 def _earned_badges(badges):
-    """Newest first; one earned on an unknown date sorts last."""
     earned = [b for b in badges if b["earned"] is not None]
     earned.sort(key=lambda b: b["earned"], reverse=True)
     return earned
@@ -1678,8 +1662,7 @@ def _e(text):
 
 
 def _m(text):
-    """One line of text made safe for Markdown. An underscore is left alone: inside a word (alg_003) it is not
-    emphasis."""
+    """An underscore is left alone: inside a word (alg_003) it is not emphasis."""
     line = " ".join(str(text).split())
     line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     for mark in ("\\", "*", "`", "[", "|"):   # the backslash first, so the ones added here stay single
@@ -1767,7 +1750,6 @@ def _monday(day):
 
 
 def _wrap(text, width, lines):
-    """Split a name into at most `lines` lines of at most `width` characters. A longer line is cut and ends in …"""
     out, line = [], ""
     for word in str(text).split():
         if line and len(line) + 1 + len(word) > width:
@@ -1803,12 +1785,10 @@ def _completed_words(domain):
 
 
 def _n_completed(ids, statuses):
-    """How many are completed, placed concepts included."""
     return sum(1 for cid in ids if statuses[cid]["status"] == "completed")
 
 
 def _n_placed(ids, statuses):
-    """How many are completed only by placement or a test-out: no quiz has checked them yet."""
     return sum(1 for cid in ids if statuses[cid]["status"] == "completed" and statuses[cid]["unverified"])
 
 
@@ -1829,7 +1809,6 @@ def _domain_names(cur):
 
 
 def _as_date(value):
-    """`value` (a date, a datetime or "YYYY-MM-DD") as a date; ValueError for anything else."""
     if isinstance(value, datetime):
         return value.date()
     parsed = clock.parse_date(value) if isinstance(value, str) else value
@@ -1839,5 +1818,4 @@ def _as_date(value):
 
 
 def _as_dict(value):
-    """A part of the state that is missing or damaged reads as empty."""
     return value if isinstance(value, dict) else {}

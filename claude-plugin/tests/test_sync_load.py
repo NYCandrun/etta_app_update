@@ -42,7 +42,6 @@ def ns(when):
 
 
 def carried(home):
-    """Every carried file of a folder: {relative path: (size, mtime_ns, SHA-256)}."""
     out = {}
     for key, entries in partkeys.carried_files(home)["parts"].items():
         for entry in entries:
@@ -53,7 +52,6 @@ def carried(home):
 
 
 def everything(folder):
-    """Every file under `folder`, hidden ones included: {relative path: (size, mtime_ns, SHA-256)}."""
     out = {}
     if not os.path.isdir(folder):
         return out
@@ -119,8 +117,6 @@ class AFolderThatMayTakeAFreshCopy(unittest.TestCase):
 
 
 class LoadCase(unittest.TestCase):
-    """A computer whose folder saves to the fake store, and phones that load from it."""
-
     PAGE_BYTES = None               # the fake store's page size; None for the real store's
 
     def setUp(self):
@@ -162,7 +158,7 @@ class LoadCase(unittest.TestCase):
 
     def save(self, home=None, when=NOW, publish=True):
         """Pack what changed, put it straight into the fake store, and write base.json and index.json as a
-        confirmed save does. With publish=False the store gets nothing. Returns the plan."""
+        confirmed save does. With publish=False the store gets nothing."""
         home = home or self.computer
         link = syncstate.read_link(home)
         base = syncstate.read_base(home)
@@ -193,11 +189,9 @@ class LoadCase(unittest.TestCase):
         return syncpack.read_head(self.fake.document(syncids.head_path(self.rec))["data"], rec=self.rec)
 
     def slot_of(self, key, number=0):
-        """The store path of one slice of a part the head names."""
         return syncids.slot_path(self.rec, self.head()["parts"][key]["slots"][number][0])
 
     def damage(self, path):
-        """Spoil one slot document's packed bytes, keeping its version."""
         doc = self.fake.document(path)
         data = dict(doc["data"])
         blob = data["blob"]
@@ -207,8 +201,8 @@ class LoadCase(unittest.TestCase):
     # --- a load, driven as the tutor would --------------------------------------------------------
 
     def drive(self, home, surface=None, before=None, between=None, **start):
-        """Carry out every read a load asks for. `before(number, step)` runs before each read, and
-        `between(number, step)` after it and before its file is used. Returns the checked load's summary."""
+        """`before(number, step)` runs before each read, and `between(number, step)` after it and before its file is
+        used."""
         surface = surface or self.fake.default
         if "slug" not in start and not (os.path.isdir(home) and syncstate.read_link(home) is not None):
             start.update({"slug": SLUG, "rec": self.rec, "created_at": self.created_at})
@@ -250,13 +244,10 @@ class LoadCase(unittest.TestCase):
         return caught.exception
 
     def assert_plain(self, text):
-        """Words for people: no shorthand, no codes, whole sentences."""
         self.assertTrue(text and text[0].isupper() and text.rstrip()[-1] in ".!?", text)
         for bad in ("E_", "pid", "gen ", "N/A", " w/ ", "e.g.", "etc"):
             self.assertNotIn(bad, text)
 
-
-# --- whole loads -------------------------------------------------------------------------------------
 
 class WholeLoad(LoadCase):
 
@@ -400,10 +391,7 @@ class WholeLoad(LoadCase):
             syncload.apply(self.computer)
 
 
-
 class JoinedCase(LoadCase):
-    """The computer saved; a phone loaded the whole record and is linked to it."""
-
     def setUp(self):
         LoadCase.setUp(self)
         self.study(self.computer, later(5))
@@ -416,8 +404,6 @@ class JoinedCase(LoadCase):
     def edit(self, rel, text, when, home=None):
         self.write(home or self.computer, rel, text, when)
 
-
-# --- changed loads ---------------------------------------------------------------------------------
 
 class ChangedLoad(JoinedCase):
 
@@ -445,7 +431,6 @@ class ChangedLoad(JoinedCase):
         self.assertFalse(found["unsaved"])
 
     def test_a_command_sent_while_the_load_moves_files_is_refused_and_writes_nothing(self):
-        """The folder's lock is held from the load's last look at the folder to the last file it moves."""
         self.edit("charts/slope.svg", "<svg>steeper</svg>\n", later(20))
         self.save(when=later(21))
         self.drive(self.home)
@@ -541,8 +526,6 @@ class ChangedLoad(JoinedCase):
         whole = syncload.start(self.home, whole=True)
         self.assertEqual(whole["mode"], syncload.MODE_WHOLE)
 
-
-# --- the merge without replay, and conflicts ----------------------------------------------------------
 
 class MergeAndConflict(JoinedCase):
 
@@ -646,8 +629,6 @@ class MergeAndConflict(JoinedCase):
         self.assertEqual(mine, carried(self.computer))
 
 
-# --- a listing is not a snapshot ------------------------------------------------------------------------
-
 class Rounds(LoadCase):
 
     PAGE_BYTES = 1                  # one document a page: saves can land between any two
@@ -723,8 +704,6 @@ class Rounds(LoadCase):
         self.assertEqual(self.ops().count(syncsteps.OP_GET), C.LOAD_ROUNDS)
         self.assertEqual(everything(phone), before, "nothing in the folder was changed, its sync files included")
 
-
-# --- parts that fail their checks ------------------------------------------------------------------------
 
 class Damage(LoadCase):
 
@@ -982,8 +961,6 @@ class Damage(LoadCase):
         self.assertEqual(carried(self.computer), expected)
 
 
-# --- an apply that was interrupted ------------------------------------------------------------------------
-
 class Interrupted(LoadCase):
 
     def setUp(self):
@@ -994,7 +971,6 @@ class Interrupted(LoadCase):
         self.drive(self.home)
 
     def interrupt_after(self, writes):
-        """Stop the apply after this many of the learner's files were written."""
         real = store.write_raw
         count = [0]
 
@@ -1038,8 +1014,6 @@ class Interrupted(LoadCase):
         syncload.apply(self.home, link=self.new_link())
         self.assertEqual(carried(self.home), carried(self.computer))
 
-
-# --- stray documents ------------------------------------------------------------------------------------
 
 class Strays(LoadCase):
 

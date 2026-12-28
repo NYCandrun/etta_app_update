@@ -64,9 +64,9 @@ class ApplyAndGrow(unittest.TestCase):
         self.assertEqual(interval, 26)
 
     def test_grow_rounds_half_away_from_zero(self):
-        self.assertEqual(sm2.grow(3, 2.5), 8)    # 7.5 -> 8 (Python's round() would give 8 too)
+        self.assertEqual(sm2.grow(3, 2.5), 8)
         self.assertEqual(sm2.grow(5, 2.5), 13)   # 12.5 -> 13 (Python's round() gives 12)
-        self.assertEqual(sm2.grow(7, 1.5), 11)   # 10.5 -> 11 (Python's round() gives 10)
+        self.assertEqual(sm2.grow(7, 1.5), 11)
 
     def test_grow_bounds(self):
         self.assertEqual(sm2.grow(0, 2.5), C.FIRST_GROWTH_DAYS)
@@ -118,7 +118,7 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["interval"], 7)
         self.assertEqual(fields["due"], "2026-12-27")
         self.assertEqual(fields["streak"], 0)
-        self.assertEqual(fields["last_correct"], "2026-12-05")  # a near miss is not a pass
+        self.assertEqual(fields["last_correct"], "2026-12-05")
 
     def test_near_miss_at_interval_one_stays_at_one(self):
         fields, quality = self.update(row(interval=1), 6, mastery_after=0.85)
@@ -142,7 +142,7 @@ class UpdateEngine(unittest.TestCase):
         fields, quality = self.update(row(interval=6, streak=2), 9)
         self.assertEqual(quality, "easy")
         self.assertAlmostEqual(fields["ease"], 2.6)
-        self.assertEqual(fields["interval"], 16)  # 6 * 2.6 = 15.6
+        self.assertEqual(fields["interval"], 16)
         self.assertEqual(fields["streak"], 3)
         _, quality = self.update(row(interval=6, streak=2), 8)
         self.assertEqual(quality, "good")
@@ -176,10 +176,9 @@ class UpdateEngine(unittest.TestCase):
         before = row(ease=2.5, interval=6, streak=2, attempts=3, last_attempt="2026-12-20",
                      last_correct="2026-12-20")
         fields, quality = self.update(before, 10)
-        # A second quiz the same day is no evidence of spacing.
         self.assertEqual(quality, "good")
-        self.assertEqual(fields["interval"], 6)   # not 16
-        self.assertEqual(fields["ease"], 2.5)     # not 2.6
+        self.assertEqual(fields["interval"], 6)
+        self.assertEqual(fields["ease"], 2.5)
         self.assertEqual(fields["due"], "2026-12-26")
         self.assertEqual(fields["streak"], 2)
         self.assertEqual(fields["attempts"], 4)
@@ -211,9 +210,9 @@ class UpdateEngine(unittest.TestCase):
         before = row(interval=6, streak=1, attempts=1, last_attempt="2026-12-14")
         fields, quality = self.update(before, 8, mastery_after=C.EXPERT_MASTERY)
         self.assertEqual(quality, "good")
-        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)   # not 15
+        self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
         self.assertEqual(fields["due"], "2027-01-19")
-        self.assertEqual(fields["ease"], 2.5)          # the expert rule leaves the ease alone
+        self.assertEqual(fields["ease"], 2.5)
         fields, _ = self.update(before, 8, mastery_after=0.9499)
         self.assertEqual(fields["interval"], 15)
 
@@ -238,7 +237,6 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["interval"], 100)
 
     def test_expert_rule_does_not_apply_when_the_quiz_felt_hard(self):
-        # The interval is the SM-2 "hard" row: 6 x 2.3.
         before = row(interval=6, streak=1, attempts=2)
         fields, quality = self.update(before, 10, felt="hard", mastery_after=1.0)
         self.assertEqual(quality, "hard")

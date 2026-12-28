@@ -16,7 +16,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class BadScenario(Exception):
-    """A scenario file the runner cannot play; the message says which and why."""
+    pass
 
 
 def text_of(value):
@@ -55,8 +55,6 @@ def load_common(folder=SCENARIO_DIR):
 
 
 def load(path, common, starts, mechanical):
-    """One scenario, checked and with its shared judged checks filled in. `starts` and `mechanical` are the names that
-    exist."""
     name = os.path.splitext(os.path.basename(path))[0]
     raw = _read(path)
 

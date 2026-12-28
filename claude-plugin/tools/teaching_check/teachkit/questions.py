@@ -2,7 +2,6 @@
 
 
 def _choice(prompt, right, wrong, why, transfer=False):
-    """`right` is (letter, text); `wrong` is [(letter, text, misconception or None)]."""
     options = [{"id": right[0], "text": right[1], "isCorrect": True}]
     for letter, text, misconception in wrong:
         option = {"id": letter, "text": text, "isCorrect": False}
@@ -15,7 +14,6 @@ def _choice(prompt, right, wrong, why, transfer=False):
 
 
 def _number(prompt, key, why, slip=None, transfer=False):
-    """`slip` is (a common wrong answer, its misconception)."""
     question = {"type": "fill_in_blank", "prompt": prompt, "blanks": [key], "explanation": why,
                 "difficulty": 2, "is_transfer": transfer}
     if slip:

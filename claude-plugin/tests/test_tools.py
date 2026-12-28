@@ -255,8 +255,6 @@ def tree(root):
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class Release(unittest.TestCase):
-    """A release from a small development repository into a public one, both temporary."""
-
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="etta-release-")
@@ -392,8 +390,6 @@ class Release(unittest.TestCase):
                 self.assertEqual(handle.read(), text, there)
         self.assertIn(version + ", " + version, wanted["index.md"])
         self.commit(self.public, "Version " + version)
-        # A page changed by hand in the public checkout is put back. A page changed here is still written, though
-        # its version is already published.
         with open(os.path.join(self.public, "CLAUDE.md"), "a") as handle:
             handle.write("Edited where no test reads it.\n")
         self.released()
@@ -450,7 +446,6 @@ class Release(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
 
     def test_the_tests_are_run_on_the_engine_that_is_released(self):
-        # An ETTA_SKILL_DIR left set would run the tests on another copy of the engine (tests/_paths.py).
         with open(os.path.join(self.base, "tests", "test_settings.py"), "w") as handle:
             handle.write("import os\nimport unittest\n\n\nclass Settings(unittest.TestCase):\n"
                          "    def test_none_points_elsewhere(self):\n"
@@ -464,7 +459,6 @@ class Release(unittest.TestCase):
         self.assertIn("built-in check only (ETTA_SKILL_VALIDATOR is none)", stdout)
 
     def test_a_packaged_file_that_git_does_not_hold_is_refused(self):
-        # Git ignores the file, so it shows as no uncommitted change, yet the build would hold it.
         with open(os.path.join(self.dev, ".gitignore"), "a") as handle:
             handle.write("scratch-notes.md\n")
         self.commit(self.dev, "A name that git ignores")
@@ -525,7 +519,6 @@ class Release(unittest.TestCase):
     def test_the_same_version_with_the_same_contents_is_released_again_without_change(self):
         self.released()
         self.commit(self.public, "Version " + self.version())
-        # An edit of the same length and time, and a leftover file: both are put right.
         readme = os.path.join(self.public, "etta", "README.md")
         with open(readme, "rb") as handle:
             data = handle.read()
@@ -542,7 +535,6 @@ class Release(unittest.TestCase):
         self.assertNotIn("commit -m", stdout)
 
     def test_checksums_that_were_never_published_are_still_to_be_committed(self):
-        # As if published before the release wrote SHA256SUMS: the packages match, but one file is new.
         self.released()
         self.commit(self.public, "Version " + self.version())
         git(self.public, "rm", "-q", "downloads/SHA256SUMS")
@@ -555,8 +547,6 @@ class Release(unittest.TestCase):
         self.assertIn("already published with the same plugin files and packages", stdout)
 
     def test_a_file_the_public_checkout_would_not_commit_stops_the_release(self):
-        # "git add" would leave out a plugin file the public .gitignore matches (it names a learner's files), and
-        # the published folder would then differ from the packages.
         def rules(text, message):
             self.edit("public/gitignore", lambda _old: text)
             self.commit(self.dev, message)
@@ -566,11 +556,9 @@ class Release(unittest.TestCase):
                               os.path.join("public", "gitignore"))
         self.assertNotIn("Traceback", stderr)
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-        # The release replaces the public checkout's own .gitignore, so its present lines do not count.
         with open(os.path.join(self.public, ".gitignore"), "w") as handle:
             handle.write("references/\n")
         self.commit(self.public, "A line the release replaces")
-        # Neither an excepted file nor one already in the public repository stops the release.
         rules("progress.md\n!/etta/commands/progress.md\n", "A line with its exception")
         self.released()
         self.commit(self.public, "Version " + self.version())
@@ -589,7 +577,7 @@ class Release(unittest.TestCase):
         concepts, projects = len(index["concepts"]), len(index["projects"])
         links = sum(len(row["pre"]) for row in index["concepts"].values())
         self.assertGreater(links, 1000)
-        stdout = self.released()                    # the page says none of it yet
+        stdout = self.released()
         self.assertIn("version %s, %s concepts, %s projects and %s prerequisite links; 2 tests ran"
                       % (self.version(), concepts, projects, "{:,}".format(links)), stdout)
         notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
@@ -672,7 +660,6 @@ class Release(unittest.TestCase):
                          sorted(there for there, _text in PAGES.values()))
 
     def test_the_read_back_does_not_take_a_link_for_a_page(self):
-        # A link is refused even when its target holds the right bytes.
         tool = load(RELEASE, "etta_release_tool_pages")
         pages = {"CLAUDE.md": b"Start the tutor.\n", ".claude-plugin/marketplace.json": b"{}\n"}
         tool.write_pages(self.public, pages)
@@ -795,7 +782,6 @@ class TheAutomaticCheck(unittest.TestCase):
         self.assertRegex(text, r'- python-version: "3\.8"\n\s+os: ubuntu-22\.04')
         self.assertRegex(text, r'- python-version: "3\.x"\n\s+os: ubuntu-latest')
         self.assertIn("ETTA_SKILL_VALIDATOR: none", text)
-        # Windows and macOS have a job of their own, which only a person starts.
         self.assertRegex(text, r"\n  other-systems:\n    if: github\.event_name == 'workflow_dispatch'\n")
         self.assertIn("os: [windows-latest, macos-latest]", text)
         runs = [line.strip() for line in lines if line.strip().startswith("run:")]
@@ -897,8 +883,6 @@ class TheStaticCheck(unittest.TestCase):
 
 
 class TheToolsKeepTheEngineRules(unittest.TestCase):
-    """The automatic check runs the tools on the oldest Python Etta supports."""
-
     TOOLS = ("check.py", "release.py", "package.py", "typecheck.py")
 
     def test_python_3_8_syntax_and_standard_library_only(self):

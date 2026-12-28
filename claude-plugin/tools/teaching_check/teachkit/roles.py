@@ -27,20 +27,17 @@ CLOUD_STARTS = {"CLAUDE_CODE_USE_BEDROCK": "AWS_", "CLAUDE_CODE_USE_VERTEX": "GO
 
 
 class RoleFailed(Exception):
-    """A model call did not give an answer."""
+    pass
 
 
 class CeilingReached(RoleFailed):
-    """A call was stopped by what it was allowed to cost. `objects` is what it had printed."""
-
     def __init__(self, objects):
         super().__init__("the call was stopped by the cost ceiling")
         self.objects = objects
 
 
 def environment(home, config, tmp, model=None):
-    """The environment of one role: nothing from this session but the sign-in and the network. TZ is the zone the
-    starting folders are made in."""
+    """TZ is the zone the starting folders are made in."""
     starts = PASSED_ON_STARTS + tuple(start for name, start in CLOUD_STARTS.items() if os.environ.get(name))
     env = dict((name, value) for name, value in os.environ.items() if name in PASSED_ON or name.startswith(starts))
     env.update({"HOME": home, "CLAUDE_CONFIG_DIR": config, "TMPDIR": tmp,
@@ -62,8 +59,6 @@ def cost_of(result, before=0.0):
 
 
 class Session(object):
-    """One role's conversation with the model. `spent` is what its calls have cost."""
-
     def __init__(self, folder, model, claude="claude", cwd=None, home=None, tmp=None):
         self.model, self.claude = model, claude
         self.session_id, self.started, self.spent = str(uuid.uuid4()), False, 0.0
@@ -80,7 +75,7 @@ class Session(object):
         return []
 
     def say(self, message, budget):
-        """Send one message. Returns the JSON objects the command printed; the last is the result."""
+        """Returns the JSON objects the command printed; the last is the result."""
         command = [self.claude, "-p", "--model", self.model, "--output-format", "stream-json", "--verbose",
                    "--setting-sources", "", "--strict-mcp-config", "--max-budget-usd", "%.2f" % max(budget, 0.01)]
         command += ["--resume" if self.started else "--session-id", self.session_id] + self.options()
@@ -108,8 +103,6 @@ class Session(object):
 
 
 class Tutor(Session):
-    """The model under test."""
-
     def __init__(self, place, model, claude="claude", refuse_once=None):
         super().__init__(os.path.join(place["root"], "tutor"), model, claude, cwd=place["desk"], home=place["home"],
                          tmp=place["tmp"])
@@ -131,8 +124,6 @@ class Tutor(Session):
 
 
 class Learner(Session):
-    """The model that plays the learner: no tools, and nothing but the brief and the tutor's messages."""
-
     def __init__(self, root, brief, model, claude="claude"):
         super().__init__(os.path.join(root, "learner"), model, claude)
         self.brief = brief
@@ -163,8 +154,6 @@ class Judge(Session):
             raise RoleFailed("the judge's answer was not in the form asked for")
         return given
 
-
-# --- the dry run --------------------------------------------------------------------------------
 
 class CannedTutor(object):
     """Plays written turns. Engine commands are run for real; the turn comes back as the objects the claude command

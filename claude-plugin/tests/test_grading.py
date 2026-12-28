@@ -73,14 +73,13 @@ class EvaluateTests(unittest.TestCase):
     def test_arithmetic_and_precedence(self):
         self.assertEqual(mathq.evaluate("1+2*3"), 7.0)
         self.assertEqual(mathq.evaluate("2*(3+4)^2"), 98.0)
-        self.assertEqual(mathq.evaluate("2^3^2"), 512.0)      # right-associative
+        self.assertEqual(mathq.evaluate("2^3^2"), 512.0)
         self.assertEqual(mathq.evaluate("2^-1"), 0.5)
         self.assertEqual(mathq.evaluate("--3"), 3.0)
         self.assertEqual(mathq.evaluate("sqrt(16)"), 4.0)
         self.assertEqual(mathq.evaluate("e"), math.e)
 
     def test_a_power_is_worked_out_before_a_leading_minus(self):
-        # Standard notation: -2^2 is -(2^2).
         self.assertEqual(mathq.evaluate("-2^2"), -4.0)
         self.assertEqual(mathq.evaluate("(-2)^2"), 4.0)
         self.assertEqual(mathq.evaluate("-2^2+1"), -3.0)
@@ -120,7 +119,6 @@ class EvaluateTests(unittest.TestCase):
             self.assertIsNone(mathq.evaluate(text), text)
 
     def test_non_finite_intermediate_can_still_give_a_number(self):
-        # 1/0 is infinity, and 1/infinity is 0.
         self.assertEqual(mathq.evaluate("1/(1/0)"), 0.0)
         self.assertEqual(mathq.evaluate("1/(0^-1)"), 0.0)
         self.assertEqual(mathq.evaluate("1/10^400"), 0.0)
@@ -167,11 +165,11 @@ class NormalizeAndToleranceTests(unittest.TestCase):
 
     def test_tolerance(self):
         self.assertEqual(constants.MATH_TOLERANCE, 1e-9)
-        self.assertTrue(mathq.equivalent("0.3333333333", "1/3"))        # diff ~3e-11
+        self.assertTrue(mathq.equivalent("0.3333333333", "1/3"))
         self.assertFalse(mathq.equivalent("0.33333", "1/3"))
-        self.assertTrue(mathq.equivalent("1000000000001", "1000000000000.5"))   # relative
+        self.assertTrue(mathq.equivalent("1000000000001", "1000000000000.5"))
         self.assertFalse(mathq.equivalent("1000001", "1000000"))
-        self.assertTrue(mathq.equivalent("0.0000000001", "0"))          # absolute near zero
+        self.assertTrue(mathq.equivalent("0.0000000001", "0"))
 
 
 class SmallNumbersAndCase(unittest.TestCase):
@@ -221,7 +219,6 @@ class ExactlyNotZero(unittest.TestCase):
             self.assertEqual(mathq.compare(answer, ["5", "0"]), "incorrect", answer)
 
     def test_with_a_tolerance_too(self):
-        # A relative tolerance allows nothing around 0.
         for answer in ("(10^16 + 0.5) - 10^16", "(10^16 + 1) - 10^16"):
             self.assertEqual(mathq.compare(answer, ["0"], 0.01), "incorrect", answer)
 
@@ -242,7 +239,6 @@ class ExactlyNotZero(unittest.TestCase):
                 self.assertEqual(mathq.compare(answer, ["0"], 0.01), "correct")
 
     def test_what_has_no_exact_value_is_decided_as_before(self):
-        # A root, pi and a power that is not whole have no exact value here: floats decide.
         for answer in ("sqrt(4) - 2", "pi - pi", "4^0.5 - 2", "sqrt(2)*sqrt(2) - sqrt(2)*sqrt(2)"):
             with self.subTest(answer=answer):
                 self.assertEqual(mathq.compare(answer, ["0"]), "correct")
@@ -257,7 +253,6 @@ class ExactlyNotZero(unittest.TestCase):
         self.assertEqual(mathq.compare("9.8", ["9.81"], 0.01), "correct")
         self.assertEqual(mathq.compare("9.8", ["9.81"]), "incorrect")
         self.assertEqual(mathq.compare("0.333", ["1/3"], 0.01), "correct")
-        # Exactly one half, for a key of exactly one quarter.
         self.assertEqual(mathq.compare("(10^16 + 0.5) - 10^16", ["(10^16 + 0.25) - 10^16"]), "incorrect")
 
 
@@ -265,9 +260,6 @@ LOST = "(10^16 + 2.5) - 10^16"      # exactly 5/2; as a float 2.0, for 2.5 is lo
 
 
 class ExactlyAnotherNumber(unittest.TestCase):
-    """Where both sides have an exact value, that value decides: within about one part in 10^9, or the question's
-    own tolerance."""
-
     def test_a_fraction_the_float_lost_is_not_credited(self):
         for answer, key in ((LOST, "2"), (LOST, "2.0"), (LOST, "4/2"), ("x = " + LOST, "$2$"),
                             ("-((10^16 + 2.5) - 10^16)", "-2"), ("(10^17 + 9.5) - 10^17", "16"),
@@ -282,7 +274,7 @@ class ExactlyAnotherNumber(unittest.TestCase):
         self.assertEqual((g["verdict"], g["score"]), ("incorrect", 0.0))
 
     def test_a_mixed_number_has_an_exact_value_too(self):
-        answer = "(2.5*10^15 + 2.4) - 2.5*10^15"           # exactly 2.4; as a float 2.5
+        answer = "(2.5*10^15 + 2.4) - 2.5*10^15"
         self.assertEqual(mathq.numeric_value(answer), 2.5)
         self.assertEqual(mathq.compare(answer, ["2 1/2"]), "incorrect")
         self.assertEqual(mathq.compare("2 1/2", [answer]), "incorrect")
@@ -292,12 +284,9 @@ class ExactlyAnotherNumber(unittest.TestCase):
                 self.assertEqual(mathq.compare(answer, [key]), "correct")
 
     def test_the_questions_own_tolerance_is_what_the_exact_value_is_held_to(self):
-        # Exactly 2.5, a quarter more than 2.
         for tolerance in (0.01, 0.05):
             self.assertEqual(mathq.compare(LOST, ["2"], tolerance), "incorrect")
-        # Two whole numbers: exactly 9, and 16 as a float.
         self.assertEqual(mathq.compare("(10^17 + 9) - 10^17", ["16"], 0.01), "incorrect")
-        # Exactly 21, and 20 as a float: 5% more than 20.
         near = "(2*10^16 + 21) - 2*10^16"
         self.assertEqual((mathq.numeric_value(near), mathq.compare(near, ["20"], 0.04)), (20, "incorrect"))
         self.assertEqual(mathq.compare(near, ["20"], 0.05), "correct", "the edge counts")
@@ -539,7 +528,6 @@ class ParserRewrite(unittest.TestCase):
             return json.load(handle)
 
     def results_now(self):
-        """{(function, arguments as JSON): (result before, result now)} for every row."""
         before = self.fixture("parser_before.json")
         calls = [("numeric_value", [text], was) for text, was in before["numeric_value"]]
         calls += [("evaluate", [text], was) for text, was in before["evaluate"]]
@@ -596,7 +584,7 @@ class GradingRustTests(unittest.TestCase):
         g = grading.grade_objective(fib(), "7")
         self.assertEqual(g["verdict"], "incorrect")
         self.assertEqual(g["correct_answer"], "1/2 or 0.5")
-        self.assertIsNone(grading.explanation_feedback(fib()))   # never ""
+        self.assertIsNone(grading.explanation_feedback(fib()))
 
     def test_free_response_keeps_model_feedback(self):
         final = grading.apply_judgment(free(), None, {
@@ -735,11 +723,11 @@ class FillInBlankTests(unittest.TestCase):
     def test_a_worked_answer_is_credited_as_before(self):
         for prompt, blanks, answer in (
                 ("Compute 3*4+2^3.", ["20"], "20"),
-                ("Compute 3*4+2^3.", ["20"], "12+8"),          # a step of the learner's own
-                ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/4"),      # the answer the key itself names
+                ("Compute 3*4+2^3.", ["20"], "12+8"),
+                ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/4"),
                 ("Which is larger, 3/4 or 2/3?", ["3/4"], " 3 / 4 "),
                 ("What is 11/22 of 1?", ["0.5"], "1/2"),       # part of another number, not the prompt's expression
-                ("What is 5 - 8?", ["-3"], "-3"),               # a sign is not an operation
+                ("What is 5 - 8?", ["-3"], "-3"),
                 ("The limit is -3. What is the limit?", ["-3"], "-3"),
                 ("Write 0.75 as a fraction.", ["3/4"], "6/8")):
             with self.subTest(prompt=prompt, answer=answer):
@@ -763,7 +751,6 @@ class FillInBlankTests(unittest.TestCase):
             with self.subTest(key=key, answer=answer):
                 q = dict(fib(), prompt="Give the exact value.", blanks=[key])
                 self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
-        # A tolerance says that close is right, and so does a decimal listed beside the exact form.
         for q, answer in ((dict(fib(), blanks=["pi"], tolerance=0.01), "3.14159265359"),
                           (dict(fib(), blanks=["1/3", "0.3333333333"]), "0.3333333333")):
             self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
@@ -775,7 +762,7 @@ class FillInBlankTests(unittest.TestCase):
                 ("Compute 3*4+2^3.", ["20"], " ( 3 * 4 + 2^3 ) "),
                 ("Compute 3*4+2^3.", ["20"], "$(3*4+2^3)$"),
                 ("Compute $3 \\times 4 + 2^3$.", ["20"], "(3 \u00d7 4 + 2^3)"),
-                ("Compute (3*4+2^3).", ["20"], "3*4+2^3"),  # the prompt's parentheses
+                ("Compute (3*4+2^3).", ["20"], "3*4+2^3"),
                 ("Compute (3*4+2^3).", ["20"], "((3*4+2^3))"),
                 ("Write 3/8 as a decimal.", ["0.375"], "(3/8)"),
                 ("Write $\\frac{3}{8}$ as a decimal.", ["0.375"], "(3/8)"),
@@ -820,7 +807,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("(2) 3/8 as a decimal is?", ["0.375"], ("3/8", "3/(8)")),
                 ("Write 1,000/8 as a whole number.", ["125"], ("1000/8", "1,000/8", "1000/(8)")),
                 ("Write 1000/8 as a whole number.", ["125"], ("1,000/8",)),
-                # LaTeX groups with braces, and with \left( and \right).
                 ("Compute $3 \\cdot 4 + 2^{3}$.", ["20"], ("3*4+2^3", "3*4+2^(3)")),
                 ("Evaluate $2^{-3}$.", ["1/8", "0.125"], ("2^-3", "2^(-3)")),
                 ("Simplify $\\frac{2^{3}}{4}$.", ["2"], ("2^3/4", "(2^3)/4")),
@@ -900,7 +886,6 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertEqual(grading.grade_objective(q, answer)["verdict"], "correct")
 
     def test_an_expression_that_is_read_only_in_part_shows_nothing(self):
-        # In each prompt something stands beside the answer's numbers that the checker cannot read, or is not sure of.
         for prompt, key, tolerance, answer in (
                 ("The angular frequency is $\\omega = \\frac{2\\pi}{T_{\\text{orb}}}$. An orbit takes 1 s.", "6.28", 0.01,
                  "2*pi"),
@@ -960,7 +945,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("If f(r, t) = rt, what is f(1, 2pi)?", "6.283", 0.01, "2*pi"),
                 ("What is $\\max\\{3/8, 1/(2)\\}$?", "0.5", None, "1/2"),
                 ("How many entries does a 3 x 5 matrix have?", "15", None, "3*5"),
-                # Names and signs that look like words.
                 ("In simple harmonic motion \u03c9 = 2\u03c0 freq. What is \u03c9, in rad/s, when freq = 1 Hz?", "6.283",
                  0.01, "2*pi"),
                 ("A red dwarf has M = \u00bd Msun. Find M/Msun.", "0.5", 0.01, "1/2"),
@@ -969,7 +953,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("The wavenumber is 2\u03c0 radians per wavelength. What is it for 1 m?", "6.283", 0.01, "2*pi"),
                 ("What number is \u00bd less than 1?", "0.5", 0.01, "1/2"),
                 ("The period is\n\nT = 2\u03c0\n  \u00b7 \u221a(L/g).\n\nFind T for L = g.", "6.283", 0.01, "2*pi"),
-                # The prompt's expression goes on after the part that matches the answer.
                 ("Evaluate $2\\pi \\left. \\frac{x^4}{4} \\right|_0^{\\sqrt{2}}$ as a decimal.", "6.283", 0.01, "2*pi"),
                 ("$\\vec u = \\frac{1}{\\sqrt{2}}\\left<1, -1\\right>$. What is its first part?", "0.7071", 0.01,
                  "1/sqrt(2)"),
@@ -1076,7 +1059,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("Expand 2(x+1).", "2x+2", "2x+1", False),
                 ("Expand 2(x+1).", "2x+2", "2(x+1)", True),
                 ("Simplify (x+1)/2 + 1.", "(x+3)/2", "x+1/2+1", False),
-                # A LaTeX fraction groups its parts.
                 ("Simplify $\\frac{x+1}{2} + 1$.", "(x+3)/2", "(x+1)/2+1", True),
                 ("Simplify $\\frac{x+1}{2} + 1$.", "(x+3)/2", "x+1/2+1", False),
                 ("Simplify $\\frac{\\frac{x}{2}+1}{3}$.", "(x+2)/6", "x/2+1/3", False),
@@ -1085,7 +1067,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("Expand $\\frac{(x+1)(x-2)}{3}$.", "(x^2-x-2)/3", "(x+1)(x-2)/3", True),
                 ("Rewrite $\\frac{|x| + 1}{2}$ as a sum of two terms.", "|x|/2 + 1/2", "|x|+1/2", False),
                 ("Compute $\\frac{|-7| + 1}{2}$.", "4", "|-7|+1/2", False),
-                # A function's argument is not a factor: moving part of it out is the mistake, or the work asked for.
                 ("Simplify $\\sin(-x) + \\cos(x)$.", "cos(x) - sin(x)", "-sin(x)+cos(x)", False),
                 ("Write $f(-x) + 3$ in terms of $f(x)$ for an odd $f$.", "3 - f(x)", "-f(x)+3", False),
                 ("Write $\\frac{\\ln x}{2}$ as a single logarithm.", "ln(sqrt(x))", "ln(x/2)", False),
@@ -1094,7 +1075,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("Simplify $\\ln(x^{2})$ for $x > 0$.", "2 ln(x)", "ln(x)^2", False),
                 ("Simplify ln(x^2) for x > 0.", "2 ln(x)", "(ln(x^2))", True),
                 ("Rewrite $\\cos(-\\pi/3)$ with a positive angle.", "cos(pi/3)", "-cos(pi/3)", False),
-                # In "ab^3" only the b is raised, so dropping the parentheses is the mistake.
                 ("Expand $(ab)^3$.", "a^3b^3", "ab^3", False),
                 ("Expand $(ab)^3$.", "a^3b^3", "((ab)^3)", True),
                 ("A student writes the kinetic energy as $\\frac{1}{2}(mv)^2$. Write it correctly.", "mv^2/2",
@@ -1110,7 +1090,6 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertIs(grading.restates_prompt(q, answer), typed_back)
 
     def test_grouping_does_not_hold_back_a_worked_answer_or_the_keys_own_form(self):
-        # The last two rows reorder the prompt's expression or add to it, so they do not count as typing it back.
         for prompt, blanks, answer in (
                 ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/(4)"),
                 ("Which is larger, 3/4 or 2/3?", ["3/4"], "(3)/(4)"),
@@ -1123,8 +1102,6 @@ class FillInBlankTests(unittest.TestCase):
                 ("What is 11/22 of 1?", ["0.5"], "1/(2)"),
                 ("What is 5 - 8?", ["-3"], "-(3)"),
                 ("Which is larger, 3 or 2?", ["3.0"], "+(3)"),
-                # The answer's characters are in the prompt, but the expression is not: an exponent, a function's
-                # value, a sign, a factor.
                 ("If $f(x) = \\frac{x^{3}}{2}$, find $f'(1)$.", ["1.5"], "3/2"),
                 ("If f(x) = (x^3)/4, find f'(1).", ["0.75"], "3/4"),
                 ("If $f(x) = x^{5} - 3x$, find $f'(1)$.", ["2"], "5-3"),
@@ -1167,8 +1144,8 @@ class ToleranceTests(unittest.TestCase):
 
     def test_compare_within_and_beyond_the_tolerance(self):
         self.assertEqual(mathq.compare("9.8", ["9.81"], 0.01), "correct")
-        self.assertEqual(mathq.compare("9.9", ["9.81"], 0.01), "correct")     # 0.09 <= 0.0981
-        self.assertEqual(mathq.compare("9.7", ["9.81"], 0.01), "incorrect")   # 0.11 > 0.0981
+        self.assertEqual(mathq.compare("9.9", ["9.81"], 0.01), "correct")
+        self.assertEqual(mathq.compare("9.7", ["9.81"], 0.01), "incorrect")
         self.assertEqual(mathq.compare("9.8", ["9.81"]), "incorrect", "no tolerance: the exact rule")
         self.assertEqual(mathq.compare("9.8", ["9.81"], None), "incorrect")
         self.assertEqual(mathq.compare("98/10", ["9.81"], 0.01), "correct", "any readable number")
@@ -1230,8 +1207,6 @@ class ToleranceTests(unittest.TestCase):
         self.assertEqual(grading.tolerance_text(0.02), "2%")
 
 
-# --- grading: the tutor's judgment --------------------------------------------
-
 class ApplyJudgmentTests(unittest.TestCase):
     def assert_error(self, code, question, objective, judgment):
         with self.assertRaises(EttaError) as caught:
@@ -1240,7 +1215,6 @@ class ApplyJudgmentTests(unittest.TestCase):
         self.assertIn(question["id"], caught.exception.message)
         self.assertTrue(caught.exception.fix)
 
-    # free response
     def test_free_response_pass_mark(self):
         self.assertEqual(constants.FREE_RESPONSE_PASS, 0.7)
         for score, verdict in [(0.7, "correct"), (0.69, "incorrect"), (1, "correct"), (0, "incorrect")]:
@@ -1278,7 +1252,6 @@ class ApplyJudgmentTests(unittest.TestCase):
         self.assertIsNone(final["pattern"])
         self.assertIsNone(final["note"])
 
-    # uncertain fill-in-the-blank
     def uncertain(self):
         q = fib()
         q["blanks"] = ["2*pi"]
@@ -1297,7 +1270,7 @@ class ApplyJudgmentTests(unittest.TestCase):
         objective = grading.grade_objective(q, "2pi")
         final = grading.apply_judgment(q, objective, {"verdict": "correct", "feedback": "Same value."})
         self.assertEqual((final["verdict"], final["score"]), ("correct", 1.0))
-        self.assertFalse(final["overridden"])       # a decision, not an override
+        self.assertFalse(final["overridden"])
         self.assertEqual(final["feedback"], "Same value.")
         self.assertIsNone(final["pattern"])
 
@@ -1324,7 +1297,6 @@ class ApplyJudgmentTests(unittest.TestCase):
         self.assertEqual(final["verdict"], "correct")
         self.assertFalse(final["overridden"])
 
-    # keyed verdicts
     def test_no_judgment_keeps_the_keyed_verdict(self):
         right = grading.apply_judgment(mc(), grading.grade_objective(mc(), "b"), None)
         self.assertEqual(right, {"verdict": "correct", "score": 1.0, "feedback": None,
@@ -1338,7 +1310,7 @@ class ApplyJudgmentTests(unittest.TestCase):
         final = grading.apply_judgment(mc(), objective, {
             "error_pattern": "distributes_the_exponent", "note": "treated (a+b)^2 as a^2+b^2"})
         self.assertEqual(final["verdict"], "incorrect")
-        self.assertEqual(final["pattern"], "distributes_the_exponent")   # beats the option's label
+        self.assertEqual(final["pattern"], "distributes_the_exponent")
         self.assertEqual(final["note"], "treated (a+b)^2 as a^2+b^2")
 
     def test_empty_tutor_pattern_falls_back_to_the_misconception(self):

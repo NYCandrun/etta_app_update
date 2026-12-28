@@ -1,7 +1,6 @@
 """SM-2 spaced-repetition scheduling: when a concept comes back for review.
 
-Ease is how well this learner keeps a concept: the factor its interval grows by. Intervals are in days. Nothing here
-changes a row: the quiz flow stores the fields returned.
+Ease is the factor a concept's interval grows by. Intervals are in days.
 """
 
 import math
@@ -35,7 +34,7 @@ def apply(quality, ease, interval):
 
 
 def share_passed(n_correct, n_total):
-    """Whether one concept's share of a mixed quiz is a pass. PASS_FRACTION would allow no slip in so few questions."""
+    """For one concept's share of a mixed quiz. PASS_FRACTION would allow no slip in so few questions."""
     if n_total <= 0:
         return False
     if n_total >= C.MIXED_SHARE_MIN_QUESTIONS:
@@ -52,10 +51,10 @@ def is_pass(n_correct, n_total, share=False):
 
 
 def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=False):
-    """One schedule update for a recorded quiz: (fields to write onto the concept row, quality).
+    """Returns (fields to write onto the concept row, quality).
 
-    `row` is the concept before the quiz, `mastery_after` its mastery including this quiz, and `felt` the
-    learner's own report ("hard", "ok" or None). `share` marks one concept's share of a mixed quiz."""
+    `row` is the concept before the quiz, `mastery_after` its mastery including this quiz, and `felt` the learner's
+    own report ("hard", "ok" or None)."""
     if n_total <= 0:
         raise ValueError("a quiz needs at least one question")
     old_ease = row.get("ease", C.EASE_DEFAULT)
@@ -73,7 +72,6 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
     if quality == "hard" and not passed:
         ease, interval = _ease_down(old_ease), max(C.INTERVAL_MIN, base // 2)
         if early:
-            # A miss never moves the review later than already planned.
             interval = min(interval, clock.days_between(today_text, row.get("due")))
     else:
         ease, interval = apply(quality, old_ease, base)
@@ -101,9 +99,8 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
 
 
 def update_milestone(row, all_right, today, mastery_after):
-    """(fields, quality) for one concept after its questions in a milestone review. A wrong answer never moves
-    the coming review later. A review already due moves to tomorrow, whatever the answers, since the milestone
-    has just asked about the concept."""
+    """Returns (fields, quality) for one concept. A review already due moves to tomorrow, whatever the answers, since
+    the milestone has just asked about the concept."""
     day = _iso(today)
     if all_right:
         fields, quality = {"ease": min(C.EASE_MAX, row["ease"] + C.MILESTONE_EASE_UP),
@@ -125,7 +122,7 @@ def update_milestone(row, all_right, today, mastery_after):
 
 
 def _passed(n_correct, n_total, share):
-    """(passed, slipped). Slipped: a share of a mixed quiz that passed with a wrong answer. It is never "easy"."""
+    """(passed, slipped). Slipped: a share of a mixed quiz that passed with a wrong answer."""
     passed = is_pass(n_correct, n_total, share)
     return passed, bool(share) and passed and n_correct < n_total
 
@@ -164,8 +161,8 @@ def _early(row, today):
 
 
 def _retaught(row, today):
-    """Whether the lesson was finished again after the last quiz. `today` is the day of the quiz being graded:
-    `quiz amend` may grade it again later, and a lesson finished since then does not count."""
+    """`today` is the day of the quiz being graded: `quiz amend` may grade it again later, and a lesson finished
+    since then does not count."""
     lesson_done = clock.parse_date(row.get("lesson_done"))
     last_attempt = clock.parse_date(row.get("last_attempt"))
     return (lesson_done is not None and last_attempt is not None

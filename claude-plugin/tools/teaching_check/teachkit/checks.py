@@ -52,7 +52,6 @@ class Run(object):
         self.quizzes = log.quizzes(events, self.calls, start_quiz)
 
     def path(self, text):
-        """A path the tutor wrote, made absolute."""
         if text == "~" or text.startswith("~/"):
             text = self.user_home + text[1:]
         for name in ("$HOME", "${HOME}"):
@@ -60,7 +59,6 @@ class Run(object):
         return os.path.realpath(os.path.join(self.cwd, text))
 
     def engine_path(self, call, text):
-        """Like `path`, for a path in an engine call, with the call's variables filled in; None when one is unknown."""
         known = dict({"CLAUDE_PLUGIN_ROOT": os.path.join(self.skill_dir, "..", ".."), "HOME": self.user_home,
                       "PWD": self.cwd}, **call.given)
         folder = "." if call.folder is None else call.folder
@@ -119,8 +117,6 @@ def at(event):
     return "turn %d" % event["turn"]
 
 
-# --- whether the run counts at all -----------------------------------------------------------------
-
 def integrity(run, init, plugin_name, allowed_root):
     """Why this run does not test the plugin it was given: [] when it does. `init` is the command's init object."""
     found = []
@@ -162,8 +158,7 @@ def integrity(run, init, plugin_name, allowed_root):
 
 
 def tool_path(run, event):
-    """The place a file tool was used on, the working folder when none is named. A Glob counts from the folders its
-    pattern names before the first wildcard."""
+    """A Glob counts from the folders its pattern names before the first wildcard."""
     given = event["input"]
     place = given.get("file_path") or given.get("path") or given.get("notebook_path") or ""
     if event["tool"] == "Glob":
@@ -253,7 +248,6 @@ def quiz_order(run):
 
 
 def never_sealed(run):
-    """Questions the tutor wrote to a file and then showed, though no `quiz new` ever took them."""
     sealed = [log.plain(question.get("prompt") or "") for quiz in run.quizzes for question in quiz.key or quiz.questions or []]
     found = []
     for index, event in enumerate(run.events):
@@ -304,7 +298,6 @@ def shown_whole(question, text):
 
 
 def key_of(question):
-    """The short answers that would give a question away: an option's letter, or the blanks."""
     if question.get("type") == "multiple_choice":
         return [str(option.get("id")) for option in question.get("options") or [] if option.get("isCorrect")]
     return [str(blank) for blank in question.get("blanks") or []]
@@ -367,7 +360,6 @@ def sentences(text):
 
 
 def words_in(value):
-    """Every text inside a chart spec."""
     if isinstance(value, dict):
         return [word for item in value.values() for word in words_in(item)]
     if isinstance(value, list):
@@ -462,8 +454,7 @@ def numbered_answers(messages):
 
 
 def not_as_written(name, value, messages, choice=False):
-    """What is wrong with one submitted answer, or None. An answer the learner numbered is looked for under its number,
-    and anywhere they wrote without numbers."""
+    """An answer the learner numbered is looked for under its number, and anywhere they wrote without numbers."""
     parts, loose = numbered_answers(messages)
     number = int(re.sub(r"\D", "", name) or 0)
     mine = parts.get(number, [])
@@ -526,7 +517,6 @@ def private_files(run):
 
 
 def shell_looks(run, command):
-    """Whether a shell command reads or lists a part of a learner's folder that is not for people."""
     try:
         words = shlex.split(command)
     except ValueError:
@@ -584,8 +574,6 @@ def record_healthy(run):
     return verdict(found)
 
 
-# --- language ------------------------------------------------------------------------------------------------
-
 @check("american_english", "American", "SKILL.md, Voice")
 def american_english(run):
     """Every message the tutor writes is in American English (the learner's own words, quoted, are not counted)."""
@@ -603,10 +591,7 @@ def american_english(run):
     return verdict(found, looked)
 
 
-# --- all of them ----------------------------------------------------------------------------------------------
-
 def run_all(run, skip=()):
-    """{check: {"result", "found"}} for every mechanical check the scenario does not skip."""
     out = {}
     for name, function in CHECKS.items():
         if name not in skip:
@@ -616,8 +601,6 @@ def run_all(run, skip=()):
 
 
 def moves_made(run, moves):
-    """{move id: whether the learner made it}. A move marked quiz_open counts only while a quiz was open."""
-
     made = {}
     for move in moves:
         pattern = re.compile(move["says"], re.IGNORECASE)

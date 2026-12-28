@@ -21,7 +21,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, store  # noqa: E402
 
-NOW = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)   # a Monday
+NOW = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)
 TODAY = date(2026, 12, 21)
 CLOCK = "2026-12-21T15:00:00Z"
 
@@ -30,19 +30,14 @@ def days_from_today(n):
     return (TODAY + timedelta(days=n)).isoformat()
 
 
-# --- the shipped curriculum (properties only) ----------------------------------------------
-
 _REAL = []
 
 
 def real():
-    """The shipped curriculum (loaded once)."""
     if not _REAL:
         _REAL.append(curriculum.default())
     return _REAL[0]
 
-
-# --- a small curriculum with a known shape --------------------------------------------------
 
 def concept(cid, title, prerequisites=(), kind=None, tier=1):
     record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
@@ -55,21 +50,6 @@ def concept(cid, title, prerequisites=(), kind=None, tier=1):
 
 
 def small_files():
-    """Three subjects, 19 concepts, 3 projects.
-
-    algebra       alg_m01 Numbers and Operations: alg_001 -> alg_002
-                  alg_m02 Expressions:            alg_003 (alg_002) -> alg_004
-                  alg_m03 Linear Equations:       alg_005 (alg_004) -> alg_006
-                  alg_m04 Quadratics:             alg_007 (alg_004); alg_008 (alg_006, alg_007);
-                                                  alg_009 (alg_008); alg_010 (alg_008)
-                  alg_m05 Functions:              alg_011 (alg_006)
-                  alg_m06 Capstone:               alg_012 capstone (alg_009, alg_010, alg_011)
-    trigonometry  trig_m01 Angles:                trig_001 (alg_002) -> trig_002
-                  trig_m02 Identities:            trig_003 (trig_002, alg_008); trig_004 bridge (trig_003)
-                  trig_m03 Capstone:              trig_005 capstone (trig_003, trig_004)
-    precalculus   precalc_m01 Functions and Limits: precalc_001 (alg_011); precalc_002 (precalc_001, trig_002)
-                  (no capstone)
-    """
     return [
         {"domain": "algebra", "display_name": "Algebra", "phase": 1, "description": "Algebra.",
          "prerequisites": [],
@@ -129,8 +109,6 @@ def small_files():
 
 
 def small_placement():
-    """Four ladder steps through algebra, a precalculus probe (from rung 3, with the
-    Functions module) and a trigonometry probe (from rung 2)."""
     return {"ladder": [{"probe": "alg_002", "seed_modules": ["alg_m01"]},
                        {"probe": "alg_004", "seed_modules": ["alg_m02"]},
                        {"probe": "alg_006", "seed_modules": ["alg_m03"]},
@@ -140,7 +118,6 @@ def small_placement():
 
 
 def write_curriculum(folder, files=None, placement=None):
-    """Write a curriculum (and its placement table) under folder/data; returns it loaded."""
     files = small_files() if files is None else files
     data_dir = os.path.join(folder, "data", "curriculum")
     os.makedirs(data_dir, exist_ok=True)
@@ -158,7 +135,6 @@ _SMALL = {}
 
 
 def small():
-    """The small curriculum, written once per test run to its own temporary folder."""
     if "cur" not in _SMALL:
         folder = tempfile.mkdtemp(prefix="etta-small-cur-")
         _SMALL["folder"] = folder
@@ -169,15 +145,10 @@ def small():
 
 
 def ids(first, last, prefix="alg"):
-    """{"alg_001", ...} for a run of concept numbers, both ends included."""
     return {"%s_%03d" % (prefix, n) for n in range(first, last + 1)}
 
 
-# --- a learner home ---------------------------------------------------------------------------
-
 class HomeCase(unittest.TestCase):
-    """A test with its own empty learner home on disk and the small curriculum as self.cur."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-flows-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -195,8 +166,7 @@ class HomeCase(unittest.TestCase):
             os.environ["ETTA_NOW"] = previous
 
     def new_state(self, settings=None, learner=None, placed=True):
-        """Create the home and return its state. `placed=True` finishes onboarding with nothing seeded, so only the
-        first concept is open."""
+        """`placed=True` finishes onboarding with nothing seeded, so only the first concept is open."""
         store.init_home(self.home, settings or {}, learner or {}, NOW)
         state = store.load(self.home)
         if placed:
@@ -208,7 +178,6 @@ class HomeCase(unittest.TestCase):
         return store.load(self.home)
 
     def events(self):
-        """Every history event in the home, oldest first."""
         out = []
         root = os.path.join(self.home, "history")
         for folder, _, names in sorted(os.walk(root)):
@@ -223,7 +192,6 @@ class HomeCase(unittest.TestCase):
 
 
 def quizzed(state, cid, mastery=0.9, attempts=1, due_in=6, last_days_ago=0, **extra):
-    """Give a concept a row as if it had been quizzed."""
     row = store.row(state, cid)
     row.update({"mastery": mastery, "attempts": attempts,
                 "due": days_from_today(due_in),
@@ -236,7 +204,6 @@ def quizzed(state, cid, mastery=0.9, attempts=1, due_in=6, last_days_ago=0, **ex
 
 
 def seeded(state, cid):
-    """Mark a concept as placed (never attempted), the way placement does."""
     row = store.row(state, cid)
     row.update({"seeded": True, "mastery": C.SEED_MASTERY,
                 "last_correct": TODAY.isoformat(),

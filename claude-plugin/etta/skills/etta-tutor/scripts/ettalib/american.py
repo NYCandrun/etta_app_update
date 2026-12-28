@@ -6,7 +6,6 @@ American mathematics or physics. HOUSE_STYLE and HOUSE_WORDING are for Etta's ow
 
 import re
 
-# Not British, though the patterns below match them.
 ALLOWED = ("labelledby", "mathsf", "mathscr", "square kilometre array",
            "cubic kilometre neutrino telescope", "encyclopaedia britannica", "fibre channel",
            "theory of colours")
@@ -21,12 +20,11 @@ SPELLING = [
     (r"catalys(?=e(?!s)|ing)", "catalyz"),
     (r"behaviour", "behavior"), (r"neighbour", "neighbor"), (r"colour", "color"),
     (r"favour", "favor"), (r"honour", "honor"), (r"(?-i:labour)", "labor"), (r"humour", "humor"),
-    # The advice for "vapourise" is "vaporize", not "vaporise".
     (r"vapouris(?=e|ed|es|ing|ation|ations|er|ers)", "vaporiz"), (r"vapour(?!is)", "vapor"),
     (r"rigour", "rigor"), (r"flavour", "flavor"), (r"rumour", "rumor"),
     (r"(?-i:harbour)", "harbor"), (r"(?-i:armour)", "armor"), (r"odour", "odor"),
     (r"(?-i:endeavour)", "endeavor"),
-    # "labelled", "modelling". Without the ending these are American: "radially", "cancellation".
+    # Without the ending these are American: "radially", "cancellation".
     (r"(cancel|label|model|travel|tunnel|spiral|signal|level|channel|total|fuel|dial|counsel"
      r"|marvel|jewel|equal)l(?=ed|ing|er(?!y))", r"\1"),
     (r"counsellor", "counselor"), (r"marvellous", "marvelous"), (r"jewellery", "jewelry"),
@@ -57,20 +55,16 @@ SPELLING = [
     (r"ageing", "aging"), (r"sceptic", "skeptic"), (r"artefact", "artifact"),
     (r"aluminium", "aluminum"), (r"(?-i:sulphur)", "sulfur"), (r"(?-i:programme)(?!r|d)", "program"),
     (r"whilst", "while"), (r"amongst", "among"), (r"focuss", "focus"), (r"(?-i:mould)", "mold"),
-    # A word of its own: "a copper cent" is a coin.
     (r"(?<![a-z])per cent(?![a-z])", "percent"), (r"anticlockwise", "counterclockwise"),
     (r"aeroplane", "airplane"), (r"manoeuvre(?!d)", "maneuver"),
     (r"manoeuvr(?=ed|ing|ab)", "maneuver"),
-    # Lower case: Tyre is a city, and the Plough a group of stars.
     (r"(?<![a-z])(?-i:tyre)(?=s?(?![a-z]))", "tire"), (r"(?<![a-z])(?-i:plough)", "plow"),
-    # At the start of a word: "exchequer" is American too.
     (r"(?<![a-z])cheque(?=s?(?![a-z])|book)", "check"), (r"(?<![a-z])(?-i:chequer)", "checker"),
     (r"(?-i:storeys)", "stories"), (r"(?-i:storey)(?!s)", "story"),
     (r"(?-i:enquir)", "inquir"), (r"encyclopaedia", "encyclopedia"),
     (r"mediaeval", "medieval"), (r"anaemi", "anemi"), (r"paediatric", "pediatric"),
 ]
 
-# Correct American as well ("work backwards"), so a quiz is never refused for one.
 HOUSE_STYLE = [
     (r"analogue", "analog"),
     (r"afterwards", "afterward"), (r"backwards", "backward"), (r"towards", "toward"),
@@ -91,7 +85,6 @@ SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
 
 # "Show your working." is British; "her working for 6 hours" is not.
 _AFTER_WORKING = r"(?= (to|is|was|shows?|here|below|above|so|if)\b|[.,;:!?)]|$)"
-# Not "show working pressures" or "a full working day".
 _WORK_SHOWN = r"(?= (included|shown)\b|[.,;:!?)]|$)"
 _CLAUSE_END = r"(?=[.,;:!?)]|$)"
 # "Full marks for a correct setup" gives credit; "the half marks on the ruler" are marks.
@@ -99,7 +92,6 @@ _AFTER_MARKS = r"(?= (for|if|when|on (questions?|problems?|parts?))\b|[.,;:!?)]|
 # "Answers are marked against the rubric" is grading; "the answers are marked A through D" is not.
 _HOW_MARKED = r"against|out of|automatically|by hand"
 _BE = r"(get|gets|is|are|was|were|will be|be)"
-# (British wording, the American wording). Matched as whole words, without regard to case.
 # Left out because also correct American: "in brackets", "trapezium", "a full stop", "autumn", "timetable",
 # "holidays", "in future lessons", "revise for", and "work" or a "question" being "marked".
 WORDING = [
@@ -141,8 +133,7 @@ WORDING = [
 
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December"
           "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
-# "21 December" and "21st of December". "The 4th of July" is the holiday. A plain number before a
-# month is a date only when what follows says so: not in "In week 3 April sold 12 cars".
+# A plain number before a month is a date only when what follows says so: not in "In week 3 April sold 12 cars".
 DAY_FIRST = re.compile(
     r"\b(?!4th of July\b)\d{1,2}(?:st|nd|rd|th) (?:of )?(?:%(months)s)\b"
     r"|\b\d{1,2} (?:%(months)s)\b"
@@ -199,8 +190,7 @@ def _word_around(line, match):
 
 
 def american_forms(texts, limit=4):
-    """What to write instead, for up to `limit` distinct problems. The British words are left out, so that the
-    tutor does not see them again."""
+    """What to write instead. The British words are left out, so that the tutor does not see them again."""
     use = []
     for text in texts:
         if not isinstance(text, str):

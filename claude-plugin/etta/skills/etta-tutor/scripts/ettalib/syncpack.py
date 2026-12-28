@@ -83,7 +83,7 @@ XZ_PRESET = 6
 ZLIB_LEVEL = 9
 INDEX_END = b"\n"       # JSON text never holds a raw line break
 
-HEAD = "head"           # the name Damaged uses for the head itself
+HEAD = "head"
 PLAN_ID_PREFIX = "p"
 PLAN_ID_RANDOM_CHARS = 9
 
@@ -103,9 +103,6 @@ FIX_DAMAGED = ("Run `sync next` again: it reads the record once more and loads e
 
 
 class Damaged(EttaError):
-    """A part, a kept core or the head failed its check. `key` is the part's key, or HEAD; `problem` is in
-    plain words."""
-
     def __init__(self, key, problem, pid=None):
         self.key = key
         self.pid = pid
@@ -219,7 +216,6 @@ def skill_versions():
 
 
 def _whole(value):
-    """An integer from an integer or a whole double, else None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -293,7 +289,7 @@ def _decompress(data, codec, key, pid):
 
 def pack_files(key, files, deleted=(), codec=None):
     """Pack the files of one part, given in memory as {"path", "data" (bytes), "mtime_ns"}, into one
-    stream. `deleted` is for the reserved key "loose" only.
+    stream.
 
     Returns {"key", "codec", "sha" (SHA-256 of the compressed bytes), "text" (base64), "files" (how
     many), "index" (each file's entry, in path order), "deleted"}."""
@@ -330,8 +326,6 @@ def pack_files(key, files, deleted=(), codec=None):
 
 
 def read_folder_files(home, paths):
-    """Read these files of an Etta folder into the form pack_files takes. A missing file, a link or
-    anything else but an ordinary file raises E_BAD_FILE."""
     out = []
     for path in paths:
         rel = partkeys.clean_path(path)
@@ -356,8 +350,7 @@ def read_folder_files(home, paths):
 
 
 def pack_folder_part(home, key, entries, deleted=(), codec=None):
-    """pack_files for files read from an Etta folder. `entries` are paths, or dicts of which only "path"
-    is used: size and time are read afresh."""
+    """`entries` are paths, or dicts of which only "path" is used: size and time are read afresh."""
     paths = [entry["path"] if isinstance(entry, dict) else entry for entry in entries]
     return pack_files(key, read_folder_files(home, paths), deleted=deleted, codec=codec)
 
@@ -365,7 +358,6 @@ def pack_folder_part(home, key, entries, deleted=(), codec=None):
 # --- cutting a stream into slot documents ------------------------------------------------------
 
 def slot_documents(stream, rec, pid, gen, plan, base, limit=None):
-    """The slot documents of one stream, in slice order, each at most `limit` bytes."""
     limit = C.SLICE_MAX_BYTES if limit is None else limit
     if not syncids.is_record_id(rec):
         raise ValueError("%r is not a record id" % (rec,))
@@ -483,8 +475,7 @@ def _bad_head(problem):
 
 
 def _check_head_fields(head):
-    """Raise Damaged when a field is wrong. No slot may be named twice in the whole head: `named` holds the
-    slots seen so far."""
+    """No slot may be named twice in the whole head: `named` holds the slots seen so far."""
     _check_head_save_fields(head)
     _check_head_chain(head)
     _check_head_skill(head)
@@ -593,10 +584,7 @@ def _check_head_presence(head):
 
 def make_head(rec, learner, gen, plan, device, saved_at, seq, tip, parts, keep=(), free=(), chain=(),
               skill=None, open_list=(), left_out=0):
-    """A new head with its checksum. Raises ValueError when read_head would not accept it. `chain` is the
-    base head's chain; this head goes in front of it.
-
-    Top-level fields of the base head that this engine does not know (a later version's) are not copied:
+    """Top-level fields of the base head that this engine does not know (a later version's) are not copied:
     they may no longer be true after this save."""
     keep = [dict(entry) for entry in keep]
     head = {
@@ -631,7 +619,6 @@ def make_head(rec, learner, gen, plan, device, saved_at, seq, tip, parts, keep=(
 
 
 def update_open(base_open, device, label, began, saved_at, closed=False):
-    """The head's presence list after a save by this device, newest first."""
     window = datetime.timedelta(minutes=C.PRESENCE_WINDOW_MINUTES)
     now = _parse_time(saved_at)
     out = []
@@ -662,7 +649,6 @@ def _parse_time(text):
 
 # --- unpacking ------------------------------------------------------------------------------------
 
-# The slot that holds a slice, its number (from 1) and how many slices the part has.
 _SliceSeat = collections.namedtuple("_SliceSeat", "slot number count")
 
 
@@ -751,7 +737,6 @@ def read_stream(key, raw, pid=None):
 
 
 def _stream_index(key, raw, pid):
-    """The index of a decompressed stream, checked, and the offset at which the files' bytes begin."""
     end = raw.find(INDEX_END)
     if end < 0:
         raise Damaged(key, "its stream has no index", pid)
@@ -952,7 +937,7 @@ def plan_save(base_head, base_version, streams, rec, learner, plan, device, save
             break
         # At least one slice fewer than before, so this ends.
         in_commit = min(_slices_beside_head(slices, head_text, limits), in_commit - 1)
-    early = total - in_commit               # how many slices go in calls before the commit call
+    early = total - in_commit
     slots = _placed_slices(slices, result["assigned"], rec, early)
     calls = _calls_of(slots, early, rec, first, limits)
     return {
@@ -1020,7 +1005,6 @@ def _taken_slots(base, adopt, drop_free):
 
 
 def _packed_slices(writing, rec, plan, base, slice_limit, rng):
-    """({key: its new part id}, every slot document of those parts, in key order and slice order)."""
     pids, slices = {}, []
     for key, stream in writing.items():
         pids[key] = syncids.new_part_id(key, stream["sha"], rng)

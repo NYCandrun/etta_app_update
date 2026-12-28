@@ -41,7 +41,6 @@ def text_of(rng, count):
 
 
 def noise(rng, size):
-    """`size` random bytes, which do not compress."""
     return rng.getrandbits(8 * size).to_bytes(size, "little") if size else b""
 
 
@@ -50,7 +49,6 @@ def file_item(path, data, mtime=BIG_TIME):
 
 
 def unpacked_stream(stream):
-    """(index, the bytes after it) of a stream, decoded by hand."""
     blob = base64.b64decode(stream["text"])
     raw = lzma.decompress(blob) if stream["codec"] == "xz" else zlib.decompress(blob)
     end = raw.index(b"\n")
@@ -63,7 +61,6 @@ def doubles(text):
 
 
 def store_size(doc):
-    """A document's size as the store counts it: JSON without white space, in UTF-8."""
     return len(json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
 
@@ -75,8 +72,7 @@ class ModelStore(object):
         self.docs = {}
 
     def commit(self, plan, calls=None):
-        """Make a plan's calls, or only the first `calls` of them. Returns the head's new version, or None
-        when the last call, which writes the head, was not made."""
+        """Returns the head's new version, or None when the last call, which writes the head, was not made."""
         writes = {}
         for item in plan["slots"]:
             writes[item["path"]] = (item["text"], item["expect"])
@@ -102,7 +98,6 @@ class ModelStore(object):
         return version
 
     def listing(self, rec=REC):
-        """{document id: (version, data)} under etta/<record id>/p, every number a double."""
         prefix = syncids.parts_collection(rec) + "/"
         return {path[len(prefix):]: (version, doubles(text)) for path, (version, text) in self.docs.items()
                 if path.startswith(prefix)}
@@ -132,7 +127,6 @@ def write_folder(home, files):
 
 
 def folder_files(home):
-    """{relative path: (bytes, mtime_ns)} of every file under a folder."""
     out = {}
     for base, _, names in os.walk(home):
         for name in names:
@@ -144,8 +138,6 @@ def folder_files(home):
 
 
 def generated_year(rng):
-    """A year of an Etta folder's files: study about every other day, two quizzes a sitting, and some
-    files that are never carried (backups/ and exports/)."""
     files = []
     start = datetime.date(2025, 12, 22)
     clock = 1766390400 * 10 ** 9
@@ -208,8 +200,6 @@ class TempFolder(unittest.TestCase):
         return {key: syncpack.pack_folder_part(home, key, entries, codec=codec)
                 for key, entries in found["parts"].items()}
 
-
-# --- streams ------------------------------------------------------------------------------------
 
 class Streams(TempFolder):
 
@@ -300,8 +290,6 @@ class Streams(TempFolder):
         self.assertEqual(caught.exception.code, "E_BAD_FILE")
 
 
-# --- slices -----------------------------------------------------------------------------------------
-
 class Slices(TempFolder):
 
     def big_stream(self, size=700000, key="log-2026-12-3"):
@@ -332,7 +320,7 @@ class Slices(TempFolder):
             self.assertLessEqual(len(text.encode("utf-8")), C.SLICE_MAX_BYTES)
             self.assertLessEqual(store_size(doc), len(text.encode("utf-8")))
             self.assertEqual(json.loads(text), doc)
-        for doc in docs[:-1]:               # full slices are filled to the limit
+        for doc in docs[:-1]:
             self.assertGreaterEqual(syncpack.document_size(doc), C.SLICE_MAX_BYTES - 2)
 
     def test_the_limit_holds_when_the_count_of_slices_grows_a_digit(self):
@@ -365,7 +353,6 @@ class Slices(TempFolder):
             quiz = "q-202612%02d-%06d-alg_%03d" % (day, number, number % 90)
             ending = ".md" if number % 4 else ".svg"
             path = ("quizzes/2026-12/%s.md" % quiz) if ending == ".md" else ("charts/%s-1.svg" % quiz)
-            # Long reports, as in a heavy year.
             files.append(file_item(path, b"# Report\n\n" + text_of(self.rng, 1500), BIG_TIME + number))
         stream = syncpack.pack_files("report-2026-12-3", files)
         self.assertEqual(stream["files"], 200)
@@ -394,12 +381,9 @@ class Slices(TempFolder):
             self.assertLessEqual(sum(sizes[path] for path in call), 100000)
 
 
-# --- the head ---------------------------------------------------------------------------------------
-
 class TheHead(TempFolder):
 
     def saved(self):
-        """A record after three saves on three days, so the head has kept cores, free slots and a chain."""
         store, head, version = ModelStore(), None, 0
         for number, day in enumerate(("2026-12-18", "2026-12-19", "2026-12-20")):
             streams = {"core": syncpack.pack_files("core", [file_item("state.json", b"state %d" % number)]),
@@ -548,8 +532,6 @@ class TheHead(TempFolder):
                                   "last_save": "2026-12-20T10:05:00Z", "closed": 1})
 
 
-# --- unpacking and its checks ------------------------------------------------------------------------
-
 class Unpacking(TempFolder):
 
     def setUp(self):
@@ -653,7 +635,7 @@ class Unpacking(TempFolder):
         with self.assertRaises(syncpack.Damaged) as caught:
             syncpack.read_head(head)
         self.assertEqual(caught.exception.key, "head")
-        head["checksum"] = syncids.head_checksum(head)           # so that the head passes its own check
+        head["checksum"] = syncids.head_checksum(head)
         self.damaged(entry=syncpack.read_head(head)["parts"]["views"], key="views")
 
     def test_a_file_whose_size_or_checksum_does_not_match_the_index_is_caught(self):
@@ -701,7 +683,6 @@ class Unpacking(TempFolder):
         self.damaged(docs, entry, "core", "no index")
 
     def test_a_stream_that_unpacks_to_too_much_or_stops_early_is_caught(self):
-        """For a stream cut short, a decompressor object returns what it could read; the one-call functions raise."""
         for codec, pack in (("xz", lzma.compress), ("zlib", zlib.compress)):
             packed = pack(b"a" * 5000)
             self.assertEqual(syncpack._decompress(packed, codec, "core", "p"), b"a" * 5000)
@@ -758,8 +739,6 @@ class Unpacking(TempFolder):
 
 
 class APackedHead(TempFolder):
-    """A head too long for one document is stored with its parts packed, and read back as if it were not."""
-
     @classmethod
     def setUpClass(cls):
         days = [datetime.date(2026, 1, 1) + datetime.timedelta(days=7 * n) for n in range(520)]
@@ -797,8 +776,6 @@ class APackedHead(TempFolder):
                 syncpack.read_head(dict(self.stored, parts=bad))
 
 
-# --- loose and deleted paths --------------------------------------------------------------------------
-
 class LooseAndDeletedPaths(TempFolder):
 
     def setUp(self):
@@ -808,7 +785,6 @@ class LooseAndDeletedPaths(TempFolder):
                                                  file_item("pending/quiz.json", b"sealed")]),
             "charts": syncpack.pack_files("charts", [file_item("charts/a.svg", b"<svg>a</svg>"),
                                                      file_item("charts/b.svg", b"<svg>b</svg>")]),
-            # Files written, and paths deleted, under keys that were not loaded.
             "loose": syncpack.pack_files("loose", [file_item("state.json", b"newer state", BIG_TIME),
                                                    file_item("charts/c.svg", b"<svg>c</svg>")],
                                          deleted=["pending/quiz.json", "charts/b.svg"]),
@@ -873,8 +849,6 @@ class LooseAndDeletedPaths(TempFolder):
         self.assertIn("not a path the record carries", caught.exception.message)
 
 
-# --- a whole year -----------------------------------------------------------------------------------
-
 class AYearRoundTrip(TempFolder):
 
     def check_round_trip(self, codec=None):
@@ -914,8 +888,6 @@ class AYearRoundTrip(TempFolder):
         self.assertEqual(head["parts"]["core"]["files"], 4)
         self.assertEqual(head["parts"]["core"]["date"], "2026-12-20")
 
-
-# --- the slots of a save -----------------------------------------------------------------------------
 
 class SlotsOfASave(TempFolder):
 
@@ -961,7 +933,7 @@ class SlotsOfASave(TempFolder):
 
     def test_a_slot_freed_by_the_base_head_itself_is_not_reused(self):
         self.save({"core": self.core("1")})
-        self.save({"core": self.core("2")})          # frees the first core's slot at generation 2
+        self.save({"core": self.core("2")})
         self.assertEqual(syncpack.reusable_slots(self.head), [])
         result = self.save({"core": self.core("3")})
         self.assertFalse(any(item["reused"] for item in result["slots"]))
@@ -969,10 +941,10 @@ class SlotsOfASave(TempFolder):
     def test_a_slot_freed_one_commit_earlier_is_reused_with_its_recorded_version(self):
         self.save({"core": self.core("1")})
         old_slot = self.head["parts"]["core"]["slots"][0]
-        self.save({"core": self.core("2")})          # freed at generation 2
-        self.save({"core": self.core("3")})          # base generation 2: not yet
+        self.save({"core": self.core("2")})
+        self.save({"core": self.core("3")})
         self.assertEqual(syncpack.reusable_slots(self.head), [old_slot])
-        result = self.save({"core": self.core("4")})          # base generation 3: freed at 2 is reusable
+        result = self.save({"core": self.core("4")})
         item = result["slots"][0]
         self.assertEqual((item["slot"], item["expect"], item["version"], item["reused"]),
                          (old_slot[0], old_slot[1], old_slot[1] + 1, True))
@@ -1001,7 +973,7 @@ class SlotsOfASave(TempFolder):
         streams = {"log-2026-12-%d" % week: self.week("log-2026-12-%d" % week, "first") for week in range(1, 5)}
         for label in ("a", "b", "c"):
             self.save(dict(streams, core=self.core(label)))
-        self.save({key: self.week(key, "second") for key in streams})      # frees four slots at this generation
+        self.save({key: self.week(key, "second") for key in streams})
         self.save({"core": self.core("d")})
         self.assertGreaterEqual(len(syncpack.reusable_slots(self.head)), 4)
         result = self.save({key: self.week(key, "third") for key in streams}, call_documents=3)
@@ -1080,11 +1052,11 @@ class SlotsOfASave(TempFolder):
     def test_the_core_of_an_earlier_study_day_is_kept_and_the_same_day_core_is_freed(self):
         self.save({"core": self.core("1")}, day="2026-12-18")
         monday = self.head["parts"]["core"]
-        self.save({"core": self.core("2")}, day="2026-12-18")          # same day: the earlier core goes free
+        self.save({"core": self.core("2")}, day="2026-12-18")
         self.assertEqual(self.head["keep"], [])
         self.assertIn(monday["slots"][0][0], [entry[0] for entry in self.head["free"]])
         last_monday = self.head["parts"]["core"]
-        result = self.save({"core": self.core("3")}, day="2026-12-19")  # a new day: the last core is kept
+        result = self.save({"core": self.core("3")}, day="2026-12-19")
         self.assertEqual(len(self.head["keep"]), 1)
         kept = self.head["keep"][0]
         self.assertEqual((kept["date"], kept["pid"], kept["sha"], kept["slots"], kept["bytes"]),
@@ -1112,7 +1084,6 @@ class SlotsOfASave(TempFolder):
 
     def test_strays_are_adopted_only_when_their_save_can_no_longer_commit(self):
         self.save({"core": self.core("1")})
-        # Stopped after its first call: its new slot is written, its head is not.
         stopped = plan(self.head, self.version, {"core": self.core("2"), "log-2026-12-3": self.week(
             "log-2026-12-3", "x")}, self.rng, call_documents=2)
         self.assertGreater(len(stopped["calls"]), 1)
@@ -1122,8 +1093,8 @@ class SlotsOfASave(TempFolder):
         strays = syncpack.find_strays(self.head, listing)
         self.assertEqual(sorted(syncids.slot_path(REC, item["slot"]) for item in strays), sorted(stray_slots))
         self.assertTrue(all(item["base"] == self.version for item in strays))
-        self.assertEqual(syncpack.adoptable_strays(strays, self.version), [])     # the head has not moved
-        self.save({"core": self.core("3")})                                       # another device saves
+        self.assertEqual(syncpack.adoptable_strays(strays, self.version), [])
+        self.save({"core": self.core("3")})
         strays = syncpack.find_strays(self.head, self.store.listing())
         adopt = syncpack.adoptable_strays(strays, self.version)
         self.assertEqual(sorted(item[0] for item in adopt), sorted(path.rsplit("/", 1)[1] for path in stray_slots))
@@ -1180,8 +1151,6 @@ class SlotsOfASave(TempFolder):
         self.assertEqual(result["failed"], {})
 
 
-# --- without lzma -------------------------------------------------------------------------------------
-
 class TheZlibFallback(TempFolder):
 
     def test_without_lzma_parts_are_packed_with_zlib_and_say_so(self):
@@ -1220,8 +1189,6 @@ class TheZlibFallback(TempFolder):
         self.assertIn("no lzma module", caught.exception.message)
         self.assertNotIsInstance(caught.exception, syncpack.Damaged)
 
-
-# --- content and its keys -----------------------------------------------------------------------------
 
 class ContentChangesTheKeys(TempFolder):
 
@@ -1265,8 +1232,6 @@ class ContentChangesTheKeys(TempFolder):
             self.assertEqual(syncids.part_id_key(pid), "views")
             self.assertTrue(pid.startswith("views_" + stream["sha"][:6]))
 
-
-# --- words --------------------------------------------------------------------------------------------
 
 class PlainWords(unittest.TestCase):
 

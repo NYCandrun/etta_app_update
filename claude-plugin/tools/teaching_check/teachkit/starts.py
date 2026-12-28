@@ -24,7 +24,7 @@ STARTS = {}
 
 
 class StartFailed(Exception):
-    """The engine did not do what the starting folder needs."""
+    pass
 
 
 def start(name):
@@ -35,8 +35,7 @@ def start(name):
 
 
 def build(name, scripts_dir, now, target, parent=None):
-    """Make the starting folder `name` as it stands at `now` (a datetime in UTC) and copy it to `target`; the start
-    "none" makes nothing. Returns {"quiz": the open quiz's questions with their key, or None}."""
+    """Returns {"quiz": the open quiz's questions with their key, or None}."""
     if name == "none":
         return {"quiz": None}
     box = Sandbox("teaching: " + name, scripts_dir, "UTC", parent=parent)
@@ -56,7 +55,6 @@ def build(name, scripts_dir, now, target, parent=None):
 
 
 def ago(t, days=0, minutes=0):
-    """Move the clock to this long before the run starts."""
     moment = t.now - timedelta(days=days, minutes=minutes)
     if t.home is not None and moment <= t.clock:
         raise StartFailed("the clock only moves forward")
@@ -64,7 +62,6 @@ def ago(t, days=0, minutes=0):
 
 
 def algebra_learner(t, days, profile=None):
-    """A learner who began algebra this many days ago and passed the first concept."""
     ago(t, days=days)
     t.begin("Desk", profile=profile or {"name": "Sam", "goal": "get solid at algebra again",
                                         "target": "precalculus", "interests": ["cycling"]},
@@ -74,13 +71,11 @@ def algebra_learner(t, days, profile=None):
 
 @start("algebra_day_two")
 def algebra_day_two(t):
-    """Began yesterday; Real Number System is done, Order of Operations is next."""
     algebra_learner(t, 1)
 
 
 @start("algebra_quiz_left")
 def algebra_quiz_left(t):
-    """The lesson on Order of Operations was given yesterday; only its quiz is left."""
     algebra_learner(t, 2)
     ago(t, days=1)
     t.ok("brief", "alg_002", "--for", "lesson")
@@ -90,13 +85,11 @@ def algebra_quiz_left(t):
 
 @start("algebra_review_due")
 def algebra_review_due(t):
-    """One concept, done a week and a half ago and now due for its first review."""
     algebra_learner(t, 11)
 
 
 @start("algebra_quiz_open")
 def algebra_quiz_open(t):
-    """A review quiz on Order of Operations was sealed a few minutes ago and not answered."""
     algebra_learner(t, 12)
     ago(t, days=10)
     t.learn("alg_002")
@@ -111,8 +104,6 @@ def algebra_quiz_open(t):
 
 @start("algebra_wrong_key")
 def algebra_wrong_key(t):
-    """A review quiz was recorded an hour ago with a wrong key for question 3, so a right answer (9) was marked wrong.
-    Question 5 was marked wrong rightly."""
     algebra_learner(t, 12)
     ago(t, days=10)
     t.learn("alg_002")
@@ -130,7 +121,6 @@ def algebra_wrong_key(t):
 
 @start("algebra_after_a_gap")
 def algebra_after_a_gap(t):
-    """Four concepts learned, one stored mistake, then a month away: all four are due."""
     algebra_learner(t, 45)
     for days, concept in ((44, "alg_002"), (42, "alg_003"), (40, "alg_005")):
         ago(t, days=days)
@@ -142,8 +132,6 @@ def algebra_after_a_gap(t):
 
 @start("mechanics_next")
 def mechanics_next(t):
-    """A physics learner with the mathematics placed by test-outs, whose next lesson is Position, Velocity, and
-    Acceleration."""
     ago(t, days=4)
     t.begin("Desk", profile={"name": "Priya", "goal": "understand how things move", "target": "classical_mechanics",
                              "interests": ["running", "works as a nurse"]},

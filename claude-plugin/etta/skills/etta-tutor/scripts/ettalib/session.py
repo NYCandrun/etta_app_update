@@ -1,7 +1,7 @@
 """Where each concept stands today and what to study next.
 
 It only reads the learner state, except that `push_recent` changes the row it is given. `today` is always the
-learner's local date, and `cur` the curriculum (curriculum.Curriculum).
+learner's local date.
 """
 
 import collections
@@ -27,7 +27,6 @@ HELD_BACK_TITLES = 3
 TESTOUT_MINUTES = C.TESTOUT_MINUTES
 TESTOUT_KIND = "testout"
 REQUEST_KINDS = ("lesson", TESTOUT_KIND)
-# {quiz kind: the row's {"date", "n"} counter of that kind on one day}
 DAY_COUNTERS = {"retry": "retries", TESTOUT_KIND: "testouts"}
 NOT_STARTED = "not started"
 UNDER_GATE = "under the gate"
@@ -66,12 +65,10 @@ NEW_KINDS = ("continue", "new")
 WEEKLY_NEW_QUIZ_KINDS = ("standard", "review", "mixed", "retry", "check")
 
 
-# --- the plan's rules, as one table ----------------------------------------------------------
-
 def plan_ceilings(goal, named=False):
-    """Four limits on a plan's length, in minutes. `named`: the learner chose `goal` for today, so a plan may run
-    over it only by NAMED_TIME_SLACK. "half" is the reviews' share while new material is on offer; "limit" is the
-    most any rule may plan."""
+    """Limits in minutes. `named`: the learner chose `goal` for today. "half" is the reviews' share while new
+    material is on offer. "limit" is the furthest a rule may extend a plan; the first review, a lesson already
+    begun and its check can still go past it."""
     if named:
         most = goal + NAMED_TIME_SLACK
         return {"half": goal // 2, "goal": most, "stretch": most, "limit": most}
@@ -80,7 +77,6 @@ def plan_ceilings(goal, named=False):
 
 
 def learner_row(state, cid):
-    """The learner's row for one concept with defaults filled in (a copy)."""
     return _filled((state.get("concepts") or {}).get(cid))
 
 
@@ -103,7 +99,7 @@ def _read_only(stored):
     return row
 
 
-_UNTOUCHED = _read_only({})   # shared by _View for concepts with no row; never changed
+_UNTOUCHED = _read_only({})
 
 
 # --- public API ----------------------------------------------------------------
@@ -113,8 +109,7 @@ def held(state, cur, cid, today):
 
 
 def why_not_held(row, today):
-    """Why this row's concept does not yet unlock the ones that depend on it: NOT_STARTED, UNDER_GATE or OVERDUE.
-    None when it does."""
+    """Why this row's concept does not yet unlock the ones that depend on it, or None when it does."""
     return _why_not_held(_read_only(row), _as_date(today))
 
 
@@ -159,13 +154,12 @@ def status(state, cur, cid, today):
 
 
 def skipped(state, cur, cid, today):
-    """The prerequisites not held yet for a concept about to be begun, locked or not. [] once it is begun."""
+    """The prerequisites not held yet for a concept about to be begun, locked or not."""
     view = _View(state, cur, today)
     return [] if view.begun(cid) else view.blocked_by(cid)
 
 
 def statuses(state, cur, today, ids=None):
-    """{id: status()}, much cheaper than one call for each."""
     view = _View(state, cur, today)
     return {cid: view.status(cid) for cid in (cur.ids() if ids is None else ids)}
 
@@ -184,8 +178,7 @@ def counts(state, cur, today):
 
 
 def onboarded(state):
-    """Whether to plan for this learner: setup is finished, or a lesson or quiz is on record, which would
-    otherwise never come up again."""
+    """Setup is finished, or a lesson or quiz is on record, which would otherwise never come up again."""
     if (state.get("onboarding") or {}).get("complete"):
         return True
     return any(row.get("attempts") or row.get("lesson_started") or row.get("lesson_done")
@@ -293,8 +286,8 @@ def plain_reviews(plan):
 
 
 def next_up(state, cur, today, exclude=None, domain=None):
-    """The first item of today's queue that is not in `exclude` (an id or several), else what comes after the
-    plan, which may be a concept in `exclude`: its retry, or its next review."""
+    """The first item of today's queue that is not in `exclude` (an id or several). When none is left, the reply
+    may be a concept in `exclude`: its retry, or its next review."""
     if exclude is None:
         skip = []
     elif isinstance(exclude, str):
@@ -436,7 +429,8 @@ def resume(state, cur, today, pending=None):
 
 def testout_outside(state, cur, cid, today):
     """The other subjects in which this concept has prerequisites the learner does not hold. A test-out on it is
-    refused while there are any, since passing it would not show that they are known. Always [] for a capstone."""
+    refused while there are any, since passing it would not show that they are known. Always [] for a capstone,
+    whose test-out places those prerequisites too."""
     return _outside(_View(state, cur, today), cid)
 
 
@@ -454,7 +448,6 @@ def _outside(view, cid):
 
 
 def subject_testout(state, cur, domain):
-    """The capstone whose test-out can still place this subject, or None once it has been quizzed."""
     capstone = cur.capstone(domain)
     return capstone if capstone and store.row(state, capstone)["attempts"] <= 0 else None
 
@@ -477,8 +470,8 @@ def start_anyway(cid):
 
 
 def testout_way_in(state, cur, cid, domain, today):
-    """Advice on getting the concepts that `cid` needs in the subject `domain`. That subject's own test-out is
-    suggested alone only when many are missing and none was begun, since a pass places only untouched concepts."""
+    """What to do first about the subject `domain`, which a test-out on `cid` rests on. Its own test-out is suggested
+    alone only when many of its concepts are missing and none was begun, since a pass places only untouched ones."""
     view = _View(state, cur, today)
     missing = [aid for aid in cur.ancestors(cid) if cur.domain(aid) == domain and not view.held(aid)]
     topics = "Teach, review or test out of %s first" % names_of([_title(cur, aid) for aid in missing], NAMES_SAID_MAX)
@@ -497,12 +490,10 @@ def testout_reopens(state, cur, cid, today):
 
 
 def testout_waits(state, cur, cid, today):
-    """The first day another test-out on this concept may be taken, or None when there is no wait."""
     return _View(state, cur, today).testout_waits(cid)
 
 
 def names_of(items, most=None):
-    """"A, B and C"; beyond `most` names, "A, B and 4 more"."""
     items = list(items)
     if most is not None and len(items) > most:
         return "%s and %d more" % (", ".join(items[:most]), len(items) - most)
@@ -510,8 +501,8 @@ def names_of(items, most=None):
 
 
 def quiz_passed(entry):
-    """Whether this `recent` entry was a pass. Its "passed" mark takes precedence over its percent: one concept's
-    share of a mixed quiz may pass with a wrong answer."""
+    """The entry's "passed" mark takes precedence over its percent: one concept's share of a mixed quiz may pass with
+    a wrong answer."""
     if isinstance(entry.get("passed"), bool):
         return entry["passed"]
     percent = entry.get("percent")
@@ -524,7 +515,7 @@ def one_pass_completes(row):
 
 
 def last_quiz_passed(row):
-    """Was the last quiz a pass? A milestone's entry has no "passed" mark; then the streak and the percent decide."""
+    """A milestone's entry has no "passed" mark; then the streak and the percent decide."""
     newest = _newest_quiz(row)
     if isinstance(newest.get("passed"), bool):
         return newest["passed"]
@@ -537,7 +528,6 @@ def last_quiz_passed(row):
 
 
 def mistake_settled(row, mistake):
-    """Whether the learner has passed enough quizzes on days after this mistake was last seen."""
     seen = _date_text(mistake.get("date"))
     if not seen:
         return False
@@ -547,10 +537,8 @@ def mistake_settled(row, mistake):
 
 
 def push_recent(row, entry):
-    """Put a quiz's `recent` entry on the row, newest first.
-
-    The weekly new-concept rule reads the quizzes as they stood at the start of the day, but a quiz today can
-    push an older one out. The first time that happens on a day, the row keeps the list just before in
+    """The weekly new-concept rule reads the quizzes as they stood at the start of the day, but a quiz today can push
+    an older one out. The first time that happens on a day, the row keeps the list just before in
     `recent_at_day_start`, which recent_before reads for the rest of the day."""
     day = str(entry.get("date"))[:10]
     earlier = [item for item in (row.get("recent") or []) if isinstance(item, dict)]
@@ -566,7 +554,6 @@ def push_recent(row, entry):
 
 
 def recent_before(row, today):
-    """The row's quizzes dated before `today`, with those a quiz today pushed out (see push_recent)."""
     day = today.isoformat() if hasattr(today, "isoformat") else str(today)
     start = row.get("recent_at_day_start")
     entries = row.get("recent") or []
@@ -609,7 +596,7 @@ def _newest_quiz(row):
 
 
 def checked_on(row, day):
-    """Was this concept's check recorded on `day` (an ISO date)? `recent` may no longer hold it."""
+    """`day` is an ISO date. `recent` may no longer hold the check."""
     if row.get("checked_on") == day:
         return True
     return any(isinstance(quiz, dict) and quiz.get("kind") == "check" and str(quiz.get("date"))[:10] == day
@@ -631,7 +618,6 @@ def counted_today(row, kind, today):
 
 
 def counted_on(stored, day):
-    """The count in a row's {"date", "n"} counter when its date is `day` ("YYYY-MM-DD"), else 0."""
     if isinstance(stored, dict) and stored.get("date") == day:
         n = stored.get("n")
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
@@ -644,18 +630,17 @@ def count_one_more(stored, day):
 
 
 def retry_available(state, cur, cid, today):
-    """Whether a short retry is offered today. This is an offer, not a limit: the learner may always quiz again."""
+    """This is an offer, not a limit: the learner may always quiz again."""
     return _View(state, cur, today).retry_offered(cid)
 
 
 def milestone(state, cur, today):
-    """Whether the monthly milestone review is due. "completed" does not count concepts that were only placed."""
+    """"completed" does not count concepts that were only placed."""
     return _View(state, cur, today).milestone()
 
 
 def forecast(state, cur, today, days=C.FORECAST_DEFAULT_DAYS):
-    """Reviews coming up, one entry a day, today first. Each concept is counted once, on the first day it would be
-    due if nothing were reviewed before then."""
+    """Each concept is counted once, on the first day it would be due if nothing were reviewed before then."""
     start = _as_date(today)
     views = [_View(state, cur, clock.add_days(start, n)) for n in range(days)]
     buckets = [[] for _ in views]
@@ -676,7 +661,7 @@ def positions(cur):
     return {cid: cur.position(cid) for cid in cur.ids()}
 
 
-_POSITIONS = weakref.WeakKeyDictionary()   # by curriculum object; its positions never change
+_POSITIONS = weakref.WeakKeyDictionary()
 
 
 def _cached_positions(cur):
@@ -689,8 +674,6 @@ def _cached_positions(cur):
         _POSITIONS[cur] = found
     return found
 
-
-# --- one day's view of the learner -------------------------------------------------
 
 class _View:
     """A read-only look at the learner on one day. Answers are remembered per concept."""
@@ -749,7 +732,6 @@ class _View:
         if cid not in self._effective:
             row = self.row(cid)
             if row["seeded"] and row["attempts"] == 0:
-                # A placed concept does not fade until it is quizzed.
                 days = None
             else:
                 days = self.overdue_days(cid)
@@ -792,7 +774,6 @@ class _View:
         return due <= last
 
     def urgent(self, cid):
-        """A due review served before anything else, even past the goal."""
         return self.waited(cid) or self.aged(cid)
 
     def days_waiting(self, cid):
@@ -803,8 +784,8 @@ class _View:
         return max(0, since or 0)
 
     def due_in_order(self):
-        """Due reviews in the order a plan serves them. Among urgent ones the longest waiting comes first, so none
-        waits behind concepts that come back every day."""
+        """Among urgent reviews the longest waiting comes first, so none waits behind concepts that come back every
+        day."""
         due = [cid for cid in self.touched() if self.is_due(cid)]
 
         def order(cid):
@@ -815,11 +796,10 @@ class _View:
         return due
 
     def shaky_load(self):
-        """Review minutes an average sitting can expect from the weak concepts."""
         return sum(load for load, _ in self._shaky_loads())
 
     def _shaky_loads(self):
-        """[(review minutes a sitting, id)] for every weak concept, which is due once per interval."""
+        """[(review minutes a sitting, id)] for every weak concept."""
         days_between_sittings = DAYS_IN_WEEK / float(_days_per_week(self.state))
         out = []
         for cid in self.touched():
@@ -834,7 +814,6 @@ class _View:
                                          key=lambda pair: (-pair[0], self.position(pair[1])))]
 
     def shaky(self, cid):
-        """Is this quizzed concept weak, so that it counts toward holding new material back?"""
         mastery = self.mastery(cid)
         if mastery >= C.EXPERT_MASTERY:
             return False
@@ -873,8 +852,8 @@ class _View:
         return all(self.status(cid)["status"] == "completed" for cid in self.cur.ids())
 
     def locked_by(self, cid):
-        """The prerequisites that keep the learner from starting this concept. A concept already begun never locks
-        again, even when the curriculum changes or a prerequisite fails its check."""
+        """A concept already begun never locks again, even when the curriculum changes or a prerequisite fails its
+        check."""
         return [] if self.begun(cid) or self.wanted_now(cid) else self.blocked_by(cid)
 
     def wanted_now(self, cid):
@@ -928,8 +907,7 @@ class _View:
         return min(upcoming) if upcoming else None
 
     def new_lately(self):
-        """Was a lesson started or finished in the last WEEKLY_NEW_AFTER_DAYS days? True before any lesson, so the
-        weekly rule never fires for a learner who has had none."""
+        """True before any lesson, so the weekly rule never fires for a learner who has had none."""
         last = None
         for cid in self.touched():
             row = self.row(cid)
@@ -1000,7 +978,6 @@ class _View:
                 "next_on": next_on.isoformat() if next_on else None}
 
     def domain_blocked(self, domain):
-        """The first concept of `domain` not begun and not placed, and what it needs; None when it is open."""
         for cid in self.cur.ids():
             if self.cur.domain(cid) != domain:
                 continue
@@ -1027,16 +1004,16 @@ class _PlanFacts:
         self.limit = ceilings["limit"]
         self.named = named
         self.new_per_session = new_per_session
-        self.due = due                              # every due review, in the order served
-        self.sizes = sizes                          # {id: (kind, minutes)} for each of them
+        self.due = due
+        self.sizes = sizes                          # {id: (kind, minutes)}
         self.catch_up = catch_up
         self.allowed = max(0, C.CHECKS_PER_SESSION - len(checked))
-        self.asked = asked                          # the learner's requests: [(id, kind, date)]
+        self.asked = asked
         self.testouts = dict((cid, when) for cid, kind, when in asked if kind == TESTOUT_KIND)
         self.lessons_asked = dict((cid, when) for cid, kind, when in asked if kind != TESTOUT_KIND)
 
     def needs_check(self, cid):
-        """The prerequisite to check before new material `cid`, or None. A test-out needs none."""
+        """The prerequisite to check before new material `cid`, or None."""
         if cid in self.testouts:
             return None
         unchecked = self.view.check_before(cid)
@@ -1053,8 +1030,6 @@ class _PlanFacts:
 
 # kept: the lesson that always keeps its slot (the first one begun, or the weekly new concept), or None
 # kept_minutes: its minutes, plus those of the check the weekly new concept needs
-# others: the remaining candidates, in the order offered
-# consolidate: whether weak concepts hold new lessons back
 # weekly_new: the id the weekly rule let in, or None
 # first: the first lesson in the order offered, even when something holds it back, or None
 _NewMaterial = collections.namedtuple("_NewMaterial", "kept kept_minutes others consolidate weekly_new first")
@@ -1062,8 +1037,6 @@ _NewMaterial = collections.namedtuple("_NewMaterial", "kept kept_minutes others 
 # new_ids: what is offered in the end
 # checks: {new id: the prerequisite to check before it}
 # alone: the ids whose check comes today without them
-# waiting: the ids that wait for a later sitting
-# stand_in: the candidate that took a waiting concept's slot, or None
 # lesson_only: the id whose quiz does not fit the time named for today, or None
 _Picks = collections.namedtuple("_Picks", "planned new_ids checks alone waiting stand_in lesson_only")
 
@@ -1152,15 +1125,14 @@ def _reviews_that_fit(facts, offer):
 
 
 def _quiz_comes_first(facts, offer, chosen):
-    """Whether a finished lesson's quiz goes ahead of some reviews: it fits the time named for today, but not
-    together with them. Otherwise a review due every day could put it off again and again."""
+    """Whether a finished lesson's quiz goes ahead of some reviews. Otherwise a review due every day could put it off
+    again and again."""
     return (offer.kept is not None and bool(facts.view.row(offer.kept)["lesson_done"])
             and not facts.needs_check(offer.kept)
             and offer.kept_minutes <= facts.limit < _review_minutes(chosen, facts.sizes) + offer.kept_minutes)
 
 
 def _reviews_within(facts, minutes):
-    """The due reviews that fit in `minutes`, in order, skipping any that does not fit."""
     chosen = []
     for cid in facts.due:
         if _review_minutes(chosen + [cid], facts.sizes) <= minutes:
@@ -1173,8 +1145,8 @@ def _not_chosen(facts, chosen):
 
 
 def _new_with_checks(facts, offer, review_total):
-    """The new material that fits after `review_total` minutes of review. When a new concept and its check do not
-    both fit, the check comes alone and the concept waits for the next sitting."""
+    """When a new concept and its check do not both fit, the check comes alone and the concept waits for the next
+    sitting."""
     kept = offer.kept
 
     def funded(checks):
@@ -1307,7 +1279,6 @@ def _plan_result(facts, offer, chosen, queue):
 
 
 def _one_more_review(facts, chosen, check_minutes):
-    """With nothing new to offer and a short sitting, add the next due review to `chosen` in place."""
     left, sizes = _not_chosen(facts, chosen), facts.sizes
     if not left or _review_minutes(chosen, sizes) + check_minutes > facts.half:
         return
@@ -1316,8 +1287,7 @@ def _one_more_review(facts, chosen, check_minutes):
 
 
 def _held_back(view):
-    """Why no new topic comes today while weak ones settle. "say" must match the rule that ends consolidation:
-    shaky_load at most half the daily goal."""
+    """"say" must match the rule that ends consolidation: shaky_load at most half the daily goal."""
     weak = view.shaky_by_load()
     settling = [_title(view.cur, cid) for cid in weak[:HELD_BACK_TITLES]]
     more = len(weak) - len(settling)
@@ -1341,8 +1311,8 @@ def _held_back(view):
 
 
 def _requests(view, domain):
-    """The learner's requests that today's plan may take, as [(id, kind, date)]. A lesson request is passed on
-    even when its concept is locked: _with_requests offers it only once it is open."""
+    """Returns [(id, kind, date)]. A lesson request is passed on even when its concept is locked: _with_requests
+    offers it only once it is open."""
     raw = view.state.get("requests")
     out, seen = [], set()
     if not isinstance(raw, list):
@@ -1422,8 +1392,8 @@ def _asked_why(view, when):
 
 
 def _weekly_new(facts, cid):
-    """`cid` when the weekly new-concept rule offers it today, else None. A learner whose recent quizzes mostly
-    pass gets one new concept despite the backlog, never at the cost of an urgent review or without its check."""
+    """A learner whose recent quizzes mostly pass gets one new concept despite the backlog, never at the cost of an
+    urgent review or without its check."""
     view, with_check = facts.view, facts.needs_check(cid) is not None
     if with_check and facts.allowed <= 0:
         return None
@@ -1466,7 +1436,6 @@ def _check_item(view, pid, for_cid, alone=False):
 
 
 def _review_kind(view, cid):
-    """(kind, minutes) for a quizzed concept's next review."""
     if view.mastery(cid) < C.BAND_LOW or failed_check(view.row(cid)):
         return ("relearn", C.RELEARN_MINUTES)
     if not last_quiz_passed(view.row(cid)):
@@ -1512,7 +1481,6 @@ def _review_item(view, cid, kind_minutes):
 
 
 def _route(state, cur):
-    """(the learner's route, their target subject). Without a target it is always the full route."""
     route = (state.get("settings") or {}).get("route") or C.ROUTE_DEFAULT
     target = (state.get("learner") or {}).get("target")
     if not target or not cur.closure(target):
@@ -1521,8 +1489,7 @@ def _route(state, cur):
 
 
 def path(state, cur):
-    """The concepts on the way to the end of the learner's target subject, by their route; with no target, the
-    whole curriculum."""
+    """The concepts on the way to the end of the learner's target subject, by their route."""
     route, target = _route(state, cur)
     if target is None:
         return set(cur.ids())
@@ -1574,8 +1541,7 @@ def pace(state, cur):
 
 
 def how_long(state, cur):
-    """What simulations of the engine say about the pace. Show it only to a learner who asks, since the figures
-    can discourage."""
+    """Show this only to a learner who asks, since the figures can discourage."""
     return _simulated_pace_text(state.get("settings") or {}, whole_course=_route(state, cur)[1] is None)
 
 
@@ -1648,7 +1614,6 @@ def _count_text(n, unit):
 
 
 def _years_text(years):
-    """A simulated number of years in words, to the nearest half year ("just under 2 years")."""
     halves = math.floor(years * 2 + 0.5) / 2.0
     whole = int(halves)
     if halves < 0.5:
@@ -1690,7 +1655,7 @@ def _new_candidates(view, domain):
 
 def go_on(state, cur, today):
     """The next topic in the subject of the learner's last lesson, when the course order would go back to an earlier
-    subject. None when it would not, or when nothing is left in that subject."""
+    subject."""
     return _go_on(_View(state, cur, today))
 
 
@@ -1748,7 +1713,6 @@ def _as_date(value):
 
 
 def _check_domain(cur, domain):
-    """`domain` must be a subject key, not a display name."""
     known = []
     for cid in cur.ids():
         name = cur.domain(cid)
@@ -1844,7 +1808,6 @@ def _resume_item(cur, cid, step, reason):
 
 
 def _date_text(value):
-    """The value as "YYYY-MM-DD", or "" when it is not a date, so that dates compare as text."""
     parsed = clock.parse_date(value)
     return parsed.isoformat() if parsed else ""
 

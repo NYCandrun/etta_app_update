@@ -1,5 +1,4 @@
-"""Etta is in American English: its files, everything the engine prints and writes, and the tutor's instructions.
-What counts as British is defined in ettalib/american.py."""
+"""Etta is in American English: its files, everything the engine prints and writes, and the tutor's instructions."""
 
 import json
 import os
@@ -29,9 +28,8 @@ PUBLIC_DIR = os.path.join(os.path.dirname(_paths.PLUGIN_DIR), "public")
 PUBLIC_PAGES = ("CLAUDE-page.md", "README.md", "gitignore", "index.md", "marketplace.json")
 
 
-# American mathematics, physics and names that the quiz check must accept. test_review_grading.py uses these too.
+# American mathematics, physics and names that the quiz check must accept.
 ORDINARY_AMERICAN = (
-    # words that hold a British-looking run of letters
     "The field points radially outward from the charge. What is its magnitude at 2 m?",
     "The disk is radially symmetric. What is its moment of inertia coefficient?",
     "Water flows axially through the pipe and radially through the filter.",
@@ -50,7 +48,6 @@ ORDINARY_AMERICAN = (
     "Chequamegon Bay is 19 km long and 3 km wide. Estimate its area.",
     "The paralyses of the two limbs were studied separately; the analyses agree.",
     "Typeset the root with $\\surd 2$ or with $\\sqrt{2}$. Which is larger, it or 1.4?",
-    # names
     "The Square Kilometre Array has a collecting area of one square kilometer. Give it in square meters.",
     "The Cubic Kilometre Neutrino Telescope sits 3.5 km under the sea. Give that depth in meters.",
     "The Giant Metrewave Radio Telescope has 30 dishes of 45 m diameter. What is one dish's area?",
@@ -75,7 +72,6 @@ ORDINARY_AMERICAN = (
     "Andrew Marvell wrote 400 lines in 8 days and William Jewell 300. How many per day each?",
     "Zed has 12 marbles and gives 5 to Ana. How many are left?",
     "The Ministry of Defence ordered 12 radar sets at $40,000 each. What did they cost in all?",
-    # marks, levels and tests that are not about grading
     "Which part marks the boundary of the region x > 2?",
     "A flag at the top marks the summit, 300 m above the base. What is the climb in km?",
     "Each pass marks one complete revolution. How many degrees is 3 passes?",
@@ -95,13 +91,11 @@ ORDINARY_AMERICAN = (
     "The answers are marked A through D, and the test is marked by a flag at x = 3.",
     "The quiz is marked with a star when every unit is right.",
     "The points are ready to be marked on the graph.",
-    # working, universities and having a go
     "With her working for 6 hours at $15 an hour, how much does she earn?",
     "His working and resting heart rates are 150 and 60 beats per minute.",
     "With her working out 3 days a week, how many days is that in 8 weeks?",
     "Check the working and reference electrodes before measuring.",
     "Their working together finishes the job in 4 hours. How long would each take alone?",
-    # "working" for a learner's written steps is British, and these are not that
     "The gauges show working pressures of 2 atm and 3 atm. What is their mean?",
     "The diagrams show working, idle and broken pumps. What fraction is working?",
     "He prefers working on paper to working on a screen. How many sheets is 3 reams?",
@@ -115,10 +109,8 @@ ORDINARY_AMERICAN = (
     "A study at university hospitals enrolled 1,200 patients.",
     "Two friends have a go-kart race around a 400 m track. How many laps make 2 km?",
     "You have a go/no-go decision to make, and we have a go for launch.",
-    # queues
     "Jobs queued up at the server at 3 per second. How many after 10 s?",
     "Three jobs are queued; two more queue up every second. How many after 5 s?",
-    # a number before the name of a month that is not a date
     "A 4th of July fireworks shell is launched at 60 m/s. How high does it rise, in m?",
     "In week 3 April sold 12 cars and June sold 9. How many more did April sell?",
     "After round 2 May has 5 points and June has 7. Who leads, and by how much?",
@@ -126,8 +118,7 @@ ORDINARY_AMERICAN = (
     "The source at 10 Dec +41 is circumpolar from latitude 50. True or false?",
     "On December 21 the Sun is lowest; from March 5 to April 2 is how many days?",
 )
-# American too, so a quiz may use them, but the scan of Etta's own files reports them: the house style is
-# "backward", "spelled", "garbage".
+# American too, so a quiz may use them, but the scan of Etta's own files reports them.
 HOUSE_STYLE_ONLY = (
     "A recipe uses 3 cups of spelt flour per loaf. How many cups for 4 loaves?",
     "A baker mixes 2 kg of spelt with 3 kg of wheat. What fraction is spelt?",
@@ -138,16 +129,13 @@ HOUSE_STYLE_ONLY = (
     "The force points upwards and the acceleration points downwards.",
     "From then onwards the speed is constant; the spiral winds inwards, then outwards.",
     "The two forwards scored 12 and 15 points. What is their mean?",
-    # The noun is spelled this way in American physics too.
     "Newton's law of gravitation is the analogue of Coulomb's law. Which constant plays the part of k?",
 )
-# British wording refused in a quiz, with a form the reply must offer.
 BRITISH_IN_A_QUIZ = (
     ("What colour is the centre of the target? Give the number of rings.", "color"),
     ("Show your working. What is 3 + 4?", "show your work"),
     ("Show your working out below. What is 3 + 4?", "show your work"),
     ("Check your working, then give x.", "show your work"),
-    # the same noun without "your", and its relatives
     ("Show all working. What is 3 + 4?", "show your work"),
     ("Show working for each step: what is 12 * 12?", "show your work"),
     ("Show all of your working, then give x.", "show your work"),
@@ -193,8 +181,6 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertTrue(british("x = %s(1)" % name), name)
 
     def test_a_british_spelling_that_starts_a_sentence_is_caught_but_a_name_is_not(self):
-        # These words are parts of names when capitalized, so a capital counts only at the start of a sentence
-        # or heading, when a lower-case word follows.
         for text, american_form in (("Centre of mass: find it for the rod.", "Center"),
                                     ("## Centre of mass", "Center"),
                                     ("Find x. Centre the circle at the origin.", "Center"),
@@ -284,7 +270,6 @@ class TheCheckerTest(unittest.TestCase):
                                  [use])
 
     def test_a_wording_of_the_house_style_is_asked_of_ettas_own_files_only(self):
-        """A person may be working on paper, so a quiz is never refused for it; Etta's files say "work on paper"."""
         sentence = "Working on paper is welcome, and a photo of it is fine."
         self.assertEqual(american.american_forms([sentence]), [])
         self.assertEqual(american.problems_in(sentence, house_style=False), [])
@@ -301,7 +286,6 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertIn(use, " ".join(american.american_forms([sentence], limit=9)))
 
     def test_the_advice_is_always_a_real_american_spelling(self):
-        """The advice is made by swapping letters inside the word, which can go wrong in a longer word."""
         for word, use in (
                 ("colour", "color"), ("Colourful", "Colorful"), ("NEIGHBOURING", "NEIGHBORING"),
                 ("favourite", "favorite"), ("behaviour", "behavior"), ("labourer", "laborer"),
@@ -391,7 +375,6 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
         self.check(PUBLIC_DIR)
         scanned = american_english.text_files(PUBLIC_DIR)
         self.assertEqual(sorted(os.path.basename(path) for path in scanned), sorted(PUBLIC_PAGES))
-        # The scan really reads each page: a British word put into a copy is found.
         folder = tempfile.mkdtemp(prefix="etta-public-")
         self.addCleanup(shutil.rmtree, folder, True)
         for name in PUBLIC_PAGES:
@@ -494,7 +477,6 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
         self.assertNotIn("grey", said)
 
     def test_an_accepted_answer_may_be_british(self):
-        """A learner who types "colour" for a blank is still right."""
         quiz = standard_quiz("Blanks")
         index = next(i for i, question in enumerate(quiz) if question.get("type") == "fill_in_blank")
         quiz[index] = dict(quiz[index], blanks=list(quiz[index]["blanks"]) + ["colour"])
@@ -591,7 +573,6 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         self.etta("outline", "algebra", now=at(62))
         self.etta("rebuild", now=at(63))
         self.etta("doctor", now=at(64))
-        # A later day: reviews are due and dates are put into words.
         self.etta("status", now="2026-12-29T15:00:00Z")
         self.etta("session", now="2026-12-29T15:00:00Z")
         return start
@@ -606,7 +587,6 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
             self.assertTrue(reply["message"] and reply["fix"])
 
     def fails(self, code, *args, **kwargs):
-        """One refused command, whatever its exit code; the reply is kept like any other."""
         last = None
         for exit_code in (3, 2, 1):
             try:

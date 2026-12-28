@@ -213,7 +213,6 @@ class TheWatchOnArguments(unittest.TestCase):
 class TheClassesAndThePinnedLists(unittest.TestCase):
 
     def assertDeclares(self, kind, always_there, sometimes=()):
-        """`kind` always has exactly `always_there`, and may have exactly `sometimes` as well."""
         declared = fields(kind)
         self.assertEqual(sorted(declared), sorted(set(always_there) | set(sometimes)), kind.__name__)
         if always(kind) is not None:
@@ -254,7 +253,6 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
         self.assertDeclares(typed.RelabelPayload, PAYLOAD_FIELDS["quiz_relabel"], replayed)
 
     def test_the_payloads_of_a_quiz_that_is_not_recorded(self):
-        # The discard of a file that cannot be read holds only the id (None) and "damaged".
         replayed = fields(typed.Replayed)
         self.assertDeclares(typed.QuizSavePayload, PAYLOAD_FIELDS["quiz_save"], replayed)
         dropped = set(PAYLOAD_FIELDS["quiz_discard"])
@@ -286,8 +284,6 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
 
 
 class WatchedQuizCase(QuizCase):
-    """A QuizCase that fails when an argument did not fit its declaration (ArgumentWatch)."""
-
     def setUp(self):
         super().setUp()
         self.watch = ArgumentWatch()
@@ -380,7 +376,7 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertFits()
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-torn')
-        self.new(quiz=standard_quiz("D 4"), now=later(days=11, minutes=1))   # replaces a file it cannot read
+        self.new(quiz=standard_quiz("D 4"), now=later(days=11, minutes=1))
         self.assertFits()
         with open(os.path.join(self.home, "pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-torn')
@@ -561,7 +557,6 @@ class ReplaySource:
         return None
 
     def declared(self, function):
-        """{name: [its declarations]} for the names a function declares with typed.py."""
         found = {}
         arguments = function.args
         for argument in arguments.args + arguments.kwonlyargs + getattr(arguments, "posonlyargs", []):
@@ -634,7 +629,6 @@ def _declared_fields(kinds):
 
 
 def undeclared_reads(source):
-    """A sentence for each field read from a declared name whose declarations do not have it."""
     return ["%s (line %d) reads \"%s\", a field %s does not declare"
             % (function, line, field, " or ".join(classes) or "no class of typed.py")
             for function, field, line, names, classes in ReplaySource(source).declared_reads() if field not in names]

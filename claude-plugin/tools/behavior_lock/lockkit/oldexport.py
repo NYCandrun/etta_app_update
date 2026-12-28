@@ -1,7 +1,5 @@
-"""Makes a JSON export file as early versions of Etta wrote it (export versions 2 and 3), which the engine must refuse.
-
-It reads a learner's folder and never calls into the engine.
-"""
+"""Makes a JSON export file as early versions of Etta wrote it (export versions 2 and 3), which the engine must
+refuse."""
 
 import hashlib
 import json
@@ -35,7 +33,6 @@ def _files_under(home, top, suffix):
 
 
 def _history(home):
-    """One short event for each change in the history that touched a concept."""
     events = []
     for rel in _files_under(home, "history", ".jsonl"):
         for line in _read(os.path.join(home, rel)).splitlines():
@@ -77,7 +74,6 @@ def text(bundle):
 
 
 def sealed(bundle):
-    """A copy of the bundle with its checksums recomputed."""
     bundle = dict(bundle)
     state = dict(bundle["state"])
     state.pop("checksum", None)
@@ -88,7 +84,6 @@ def sealed(bundle):
 
 
 def state_text(state):
-    """The text of a state.json for `state`, with the checksum a state file carries."""
     state = dict(state)
     state.pop("checksum", None)
     state["checksum"] = _sha256(_compact(state))

@@ -16,17 +16,13 @@ RECORD = "record"
 AMEND = "amend"
 RELABEL = "relabel"
 
-# What held_changes returns for a question.
 SAME = "same"
 OTHER = "other"
 
 _RESULT_FIELDS: Final = ("verdict", "score", "pattern", "note", "feedback", "overridden",
                          "set_aside", "not_transfer")
-# {event type: the record field that notes the questions it changed}
 _VIEW_OF = {"quiz_amend": "amended", "quiz_relabel": "relabeled"}
 
-
-# --- writing -----------------------------------------------------------------------------
 
 def begin(quiz: typed.QuizBeingGraded, judgments: Dict[str, typed.Judgment], felt) -> None:
     quiz["log"] = [{
@@ -42,7 +38,7 @@ def _as_first_graded(result: typed.Result) -> typed.Graded:
 
 
 def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -> int:
-    """Add the entry of a correction or relabel just applied and return its number. The quiz must have a log."""
+    """The quiz must have a log."""
     log = _own_log(quiz)
     entry: typed.LogEntry = {"n": len(log) + 1, "command": command, "at": at,
                              "changes": {qid: copy.deepcopy(change) for qid, change in changes.items()}}
@@ -51,7 +47,6 @@ def add(quiz: typed.QuizRecord, command, changes: Dict[str, typed.Change], at) -
 
 
 def event_fields(quiz: typed.QuizRecord):
-    """The payload fields for the event that commits the newest entry."""
     log = _own_log(quiz)
     return {"log_n": log[-1]["n"], "changes": copy.deepcopy(log[-1]["changes"])}
 
@@ -61,15 +56,12 @@ def _own_log(quiz: typed.QuizRecord) -> List[typed.LogEntry]:
 
 
 def _log_of(record: Union[typed.QuizRecord, typed.PartialRecord]) -> Optional[List[typed.LogEntry]]:
-    """The record's log, or None where it is missing or damaged."""
     log = record.get("log")
     if (isinstance(log, list) and log and all(isinstance(entry, dict) for entry in log)
             and log[0].get("command") == RECORD):
         return log
     return None
 
-
-# --- reading: the entries of a record ------------------------------------------------------
 
 def has_log(record: typed.QuizRecord) -> bool:
     return _log_of(record) is not None
@@ -79,8 +71,6 @@ def entries(record: Union[typed.QuizRecord, typed.PartialRecord]) -> List[typed.
     log = _log_of(record)
     return copy.deepcopy(log) if log is not None else []
 
-
-# --- reading: the first grading ------------------------------------------------------------
 
 def first_judgments(record: typed.QuizRecord):
     """The judgments the tutor sent at first grading, as {"judgments": {question id: judgment}}. None when grading
@@ -187,8 +177,6 @@ def _gives_again(again, first, override_needed):
             and (again.get("set_aside"), bool(again.get("not_transfer"))) == (first.set_aside, first.not_transfer))
 
 
-# --- reading: one change, for the replay -----------------------------------------------------
-
 def event_ref(payload):
     """What a replay keeps of a quiz_amend or quiz_relabel event, for changes_of."""
     payload = _dict(payload)
@@ -244,8 +232,6 @@ def _basis(change: typed.Change):
     return change.get("basis") if isinstance(change, dict) else None
 
 
-# --- a record file behind its history ---------------------------------------------------------
-
 def logged_changes(home):
     """{quiz id: its quiz_amend and quiz_relabel events, oldest first}. Reads the whole history, because a new time
     zone can put a correction under a day before the quiz's own."""
@@ -286,8 +272,6 @@ def _names_its_entry(payload):
 
 
 def same_command(quiz: typed.QuizRecord, waiting, key, named):
-    """Whether the command just sent repeats `waiting` (from `owed`): the same kind of change (`key`), the same
-    questions and the same decision for each. `named` is {question id: change}."""
     if waiting["key"] != key or sorted(named) != sorted(waiting["ids"]):
         return False
     sent = waiting["changes"]
@@ -306,8 +290,6 @@ def same_amendment(payload, waiting):
                 source.get("n_correct"), source.get("total"), source.get("percent"))
     return said(payload) == said(waiting["event"]["payload"])
 
-
-# --- small helpers ---------------------------------------------------------------------------
 
 def _dict(value):
     return value if isinstance(value, dict) else {}

@@ -43,7 +43,7 @@ SLOW = (
 )
 SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before the others are compared with them
 FILE_TIMEOUT_SECONDS = 1800
-NO_TESTS_SUFFIX = "_support"    # test_*_support.py: shared fixtures, no tests
+NO_TESTS_SUFFIX = "_support"
 
 OK, FAILED, NO_TESTS = "ok", "FAILED", "no tests"
 
@@ -54,7 +54,6 @@ def test_files(tests_dir=TESTS_DIR):
 
 
 def run_file(name, tests_dir=TESTS_DIR):
-    """Run one test file. Returns {"name", "verdict", "tests", "skipped", "seconds", "output"}."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     started = time.time()
     try:
@@ -90,7 +89,6 @@ def line_for(result, width):
 
 
 def run(names, tests_dir=TESTS_DIR, jobs=None, say=print):
-    """Run the named files, `jobs` at a time. Returns the results in the order of `names`."""
     jobs = max(1, jobs or os.cpu_count() or 1)
     width = max([len(name) for name in names] + [1])
     results = {}
@@ -104,7 +102,6 @@ def run(names, tests_dir=TESTS_DIR, jobs=None, say=print):
 
 
 def report(results, wall_seconds, slow=SLOW, say=print):
-    """Say the output of each failed file, the notes and the totals. Returns the exit status."""
     failed = [r for r in results if r["verdict"] == FAILED]
     for result in failed:
         say("")

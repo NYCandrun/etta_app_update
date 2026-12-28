@@ -1,5 +1,3 @@
-"""The commands that show or keep small things: charts, views, the curriculum, briefs, requests, notes and settings."""
-
 import json
 
 from lockkit.play import SECOND_TZ, scenario
@@ -18,7 +16,6 @@ BARS = {"title": "Rain by year", "xlabel": "year", "ylabel": "rain (mm)", "kind"
         "data": [{"label": "north", "points": [[0, 610], [1, 580], [2, 640]]},
                  {"label": "south", "points": [[0, 410], [1, 455]]}]}
 
-# (file name, spec), most drawn with warnings.
 DRAWN = [
     ("parabola", PARABOLA),
     ("heights", HEIGHTS),
@@ -82,11 +79,10 @@ def charts(t):
         t.ok("chart", "--file", t.write(spec, name + ".json"), "--name", name)
     t.ok("chart", "--file", t.write(PARABOLA))
     t.ok("chart", "--file", t.write(HEIGHTS))
-    t.ok("chart", "--file", t.write(HEIGHTS), "--name", "parabola")    # a name used before is written over
+    t.ok("chart", "--file", t.write(HEIGHTS), "--name", "parabola")
     t.ok("chart", "--file", "-", stdin=json.dumps(SCATTER))
     for number, spec in enumerate(NOT_DRAWN, 1):
         t.refused("E_BAD_CHART", "chart", "--file", t.write(spec, "refused%02d.json" % number), "--name", "refused")
-    # A name is made safe, never refused.
     for name in ("../outside", "a/b", "with space", ".hidden", "x" * 200, "", "name.svg", "caf\u00e9", "CON", "a..b"):
         t.ok("chart", "--file", t.write(PARABOLA), "--name", name)
     t.refused("E_USAGE", "chart", "--file", t.write(PARABOLA), "--name", "-dash")
@@ -117,7 +113,7 @@ def views_over_time(t):
     t.ok("mistakes", "--concept", "alg_001")
     for days in (1, 7, 14, 30, 90):
         t.ok("forecast", "--days", days)
-    for days in (91, 400, 0, -3):                   # outside 1 to 90
+    for days in (91, 400, 0, -3):
         t.refused("E_USAGE", "forecast", "--days", days)
     learner = uneven("Kai")
     for n in range(0, 8):
@@ -214,7 +210,7 @@ def lessons_notes_requests(t):
     and the list of what the learner asked to do next."""
     t.begin("Desk", profile={"name": "Lee"})
     t.ok("lesson", "start", "alg_001")
-    t.ok("lesson", "start", "alg_001")                                      # again: nothing new
+    t.ok("lesson", "start", "alg_001")
     t.ok("lesson", "start", "real", "number", "system")
     t.ok("lesson", "done", "alg_001")
     t.ok("lesson", "done", "alg_001", "--rungs", 3, "--worked", "number line picture")
@@ -241,7 +237,7 @@ def lessons_notes_requests(t):
     t.ok("note", "--file", t.write({"text": "Mixes up  the   order of operations when tired."}, "note.json"))
     t.ok("note", "--file", t.write("\"A quoted string is a piece of text too.\"", "quoted.json"))
     t.ok("note", "--file", "-", stdin="Came back after a week away; start with a review.\n")
-    t.ok("note", "--file", t.write("Likes a worked example before any practice.", "note.txt"))      # said again: moves up
+    t.ok("note", "--file", t.write("Likes a worked example before any practice.", "note.txt"))
     t.ok("note", "--file", t.write("No more than three questions at a time, please.", "pref.txt"), "--preference")
     t.ok("note", "--file", t.write("Uses $x^2$ and <b>bold</b> & `code` in notes.", "markup.txt"))
     t.ok("note", "--file", t.write("n" * 400, "limit.txt"))
@@ -257,7 +253,7 @@ def lessons_notes_requests(t):
     t.run("note", "--file", t.write("12345", "number.txt"))
     t.refused("E_BAD_FILE", "note", "--file", t.box.path("work", "nowhere.txt"))
     t.refused("E_USAGE", "note")
-    for n in range(1, 25):                                                  # more notes than are kept
+    for n in range(1, 25):
         t.ok("note", "--file", t.write("Observation number %d about the learner." % n, "many.txt"))
     for n in range(1, 9):
         t.ok("note", "--file", t.write("Preference number %d." % n, "manyp.txt"), "--preference")
@@ -266,7 +262,7 @@ def lessons_notes_requests(t):
 
     t.ok("next")
     t.ok("next", "alg_004")
-    t.ok("next", "alg_004")                                                 # asked for already
+    t.ok("next", "alg_004")
     t.ok("next", "alg_004", "--testout")
     t.ok("next", "trig_007")
     t.ok("next", "real", "number", "system")
@@ -279,9 +275,9 @@ def lessons_notes_requests(t):
     t.ok("next", "alg_011", "--clear")
     t.refused("E_USAGE", "next", "--clear", "--testout")
     t.refused("E_UNKNOWN_CONCEPT", "next", "alg_999")
-    t.ok("lesson", "start", "alg_001")                                      # its lesson starts: the request is met
+    t.ok("lesson", "start", "alg_001")
     t.ok("next")
-    t.testout("alg_010", marks=wrong(1, 2, 3))                              # a failed test-out leaves the list too
+    t.testout("alg_010", marks=wrong(1, 2, 3))
     t.ok("next")
     t.ok("next", "--clear")
     t.ok("next", "--clear")
@@ -294,7 +290,6 @@ def lessons_notes_requests(t):
 
 
 SETTINGS = [
-    # (key, values that are kept, values that are refused)
     ("daily_goal_minutes", (15, 30, 45, 60), (0, 20, 61, -15, "long", "30.0", "")),
     ("new_concepts_per_session", (1, 2, 3, 5), (0, -1, 99, "many", "1.5")),
     ("days_per_week", (1, 3, 7), (0, 8, -2, "all", "5.0")),

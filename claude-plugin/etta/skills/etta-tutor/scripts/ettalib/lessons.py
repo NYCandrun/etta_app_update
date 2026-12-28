@@ -1,7 +1,4 @@
-"""Lesson bookkeeping and the tutor's notes about the learner.
-
-The tutor teaches in chat; these functions record what happened.
-"""
+"""Lesson bookkeeping and the tutor's notes about the learner."""
 
 import hashlib
 import os
@@ -48,13 +45,9 @@ def start(home, state, cur, cid, now, skip_prerequisites=False):
 
 
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
-    """Mark a lesson as finished: lesson XP, the day streak, badges, and the notes page when there is one.
+    """`rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed.
 
-    `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed. A
-    lesson on a concept already quizzed and completed earns no XP ("again").
-
-    The event's "notes" is the page this command wrote, or "" for none; a replay of the sitting reads it. The row
-    keeps naming its earlier page when no new one is written."""
+    The event's "notes" is the page this command wrote, or "" for none; a replay of the sitting reads it."""
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
@@ -115,14 +108,14 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
 
 def _record_explaining(row, rungs, strategy):
     if rungs > 0:
-        explain = dict(row.get("explain") or {})   # keeps an earlier "worked"
+        explain = dict(row.get("explain") or {})
         explain["rungs"] = rungs
         if strategy:
             explain["worked"] = strategy
         row["explain"] = explain
 
 
-_AS_FOUND = object()       # rewrite_notes: take the digest of the page now in the folder
+_AS_FOUND = object()
 
 
 def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
@@ -171,8 +164,6 @@ def _page_digest(home, rel):
 
 
 def _page_as_it_is(home, rel):
-    """A page's bytes and its modification time in nanoseconds, or None when there is no page. Raises when it
-    cannot be read, since it could not be put back later."""
     try:
         with open(os.path.join(home, *rel.split("/")), "rb") as handle:
             return handle.read(), os.fstat(handle.fileno()).st_mtime_ns
@@ -185,7 +176,7 @@ def _page_as_it_is(home, rel):
 
 
 def _put_back(home, rel, before):
-    """Undo a page written for a save that failed. An error here is dropped: the one to report is the save's."""
+    """An error here is dropped: the one to report is the save's."""
     try:
         if before is None:
             store.remove_file(home, rel)
@@ -196,8 +187,7 @@ def _put_back(home, rel, before):
 
 
 def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
-    """Write the lesson's notes page and return its path, or None when there are no notes. `corrected` is the day
-    of a correction; `today_text` is then still the day of the lesson."""
+    """`corrected` is the day of a correction; `today_text` is then still the day of the lesson."""
     if not _has_text(notes_text):
         return None
     said = "*Corrected %s.*\n\n" % corrected if corrected else ""

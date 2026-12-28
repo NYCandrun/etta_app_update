@@ -46,8 +46,6 @@ def ns(when):
 
 
 def every_file(folder, skip=()):
-    """{relative path: (bytes, modification time in nanoseconds)} of every file under `folder`,
-    without the top-level folders named in `skip`."""
     found = {}
     for root, dirs, names in os.walk(folder):
         if root == folder:
@@ -60,7 +58,6 @@ def every_file(folder, skip=()):
 
 
 def history_lines(home):
-    """[(seq, line bytes without the line ending)] of a folder's history."""
     lines = []
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
@@ -78,9 +75,6 @@ def line_at(home, seq):
 
 
 class Device(object):
-    """One copy of the learner's folder. Each command loads the record afresh, as a separate run of
-    etta.py would, and the files it writes are given its time."""
-
     def __init__(self, home):
         self.home = home
 
@@ -101,7 +95,6 @@ class Device(object):
         self.stamp(state["_dirty"], when)
 
     def ready(self, when):
-        """Onboarding finished and the first two algebra concepts completed, which opens the project."""
         def call(state):
             state["onboarding"] = {"complete": True, "placement": None}
             for cid in ("alg_001", "alg_002"):
@@ -113,7 +106,6 @@ class Device(object):
         return self.command(when, call)
 
     def quiz(self, when, cid, tag, record=True):
-        """A whole quiz, a minute between steps; or, without `record`, one left in progress."""
         quiz = standard_quiz(tag)
         out = self.command(when, lambda state: quizflow.new(self.home, state, CUR, cid, "standard", quiz, when))
         later = when + timedelta(minutes=1)
@@ -151,13 +143,7 @@ class Device(object):
 
 
 class AsideCase(unittest.TestCase):
-    """A computer and a phone that share a history up to `self.point`, then each studied:
-
-    shared:   init; set-up; a quiz on alg_001; a note an hour after the start (the point)
-    computer: a lesson on alg_003 with notes; a quiz on alg_003; a chart; a project record on
-              alg_proj_01; a quiz on alg_019 sealed and answered but not recorded
-    phone:    a quiz on alg_019; a note
-    """
+    """A computer and a phone that share a history up to `self.point`."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-sync-aside-")
@@ -209,8 +195,6 @@ class AsideCase(unittest.TestCase):
     def chain_entry(self, device, seq, gen=1):
         return {"gen": gen, "plan": "p%d" % gen, "seq": seq, "tip": syncids.tip_hash(line_at(device.home, seq))}
 
-
-# --- the common point -------------------------------------------------------------------------------
 
 class CommonPointTest(AsideCase):
     def test_the_same_history_meets_at_its_newest_line(self):
@@ -273,7 +257,6 @@ class CommonPointTest(AsideCase):
         self.assertEqual(replayaside.common_point(self.computer.home, None, head), self.point)
 
     def test_a_chain_entry_the_other_record_no_longer_holds_is_passed_over(self):
-        """This happens when the other record's history was replaced."""
         self.study_on_both()
         lie = {"gen": 9, "plan": "p9", "seq": self.point + 1,
                "tip": syncids.tip_hash(line_at(self.computer.home, self.point + 1))}
@@ -294,13 +277,12 @@ class CommonPointTest(AsideCase):
 
     def test_without_a_match_in_the_chain_the_histories_are_compared(self):
         self.study_on_both()
-        head = self.head_for(self.phone)          # only the phone's own newest line
+        head = self.head_for(self.phone)
         self.assertIsNone(replayaside.common_point(self.computer.home, None, head))
         found = replayaside.find_common_point(self.computer.home, self.phone.home, head)
         self.assertEqual((found["seq"], found["by"]), (self.point, "history"))
 
     def test_base_json_is_never_read(self):
-        """base.json wrongly says the computer's newest line is in the shared record."""
         self.study_on_both()
         base_path = syncids.sync_path(self.computer.home, syncids.BASE_FILE)
         os.makedirs(os.path.dirname(base_path))
@@ -324,7 +306,6 @@ class CommonPointTest(AsideCase):
         self.assertFalse([path for path in opened if syncids.SYNC_DIR in path], opened)
 
     def test_two_lines_at_one_number_count_only_when_the_other_record_holds_both(self):
-        """The folder's extra line is its own work, so that number is not shared."""
         newest_file = store.history_paths(self.computer.home)[-1]
         extra = json.loads(line_at(self.computer.home, self.point).decode("utf-8"))
         extra["payload"] = {"text": "a second command at the same moment"}
@@ -353,8 +334,6 @@ class CommonPointTest(AsideCase):
         with self.assertRaises(ValueError):
             replayaside.common_point(self.computer.home, self.phone.home, head=["not", "a", "head"])
 
-
-# --- setting a sitting aside ---------------------------------------------------------------------------
 
 class SetAsideTest(AsideCase):
     def setUp(self):
@@ -450,7 +429,6 @@ class SetAsideTest(AsideCase):
                          [os.path.basename(self.aside_path())], "and no partial folder is left")
 
     def test_files_named_by_events_are_set_aside_whatever_their_times(self):
-        """The replay needs the files the set-aside events wrote, even one with an old date."""
         named = [self.lesson_out["notes_path"], "quizzes/2026-12/%s.json" % self.computer_quiz,
                  "quizzes/2026-12/%s.md" % self.computer_quiz, self.project_out["feedback_path"],
                  self.project_out["evaluation_path"], "projects/%s/model.txt" % PID]
@@ -463,9 +441,8 @@ class SetAsideTest(AsideCase):
         self.assertEqual(len(out["files"]), len(named) + 1)
 
     def test_a_corrected_lesson_page_is_set_aside_for_its_event_whatever_its_time(self):
-        # The page's date is too old for it to be taken as changed since the point.
         computer = self.computer
-        point = computer.last_seq()                    # the lesson is finished on both sides
+        point = computer.last_seq()
         page = self.lesson_out["notes_path"]
         computer.command(at(95), lambda state: lessons.rewrite_notes(computer.home, state, CUR, "alg_003", at(95),
                                                                      "The corrected page."))
@@ -683,8 +660,6 @@ class SetAsideTest(AsideCase):
         self.assert_code("E_BAD_FILE", replayaside.read_aside, aside)
 
 
-# --- sitting files -----------------------------------------------------------------------------------------
-
 class SittingFileTest(AsideCase):
     def setUp(self):
         super().setUp()
@@ -785,7 +760,6 @@ class SittingFileTest(AsideCase):
             replayaside.read_sitting_file(self.zip_path, os.path.join(self.tmp, "elsewhere", "third"))
 
     def went_another_way(self):
-        """A copy of the phone's folder that holds a different event at the common point."""
         early = self.phone.copy_to(os.path.join(self.tmp, "early", "Etta"))
         point_line = line_at(self.phone.home, self.point)
         changed = json.loads(point_line.decode("utf-8"))
@@ -811,20 +785,17 @@ class SittingFileTest(AsideCase):
 
     def test_the_point_is_reported_missing_from_a_folder_whose_history_went_another_way(self):
         early = self.went_another_way()
-        # Taken only once the learner has confirmed that the file is theirs.
         self.assert_refused_untouched("E_SYNC_WRONG_RECORD", self.zip_path, aside=self.aside_path(early, "adopted"))
         out = replayaside.read_sitting_file(self.zip_path, self.aside_path(early, "adopted"), same_learner=True)
         self.assertIs(out["point_in_folder"], False)
 
     def test_the_same_learner_on_another_device_is_asked_nothing(self):
-        # The phone went on from the common point, but its history still holds the line both shared.
         self.assertGreater(self.phone.last_seq(), self.point)
         out = replayaside.read_sitting_file(self.zip_path, self.aside_path(self.phone, "adopted"))
         self.assertIs(out["point_in_folder"], True)
         self.assertEqual(out["events"], self.written["events"])
 
     def test_a_learner_whose_record_was_started_in_the_same_second_is_stopped_with_nothing_written(self):
-        # The record ids agree, but this folder's history does not hold the line the file says both shared.
         other = self.started_in_the_same_second()
         before = every_file(other.home)
         error = self.assert_refused_untouched("E_SYNC_WRONG_RECORD", self.zip_path,
@@ -889,7 +860,6 @@ class SittingFileTest(AsideCase):
         chart = "files/charts/slope-field.svg"
 
         def listed(rel):
-            """A files entry that is right in every way but its path, holding the one byte b"x"."""
             return {"path": rel, "why": replayaside.WHY_CHANGED, "size": 1, "sha256": replayaside._sha256(b"x"),
                     "mtime_ns": "1"}
 

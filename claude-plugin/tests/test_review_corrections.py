@@ -26,12 +26,9 @@ from test_audit_quiz_b import unwritable  # noqa: E402
 from test_quizflow_support import CUR, answers_for, choice_quiz, fib, mc, standard_quiz, with_set  # noqa: E402
 from test_sync_replay import PID, RESULT, Device, ReplayCase, at, iso, read_events  # noqa: E402
 
-# Left out when two folders are compared file by file: the safety copies and the sync folder.
 LEFT_OUT = ("state.json.bak", "backups/", ".etta-sync/")
-# The two fields of a change event that name its log entry and keep its changes.
 EVENT_FIELDS = ("log_n", "changes")
 CHANGE_TYPES = ("quiz_amend", "quiz_relabel")
-# The fields of a first result that the log's first entry keeps.
 RESULT_FIELDS = ("verdict", "score", "pattern", "note", "feedback", "overridden", "set_aside", "not_transfer")
 
 STANDARD = "alg_008"       # open (alg_006 and alg_007 are completed), not yet quizzed
@@ -48,10 +45,7 @@ KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 REPEAT = {"basis": "repeat"}
 
 
-# --- helpers ---------------------------------------------------------------------------------
-
 def folder(home):
-    """{path: text} of a learner's folder, without what LEFT_OUT names."""
     out = {}
     for root, _dirs, names in os.walk(home):
         for name in names:
@@ -64,7 +58,6 @@ def folder(home):
 
 
 def sit(device, when, cid, quiz, wrong, judgments, kind="standard"):
-    """Take a whole quiz on a device: new, submit and record, a minute apart. Returns its id."""
     new = device.command(when, lambda state: quizflow.new(device.home, state, CUR, cid, kind,
                                                           copy.deepcopy(quiz), when))
     later = when + timedelta(minutes=1)
@@ -95,7 +88,6 @@ def rewrite_record(device, quiz_id, change):
 
 
 def rewrite_events(device, change):
-    """Apply `change` to every event of the stored history, keeping the store's line format."""
     for path in store.history_paths(device.home):
         with open(path, encoding="utf-8") as handle:
             events = [json.loads(line) for line in handle if line.strip()]
@@ -111,7 +103,6 @@ def without_event_fields(event):
 
 
 def without_its_log(device, quiz_id, events_too=False):
-    """Take the log off a quiz record by hand; with `events_too`, also the log fields off the change events."""
     rewrite_record(device, quiz_id, lambda record: record.pop("log"))
     if events_too:
         rewrite_events(device, without_event_fields)
@@ -151,8 +142,6 @@ def the_first_change_cannot_write_its_record():
 
 
 class OneDevice(unittest.TestCase):
-    """One learner's folder, with alg_001 to alg_007 completed as ReplayCase leaves them."""
-
     due = None      # the concepts completed besides alg_001 and alg_002; None for ReplayCase's own
 
     def setUp(self):
@@ -186,7 +175,6 @@ class OneDevice(unittest.TestCase):
         return caught.exception
 
     def interrupted(self, when, quiz_id, changes):
-        """Send a change whose event is saved while the quiz record cannot be written."""
         with unwritable(quiz_id + ".json"):
             self.refused("E_WRITE_FAILED", when, quiz_id, changes)
 
@@ -202,8 +190,6 @@ class OneDevice(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(out["identical"], out)
 
-
-# --- a record without its log ------------------------------------------------------------------
 
 NO_LOG = "does not hold the log of what was sent"
 
@@ -258,7 +244,6 @@ class ARecordWithoutItsLog(OneDevice):
             self.assertRefusedWhole(AMEND)
 
     def test_its_commands_are_not_worked_out_from_what_it_holds(self):
-        # Without the log, the record says what was decided and not what was sent.
         self.device.amend(at(50), self.quiz_id, copy.deepcopy(AMEND))
         self.device.amend(at(55), self.quiz_id, copy.deepcopy(RELABEL))
         without_its_log(self.device, self.quiz_id)
@@ -279,19 +264,14 @@ class ARecordWithoutItsLog(OneDevice):
         self.assertEqual(quizflow.review(self.device.home, self.quiz_id), with_log)
 
 
-# --- a wrong key, credited at first grading by either route -------------------------------------
-
 class AWrongKeyCreditedAtFirstGrading(OneDevice):
-    """When the tutor credits an answer because the key is wrong, the report must not print the key's explanation."""
-
     EXPLANATION = "WRONG-KEY-EXPLANATION: 1 + 2 = 2."
     FEEDBACK = "1 plus 2 equals 3. The key was wrong."
     KEY_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation is left "
                 "out; your answer was counted as right.")
 
     def sat(self, answer, judgment, then=None):
-        """A quiz whose q6 asks 1 + 2 with the key "2"; `then` is a correction sent afterward. Returns (its id, q6's
-        part of the report)."""
+        """`then` is a correction sent afterward. Returns (the quiz's id, q6's part of the report)."""
         self.device = self.new_device("fresh-%d" % len(os.listdir(self.tmp)))
         quiz = standard_quiz("KEY")
         quiz[5] = dict(quiz[5], prompt="What is 1 + 2?", blanks=["2"], explanation=self.EXPLANATION)
@@ -317,9 +297,9 @@ class AWrongKeyCreditedAtFirstGrading(OneDevice):
         self.assertIn(self.KEY_LINE + "\n\n**Feedback:** " + self.FEEDBACK, section)
 
     def test_the_explanation_is_left_out_by_an_override_and_by_a_verdict_alike(self):
-        for answer, words in (("3", "override"),          # the key marked it wrong: an override
-                              ("three", "verdict"),       # the checker could not read it: a verdict
-                              ("three", "override")):     # ... which may be written as an override too
+        for answer, words in (("3", "override"),
+                              ("three", "verdict"),
+                              ("three", "override")):
             with self.subTest(answer=answer, words=words):
                 quiz_id, section = self.sat(answer, {words: "correct", "basis": "key_error",
                                                      "feedback": self.FEEDBACK})
@@ -357,7 +337,6 @@ class AWrongKeyCreditedAtFirstGrading(OneDevice):
                 self.assertIsNone(quizlog.override_basis(record_of(self.device, quiz_id), "q6"))
 
     def test_it_stays_left_out_when_the_report_is_written_again(self):
-        # A later correction to another question writes the whole report again, from the record.
         quiz_id, section = self.sat("three", {"verdict": "correct", "basis": "key_error",
                                               "feedback": self.FEEDBACK}, then={"q8": REPEAT})
         self.assertExplanationLeftOut(section)
@@ -373,15 +352,12 @@ class AWrongKeyCreditedAtFirstGrading(OneDevice):
         self.assertIn("**Explanation:** " + self.EXPLANATION, quizflow._report(record))
 
 
-# --- what the log holds ------------------------------------------------------------------------
-
 class WhatTheLogHolds(OneDevice):
 
     def sat(self, judgments=None, wrong=WRONG):
         return sit(self.device, at(40), STANDARD, standard_quiz("LOG"), wrong, judgments or JUDGMENTS)
 
     def test_quiz_record_keeps_the_judgments_as_sent_with_the_first_results(self):
-        # The tutor may write a question id as "Q8" or "7".
         sent = {"judgments": {"Q8": JUDGMENTS["judgments"]["q8"], "7": JUDGMENTS["judgments"]["q7"],
                               "q10": JUDGMENTS["judgments"]["q10"]}, "felt": "hard"}
         record = record_of(self.device, self.sat(sent))
@@ -483,7 +459,6 @@ class ARecordChangedByHand(OneDevice):
         self.assertEqual(sorted(record["amended"]), ["q10"])
         self.assertEqual(quizlog.entries(record), record["log"])
         self.assertEqual([(entry["n"], entry["command"]) for entry in quizlog.entries(record)], [(1, "record")])
-        # The event names entry 2 and the log stops at 1, so the file is behind its history.
         waiting = quizlog.owed(self.device.home, record)
         self.assertEqual((waiting["key"], waiting["ids"], waiting["changes"]), ("amended", ["q10"], AMEND))
         self.assertEqual(self.doctor()["home"]["quiz_files_behind"]["count"], 1)
@@ -506,23 +481,17 @@ class ARecordChangedByHand(OneDevice):
         self.assertHealthy()
 
 
-# --- a replay sends what was sent ---------------------------------------------------------------
-
 class AReplaySendsWhatWasSent(ReplayCase):
-    """This device sits a quiz and changes it. Its sitting is then replayed onto the other device's record."""
-
     def sat(self, judgments=None, wrong=WRONG, tag="RP"):
         return sit(self.mine, at(40), STANDARD, standard_quiz(tag), wrong, judgments or JUDGMENTS)
 
     def shared(self, judgments=None, wrong=WRONG):
-        """A quiz both devices hold, recorded before they parted. Returns its id."""
         quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("SH"), wrong, judgments or JUDGMENTS)
         shutil.rmtree(self.mine.home)
         self.mine = self.other.copy_to(self.mine.home)
         return quiz_id
 
     def carried(self):
-        """Replay this device's sitting and check that all of it is carried. Returns the reply."""
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["not_carried"], [], reply["say"])
         self.assertPlain(reply)
@@ -540,7 +509,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
                           "the new label for a mistake on the " + STANDARD_WORDS])
         self.assertEqual(reply["carried"][2]["text"],
                          "The new label for a mistake on the %s from December 21 was added." % STANDARD_WORDS)
-        # The other device did nothing meanwhile, so the replay must give the very same record.
         self.assertEqual(record_of(self.mine, quiz_id), record)
         self.assertEqual(report_of(self.mine, quiz_id), report)
         replayed = self.replayed()
@@ -561,7 +529,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertHealthy()
 
     def ordinary_miss_replayed(self, judgments, change):
-        """Replay a sitting whose judgments, or `change`, count the missed q10 as an ordinary miss."""
         quiz_id = self.sat(judgments)
         if change:
             self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
@@ -583,8 +550,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.ordinary_miss_replayed(JUDGMENTS, {"q10": {"basis": "not_transfer"}})
 
     def left_out_replayed(self, judgments, change):
-        """Replay a sitting whose judgments, or `change`, leave out q1, an answer that the key was wrong to credit.
-        Returns the quiz id."""
         quiz_id = self.sat(judgments)
         if change:
             self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
@@ -607,7 +572,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertEqual((first["total"], first["questions"][0]["set_aside"]), (9, "invalid"))
 
     def test_a_question_left_out_for_a_wrong_key_by_a_correction_is_replayed_as_left_out(self):
-        # The first grading is replayed with the question counted; the correction, sent again, leaves it out.
         change = {"q1": {"basis": "invalid", "feedback": "The answer is 11."}}
         self.left_out_replayed(JUDGMENTS, change)
         replayed = self.replayed()
@@ -667,7 +631,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertEqual(record_of(self.mine, quiz_id)["results"][6]["pattern"], "misreads_the_question")
 
     def test_an_override_keeps_the_basis_the_tutor_gave(self):
-        # The key does not hold the learner's answer, and the tutor judged it equivalent.
         judgments = {"judgments": {"q8": {"score": 1.0}, "q6": {"override": "correct", "basis": "equivalent_answer"}}}
         quiz_id = self.sat(judgments, wrong=("q6",))
         record = record_of(self.mine, quiz_id)
@@ -678,13 +641,11 @@ class AReplaySendsWhatWasSent(ReplayCase):
                          {"override": "correct", "basis": "equivalent_answer"})
 
     def test_without_the_log_the_quiz_is_not_replayed_under_a_basis_nobody_gave(self):
-        # The basis is in the log alone.
         judgments = {"judgments": {"q8": {"score": 1.0}, "q6": {"override": "correct", "basis": "equivalent_answer"}}}
         quiz_id = self.sat(judgments, wrong=("q6",))
         without_its_log(self.mine, quiz_id)
         reply = self.replay(self.set_aside())
         self.assertPlain(reply)
-        # Its record and report are kept as files; the quiz itself is not sat again.
         self.assertEqual((self.kinds(reply["carried"]), self.kinds(reply["not_carried"])), (["files"], ["quiz"]))
         self.assertIn("its grading could not be repeated exactly", reply["not_carried"][0]["text"])
         self.assertEqual([event["type"] for event in self.replayed()], [], "nothing of it was recorded here")
@@ -719,7 +680,6 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertHealthy()
 
     def test_a_correction_whose_event_lost_its_changes_is_named_and_not_worked_out(self):
-        # A replay can send only the changes kept in the event itself.
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))
         rewrite_events(self.mine, without_event_fields)
@@ -734,11 +694,7 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertHealthy()
 
 
-# --- two changes in one second ------------------------------------------------------------------
-
 class TwoChangesInOneSecond(ReplayCase):
-    """Each device changes the quiz both hold, or reviews one project, at the same second."""
-
     WRONG = ("q1", "q2", "q7")
 
     def setUp(self):
@@ -752,8 +708,6 @@ class TwoChangesInOneSecond(ReplayCase):
         self.other.note(at(40), "Meanwhile, on the other device")
 
     def both(self, theirs, mine, seconds_apart=0):
-        """Each device makes its change, then this device's sitting is replayed onto the other's record. Returns the
-        reply."""
         self.other.amend(at(45), self.quiz_id, copy.deepcopy(theirs))
         self.mine.amend(at(45) + timedelta(seconds=seconds_apart), self.quiz_id, copy.deepcopy(mine))
         return self.replay(self.set_aside())
@@ -802,7 +756,6 @@ class TwoChangesInOneSecond(ReplayCase):
         self.assertEqual(len([event for event in read_events(self.mine.home) if event["type"] == "quiz_relabel"]), 2)
 
     def review(self, device, score):
-        """Record a review of the project at one fixed second."""
         device.write("projects/%s/model.txt" % PID, "My model of a line.\n", at(49))
         result = dict(copy.deepcopy(RESULT), score=score)
         return device.command(at(50), lambda state: projects.record(device.home, state, CUR, PID, result, at(50)))
@@ -839,8 +792,6 @@ class TwoChangesInOneSecond(ReplayCase):
         self.assertEqual(reply["already"], 0)
         self.assertEqual(self.scores(), [82, 82])
 
-
-# --- a correction added in part -------------------------------------------------------------------
 
 class ACorrectionAddedInPart(ReplayCase):
 
@@ -887,12 +838,7 @@ class ACorrectionAddedInPart(ReplayCase):
                          ("misreads_the_question", "order_of_operations"))
 
 
-# --- an interrupted change is found by its place in the log ----------------------------------------
-
 class ARelabelOfAMistakeSinceMarkedRight(ReplayCase):
-    """The other device corrected q1 to right; this device, before seeing that, relabeled the mistakes on q1 and q2 in
-    one command."""
-
     GONE = "q1, which has since been marked right, so its label was not needed"
 
     def setUp(self):
@@ -976,7 +922,6 @@ class ARelabelOfAMistakeSinceMarkedRight(ReplayCase):
         self.assertIn("q1 has since been marked right, so its label was not needed", text)
 
     def test_the_command_itself_still_refuses_the_whole_batch(self):
-        # Only a replay sends a relabel in part.
         self.other.amend(at(50), self.quiz_id, {"q1": dict(KEY_ERROR)})
         with self.assertRaises(EttaError) as caught:
             self.other.amend(at(55), self.quiz_id, {"q1": dict(self.label), "q2": dict(self.label)})
@@ -986,9 +931,6 @@ class ARelabelOfAMistakeSinceMarkedRight(ReplayCase):
 
 
 class AnInterruptedChange(OneDevice):
-    """`quiz amend` saves the change, then writes the quiz's files. When that write fails, the same command sent again
-    finishes it."""
-
     def sat(self, when=None, judgments=None, wrong=WRONG):
         return sit(self.device, when or at(40), STANDARD, standard_quiz("INT"), wrong, judgments or JUDGMENTS)
 
@@ -1056,7 +998,6 @@ class AnInterruptedChange(OneDevice):
         self.assertHealthy()
 
     def test_the_refusal_names_the_saved_score_in_full_so_that_it_can_be_sent_again(self):
-        # A rounded score, sent back as the refusal says, would be refused as another correction.
         judgments = {"judgments": {"q8": {"score": 0.2}}}
         quiz_id = self.sat(judgments=judgments, wrong=("q8",))
         self.interrupted(at(50), quiz_id, {"q8": {"basis": "regrade", "score": 0.875}})
@@ -1090,7 +1031,7 @@ class AnInterruptedChange(OneDevice):
 
     def test_an_interrupted_question_left_out_for_a_wrong_key_is_finished_with_its_words(self):
         # With the basis "invalid" the wording does not matter: the second command counts as the same one
-        # (quizlog._decides). The files get the feedback that was saved first.
+        # (quizlog._decides).
         quiz_id = self.sat()
         change = {"q1": {"basis": "invalid", "feedback": "The answer is 11."}}
         self.interrupted(at(50), quiz_id, change)
@@ -1149,13 +1090,11 @@ class AnInterruptedChangeWithPartOfTheHistory(OneDevice):
         self.assertHealthy()
 
 
-# --- a placement stands while a passed test-out that granted it stands -----------------------------
-
 class PlacementsOfOverlappingTestOuts(OneDevice):
     """Test-outs are passed with eight right of ten. Setting q3 aside then leaves seven of nine, which is a fail."""
 
     due = ()
-    BELOW_ALG_010 = ["alg_003", "alg_005", "alg_006", "alg_007", "alg_008"]    # its unstarted prerequisites
+    BELOW_ALG_010 = ["alg_003", "alg_005", "alg_006", "alg_007", "alg_008"]
 
     def pass_testout(self, minutes, cid, tag, device=None):
         return (device or self.device).quiz(at(minutes), cid, with_set(choice_quiz(tag, 10, 2), minutes),
@@ -1165,7 +1104,6 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         return (device or self.device).amend(at(minutes), quiz_id, {"q3": REPEAT})
 
     def placed(self, device=None):
-        """{concept id: the test-out that placed it} for every placed concept."""
         concepts = (device or self.device).state()["concepts"]
         return dict((cid, row.get("seeded_by")) for cid, row in concepts.items() if row.get("seeded"))
 
@@ -1174,7 +1112,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
 
     def two_passes(self, device=None):
         """A test-out on alg_010, then one on alg_011, which builds on alg_010 and so vouches for the same
-        prerequisites. Returns their quiz ids."""
+        prerequisites."""
         first = self.pass_testout(40, "alg_010", "A", device)
         self.assertEqual(self.placed(device), dict.fromkeys(self.BELOW_ALG_010, first))
         second = self.pass_testout(50, "alg_011", "B", device)
@@ -1231,7 +1169,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
 
     def subject_then_one_concept(self, device):
         """A passed test-out on the Algebra capstone, which places the rest of the subject, then one on alg_003, which
-        it placed. Returns their quiz ids."""
+        it placed."""
         capstone = self.pass_testout(40, "alg_030", "C", device)
         self.assertEqual(self.placed(device).get("alg_003"), capstone)
         single = self.pass_testout(50, "alg_003", "T", device)
@@ -1266,7 +1204,6 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertNotIn("seeded_by", row, "no test-out stands behind it any more")
 
     def test_a_quiz_corrected_on_such_a_concept_ends_as_if_it_had_never_been_placed(self):
-        # The quiz is taken on a placed concept, the test-out that placed it fails, and then the quiz is corrected.
         ends = {}
         for name in ("placed first", "never placed"):
             device = self.new_device(name)
@@ -1283,8 +1220,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
             self.assertEqual(ends["placed first"].get(name), ends["never placed"].get(name), name)
 
     def test_a_test_out_on_such_a_concept_corrected_twice_gets_no_numbers_of_the_placement_back(self):
-        # A passed test-out on a placed concept, then the test-out that placed it fails, then the first is corrected
-        # twice. The record's copy of the row from before the test-out must not bring the placement back.
+        # The record's copy of the row from before the test-out must not bring the placement back.
         placing = self.pass_testout(40, "alg_010", "A")
         single = self.pass_testout(50, "alg_003", "T")
         self.assertEqual(record_of(self.device, single)["before"]["seeded_by"], placing)
@@ -1314,7 +1250,6 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertEqual(self.placed(), {})
 
     def test_a_concept_another_pass_vouches_for_stays_placed_when_its_own_quiz_is_taken_off(self):
-        # Three passes: the subject, then alg_010 (which vouches for alg_003 too), then alg_003.
         capstone = self.pass_testout(40, "alg_030", "C")
         middle = self.pass_testout(50, "alg_010", "M")
         single = self.pass_testout(55, "alg_003", "T")
@@ -1331,10 +1266,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertEqual(self.placed(), {})
         self.assertHealthy()
 
-    # A failed test-out corrected to a pass and then to a fail again, with its concept's placement changed in between.
-
     def fail_testout(self, minutes, cid, tag):
-        """Seven right of ten: not a pass. Crediting q8 makes it one (eight of ten)."""
         quiz_id = self.device.quiz(at(minutes), cid, with_set(choice_quiz(tag, 10, 2), minutes),
                                    kind="testout", wrong=("q8", "q9", "q10"))
         self.assertIs(record_of(self.device, quiz_id)["passed"], False)
@@ -1370,10 +1302,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         self.assertHealthy()
 
 
-# --- an interrupted change that was finished, and the next one ----------------------------------------
-
 def interrupted_and_finished(case, device, when, quiz_id, changes):
-    """A change whose record file could not be written, finished a minute later by the same command."""
     interrupt(case, device, when, quiz_id, changes)
     case.assertEqual(len(record_of(device, quiz_id)["log"]), 1)
     device.amend(when + timedelta(minutes=1), quiz_id, copy.deepcopy(changes))
@@ -1384,8 +1313,6 @@ def interrupted_and_finished(case, device, when, quiz_id, changes):
 
 
 class AnInterruptedChangeThatWasFinished(OneDevice):
-    """A record file shows a change once its log reaches the entry the event names."""
-
     def setUp(self):
         OneDevice.setUp(self)
         self.quiz_id = sit(self.device, at(40), STANDARD, standard_quiz("FIN"), WRONG, JUDGMENTS)
@@ -1422,7 +1349,6 @@ class AnInterruptedChangeThatWasFinished(OneDevice):
         self.assertHealthy()
 
     def test_a_change_interrupted_after_that_waits_for_its_own_file(self):
-        # The log has entry 2, which the first event names, and not entry 3, which the second names.
         interrupted_and_finished(self, self.device, at(50), self.quiz_id, AMEND)
         later = {"q3": dict(KEY_ERROR)}
         self.interrupted(at(60), self.quiz_id, later)
@@ -1458,14 +1384,8 @@ class ASittingWithAnInterruptedChangeThatWasFinished(ReplayCase):
         self.assertHealthy()
 
 
-# --- a correction carried in part is named once ------------------------------------------------------
-
 class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
-    """The other device corrected q9 one way; this device corrected q9 another way and q2 as well. The first replay
-    adds q2 and names q9. A second replay must not say that the correction could not be added."""
-
     def shared_quiz(self, log=True):
-        """Give both devices one quiz; without `log`, its record has lost its log."""
         self.quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("AGAIN"), ("q1", "q2"),
                            {"judgments": {"q8": {"score": 1.0}}})
         if not log:
@@ -1522,7 +1442,6 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         self.assertNotIn("log", record_of(self.mine, self.quiz_id))
 
     def assertNamedAsDamaged(self, changes, what):
-        """This device changes a shared quiz whose copy on the newer record has lost its log."""
         self.shared_quiz()
         without_its_log(self.other, self.quiz_id)
         self.mine.amend(at(42), self.quiz_id, copy.deepcopy(changes))
@@ -1574,7 +1493,6 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
             os.remove(os.path.join(aside, replay.REPLAY_FILE))
 
     def test_a_question_both_devices_corrected_alike_does_not_hide_the_one_they_did_not(self):
-        # No replay carried anything, so the first account must still name q9.
         self.shared_quiz()
         self.both_correct(theirs={"q9": {"basis": "not_transfer"}, "q2": dict(KEY_ERROR)})
         reply = self.replay(self.set_aside())
@@ -1583,21 +1501,14 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         self.assertIn("your other device had already corrected q9 of it in another way", reply["say"])
 
 
-# --- a replayed change whose record file could not be written ------------------------------------------
-
 class AReplayedChangeWhoseFileCouldNotBeWritten(ReplayCase):
-    """`quiz amend` saves its event and then writes the quiz's record file. When that write stops a replay, the next
-    call must finish the file, not count the step as done because its event is there."""
-
     def shared(self):
-        """A quiz both devices hold, recorded before they parted. Returns its id."""
         quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("FILE"), WRONG, JUDGMENTS)
         shutil.rmtree(self.mine.home)
         self.mine = self.other.copy_to(self.mine.home)
         return quiz_id
 
     def stopped(self, aside):
-        """Replay until the first change cannot write its record file. Returns the error."""
         with the_first_change_cannot_write_its_record():
             with self.assertRaises(EttaError) as caught:
                 self.replay(aside)
@@ -1664,7 +1575,6 @@ class AReplayedChangeWhoseFileCouldNotBeWritten(ReplayCase):
         self.assertHealthy()
 
     def test_a_change_that_landed_whole_before_its_progress_was_kept_is_still_named(self):
-        # The call ends after quiz amend returned and before the step was marked done.
         quiz_id = self.shared()
         self.other.amend(at(40), quiz_id, {"q9": {"basis": "not_transfer"}})
         self.mine.amend(at(45), quiz_id, {"q9": dict(REPEAT), "q10": dict(KEY_ERROR)})
@@ -1688,7 +1598,6 @@ class AReplayedChangeWhoseFileCouldNotBeWritten(ReplayCase):
         self.assertHealthy()
 
     def test_a_change_that_must_wait_for_another_ones_file_is_named_in_the_learners_words(self):
-        # The other device's correction was saved without its file, so this device's relabel has to wait.
         quiz_id = self.shared()
         self.mine.amend(at(45), quiz_id, copy.deepcopy(RELABEL))
         interrupt(self, self.other, at(50), quiz_id, AMEND)
@@ -1710,12 +1619,9 @@ class AReplayedChangeWhoseFileCouldNotBeWritten(ReplayCase):
         self.assertHealthy()
 
 
-# --- a sitting graded by an earlier checker ------------------------------------------------------
-
 @contextlib.contextmanager
 def the_checker_said(said):
-    """The checker as an earlier engine had it: `said` is {answer: the verdict it gave then} ("correct", "incorrect"
-    or "uncertain"). Every other answer is checked as it is now."""
+    """The checker as an earlier engine had it: `said` is {answer: the verdict it gave then}."""
     now = grading.grade_objective
 
     def then(question, answer):
@@ -1729,10 +1635,10 @@ def the_checker_said(said):
 
 REVIEWED = "alg_002"        # completed, and due for review on the first day
 REVIEW_WORDS = "review of Order of Operations"
-TYPED_BACK = ("Compute 3*4+2^3", "20", "(3*4+2^3)")             # 1.15.0 credited it by the key
-NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")     # 1.15.0 credited it by the key
-LONG_DECIMAL = ("Give the exact value of 1 divided by 3", "1/3", "0.33333333333")   # 1.19.0 credited it by the key
-THE_KEYS_OWN = ("Compute 5 + (-3) - 5", "-3", "(-3)")           # 1.15.0 sent it to the tutor
+TYPED_BACK = ("Compute 3*4+2^3", "20", "(3*4+2^3)")
+NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")
+LONG_DECIMAL = ("Give the exact value of 1 divided by 3", "1/3", "0.33333333333")
+THE_KEYS_OWN = ("Compute 5 + (-3) - 5", "-3", "(-3)")
 FIVE_OF_FIVE = {"correct": 5, "total": 5, "percent": 100}
 
 
@@ -1741,8 +1647,6 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
     that answer to the tutor."""
 
     def sat(self, case, said, judgments=None, others="b"):
-        """This device sits a five-question review whose third answer the checker read as `said`. Returns (quiz id, the
-        lists `quiz submit` gave the tutor)."""
         prompt, key, answer = case
         quiz = [mc("EC one"), mc("EC two"), dict(fib(prompt), blanks=[key]), mc("EC four"),
                 mc("EC five", transfer=True)]
@@ -1790,13 +1694,11 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
         self.assertCarriedAsItWas(LONG_DECIMAL)
 
     def test_a_sitting_replayed_once_is_replayed_again_from_the_record_the_replay_wrote(self):
-        # Nothing was sent, so the replayed record must say again that the key credited the answer.
         quiz_id = self.assertCarriedAsItWas(TYPED_BACK)
         self.assertEqual(quizlog.first_judgments(record_of(self.mine, quiz_id)),
                          {"judgments": {}, "key_credited": ["q3"]})
 
     def test_a_correction_made_since_is_carried_with_it(self):
-        # The corrected answer is the one the key credited then.
         quiz_id, _lists = self.sat(TYPED_BACK, "correct")
         self.mine.amend(at(50), quiz_id, {"q3": dict(REPEAT)})
         record = record_of(self.mine, quiz_id)
@@ -1825,7 +1727,6 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
         self.assertHealthy()
 
     def test_what_the_tutor_credited_then_and_the_key_credits_now_is_carried_as_it_was_sent(self):
-        # 1.15.0 took "(-3)" for the question typed back and asked the tutor. The checker now credits it by the key.
         sent = {"judgments": {"q3": {"verdict": "correct"}}}
         quiz_id, lists = self.sat(THE_KEYS_OWN, "uncertain", sent)
         self.assertEqual([item["id"] for item in lists["to_verify"] + lists["to_judge"]], ["q3"])
@@ -1842,7 +1743,6 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
         self.assertHealthy()
 
     def test_an_answer_the_key_marked_wrong_then_is_not_credited_and_the_sitting_is_named(self):
-        # Only the key's own credit is repeated.
         quiz_id, _lists = self.sat(TYPED_BACK, "incorrect")
         self.assertEqual(record_of(self.mine, quiz_id)["score"], {"correct": 4, "total": 5, "percent": 80})
         reply = self.replay(self.set_aside())
@@ -1853,7 +1753,6 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
         self.assertKeptOnly(reply, quiz_id)
 
     def test_the_tutor_cannot_have_an_answer_credited_that_way(self):
-        # "key_credited" is read only in a replay.
         home = self.mine.home
         quiz = [mc("EC one"), mc("EC two"), dict(fib(TYPED_BACK[0]), blanks=[TYPED_BACK[1]]), mc("EC four"),
                 mc("EC five", transfer=True)]

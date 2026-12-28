@@ -25,8 +25,6 @@ from . import clock, partkeys, store, syncids, syncpack, syncsteps
 from . import constants as C
 from .errors import EttaError
 
-# --- names ------------------------------------------------------------------------------------
-
 STATE_FORMAT = 1
 
 KIND_LINK = "sync-link"
@@ -42,7 +40,6 @@ HOW_LOADED = "loaded"
 HOW_SAVED = "saved"
 HOWS = (HOW_LOADED, HOW_SAVED)
 
-# What `sync next` waits for after the step it printed.
 WAITS_SAVED = "saved"           # the file a read saved: sync next --saved <file>
 WAITS_WROTE = "wrote"           # the outcome of a write: --wrote, --refused or --lost
 WAITS_NEXT = "next"
@@ -62,7 +59,7 @@ DEVICE_ID_PREFIX = "d"
 DEVICE_ID_RANDOM_CHARS = 9
 
 RECORDS_DIR = "etta-records"    # a chat's working copies: <sandbox working folder>/etta-records/<record id>
-NEW_COPY_NAME = "new"           # a new learner's copy
+NEW_COPY_NAME = "new"
 
 PARTIAL_SUFFIX = ".partial"     # replayaside.py writes a set-aside folder as "<name>.partial" first
 
@@ -130,8 +127,7 @@ def aside_root(home):
 
 
 def new_aside_dir(home, now=None):
-    """The path for a new set-aside sitting, not yet created. The time in it has no colons, which some
-    file systems refuse."""
+    """The time in the name has no colons, which some file systems refuse."""
     stamp = (now or clock.now()).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     root = aside_root(home)
     number = 1
@@ -144,10 +140,9 @@ def new_aside_dir(home, now=None):
 
 
 def aside_dirs(home, strict=False):
-    """The absolute paths of the set-aside sittings, oldest first, without those still being written.
+    """The set-aside sittings, oldest first.
 
-    If aside/ cannot be listed, the result is empty, or with `strict` E_BAD_FILE is raised. A caller about
-    to remove .etta-sync/ needs `strict`: a sitting it cannot see may be the only copy of some work."""
+    A caller about to remove .etta-sync/ needs `strict`: a sitting it cannot see may be the only copy of some work."""
     root = aside_root(home)
     try:
         names = os.listdir(root)
@@ -185,7 +180,6 @@ def records_root(sandbox):
 
 
 def working_copy_name(home):
-    """The record id of a chat's working copy, or "new", from its path; None for any other folder."""
     if not isinstance(home, str) or not home:
         return None
     path = os.path.abspath(home)
@@ -228,7 +222,6 @@ def _write_json(home, rel, obj, pretty=False):
 
 
 def _read_json(home, rel):
-    """("missing", None), ("damaged", reason) or ("ok", the parsed value)."""
     path = os.path.join(_checked_home(home), *rel.split("/"))
     try:
         with open(path, "rb") as handle:
@@ -314,9 +307,6 @@ def new_device_id(rng=None):
 
 
 def make_link(slug, learner, label, now=None, device=None, call_limit=None):
-    """The contents of a new link.json. `label` says what kind of device this is (sync.LABELS).
-    `call_limit` is the limit on one write call learned from a refusal ({"documents": n, "bytes": n},
-    either or both), or None."""
     _check_slug(slug)
     created_at, name = _checked_learner(learner)
     if not _is_text(label) or label != label.strip():
@@ -414,8 +404,6 @@ def not_linked(home):
 
 
 def write_link(home, link, state=None, replace=False):
-    """Write link.json. `state`, when given, must belong to the link's learner. A folder already linked to
-    another record is refused, unless `replace`."""
     if not isinstance(link, dict):
         raise ValueError("a link is the dict make_link returns, not %r" % (link,))
     link = dict(link)
@@ -473,7 +461,7 @@ def set_call_limit(home, limit):
     return update_link(home, {"call_limit": limit})
 
 
-TOLD_LEFT_OUT = "told_left_out"     # link.json: the files the learner was told stay on this device only
+TOLD_LEFT_OUT = "told_left_out"
 
 
 def left_out_to_tell(home, left_out, mark=True):
@@ -513,8 +501,7 @@ def read_base(home, damaged_as_missing=False):
 
 
 def _base_problem(base):
-    """What is wrong with a base.json, in words, or None. Replaces the head, the version and the keys not
-    held in `base` with their checked forms. A head in a newer format raises."""
+    """Replaces the head, the version and the keys not held in `base` with their checked forms."""
     if not syncids.is_record_id(base.get("rec")):
         return "its record id is missing or not a record id"
     try:
@@ -609,8 +596,7 @@ def read_index(home, damaged_as_missing=False):
 
 
 def _index_problem(index):
-    """What is wrong with an index.json, in words, or None. Replaces the entries in `index` with their
-    checked forms, without paths Etta no longer carries."""
+    """Replaces the entries in `index` with their checked forms, without paths Etta no longer carries."""
     if not syncids.is_record_id(index.get("rec")) or _whole(index.get("gen")) is None \
             or not _is_text(index.get("plan")):
         return "it does not name the head it describes"
@@ -740,16 +726,16 @@ def scan(home, base=_UNSET, index=_UNSET):
 
 _Seen = collections.namedtuple("_Seen", (
     "parts",            # {key: [{"path", "size", "mtime_ns", "sha256"}]}, as scan returns it
-    "status",           # {"new", "changed", "touched", "removed"}: paths that differ from the baseline
+    "status",
     "hashed",
     "hashed_bytes",
 ))
 
 
 def _scan_files(home, walked, known, baseline):
-    """List every carried file with its SHA-256. `known` is the index's {path: entry}, trusted or not: a
-    file whose size and modification time match its entry is not hashed again. `baseline` is the same
-    dict when the index is trusted, else None: "status" is filled only with a baseline."""
+    """`known` is the index's {path: entry}, trusted or not: a file whose size and modification time match its entry
+    is not hashed again. `baseline` is the same dict when the index is trusted, else None: "status" is filled only
+    with a baseline."""
     parts, present = {}, {}
     status = {"new": [], "changed": [], "touched": [], "removed": []}
     hashed = hashed_bytes = 0
@@ -820,8 +806,6 @@ def _file_sha256(home, relpath):
 # --- step.json ---------------------------------------------------------------------------------------------
 
 def write_step(home, printed, surface=None, began=None, data=None, waits_for=None, now=None):
-    """Record the step `sync next` just printed. `data` is anything else the steps keep, as JSON
-    (sync.JOB). The folder need not be linked yet (a new working copy, say)."""
     if not isinstance(printed, dict) or printed.get("step") not in _WAITS_AFTER:
         raise ValueError("a printed step is a dict whose step is one of %s, not %r"
                          % (", ".join(sorted(_WAITS_AFTER)), printed))
@@ -909,8 +893,7 @@ def read_plan(home, damaged_as_missing=False):
 
 
 def mark_plan_refused(home, reason, now=None):
-    """Record that the pending save will not land, so that a new plan may be made. The plan stays in out/:
-    the next one reads from it what to do differently."""
+    """The refused plan stays in out/: the next one reads from it what to do differently."""
     plan = read_plan(home)
     if plan is None:
         raise ValueError("there is no pending save to mark")
@@ -942,8 +925,7 @@ def plan_outcome(home, base=_UNSET):
 
 
 def clear_out(home, keep_page=True):
-    """Remove the pending save's files from out/, and return their relative paths. Do this only once
-    it is settled whether the save landed. With `keep_page`, the page `sync page` wrote stays."""
+    """Do this only once it is settled whether the save landed."""
     removed = []
     root = out_dir(home)
     _check_not_a_link(home, root)
@@ -975,9 +957,8 @@ def clear_out(home, keep_page=True):
 # --- incoming/ and the half-applied load --------------------------------------------------------------------
 
 def begin_apply(home, details, now=None):
-    """Write apply.json, the marker that a checked load is being moved into the folder. Until end_apply,
-    saves are refused (E_SYNC_LOAD_UNFINISHED) and `sync next` finishes the move first. `details` is
-    what finishing needs, as JSON."""
+    """Write apply.json, the marker that a checked load is being moved into the folder. Until end_apply, saves are
+    refused (E_SYNC_LOAD_UNFINISHED) and `sync next` finishes the move first."""
     if not isinstance(details, dict):
         raise ValueError("what finishing a load needs is a dict, not %r" % (details,))
     marker = _envelope(KIND_APPLY)
@@ -987,8 +968,7 @@ def begin_apply(home, details, now=None):
 
 
 def apply_pending(home):
-    """The marker of a half-applied load, or None. A marker that cannot be read still counts: it comes back
-    with "details" None and "damaged" saying why."""
+    """A marker that cannot be read still counts: it comes back with "details" None and "damaged" saying why."""
     status, value = _read_json(home, APPLY_PATH)
     if status == "missing":
         return None
@@ -1003,8 +983,7 @@ def apply_pending(home):
 
 
 def end_apply(home):
-    """Remove apply.json. Call this only once the load is wholly in place (files, base.json and index.json),
-    or when it is given up."""
+    """Call this only once the load is wholly in place (files, base.json and index.json), or when it is given up."""
     return store.remove_raw(_checked_home(home), APPLY_PATH)
 
 
@@ -1020,7 +999,7 @@ def clear_incoming(home):
 
 
 def remove_sync_state(home):
-    """Remove the whole .etta-sync/ folder, set-aside sittings included, and return whether there was one."""
+    """Remove the whole .etta-sync/ folder, set-aside sittings included."""
     path = sync_dir(home)
     if not os.path.lexists(path):
         return False
@@ -1035,7 +1014,6 @@ def remove_sync_state(home):
 
 
 def _check_not_a_link(home, path):
-    """Refuse symbolic links: .etta-sync/ and `path` must be ordinary folders inside the Etta folder."""
     sync = sync_dir(home)
     real_home, real_sync = os.path.realpath(home), os.path.realpath(sync)
     if os.path.islink(sync) or os.path.commonpath([real_home, real_sync]) != real_home or real_sync == real_home:
@@ -1112,8 +1090,7 @@ def check_before_load(home, head_data, path=None):
 
 
 def save_problems(home, state=None, paths=()):
-    """What stops a save from this folder now, as EttaErrors in the order to deal with them. `paths` are the
-    store documents the save will write: each must belong to this folder's record."""
+    """What stops a save from this folder now, as EttaErrors in the order to deal with them."""
     problems = []
     try:
         link = require_link(home)

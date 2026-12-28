@@ -1,5 +1,3 @@
-"""Quizzes: the whole flow with every kind of judgment, and every way a quiz is refused."""
-
 import copy
 import json
 
@@ -29,7 +27,7 @@ def every_kind_of_judgment(t):
     answers = quizkit.answers_for(quiz, EVERY_MARK)
     t.ok("quiz", "submit", "--file", t.write(answers))
     t.ok("quiz", "status")
-    t.ok("quiz", "submit")                                   # prints the same lists, changes nothing
+    t.ok("quiz", "submit")
     judgments = quizkit.judgments_for(quiz, EVERY_MARK)
     record = t.ok("quiz", "record", "--file", t.write(judgments), "--felt", "hard")
     t.ok("quiz", "review", record.get("quiz_id", "none"))
@@ -47,14 +45,13 @@ def every_kind_of_judgment(t):
     t.ok("quiz", "status")
     t.wait(hours=5)
     t.ok("quiz", "status")
-    t.ok("quiz", "save", "--file", t.write({"Q3": answers["q3"], "4": answers["q4"]}))      # no "answers" key; odd ids
+    t.ok("quiz", "save", "--file", t.write({"Q3": answers["q3"], "4": answers["q4"]}))
     t.refused("E_INCOMPLETE", "quiz", "submit", "--file", t.write({"answers": {"q1": answers["q1"]}}))
     t.ok("quiz", "submit", "--file", t.write({"answers": dict((qid, answers[qid]) for qid in ("q1", "q2", "q3", "q4"))}),
          "--blank-rest")
     t.ok("quiz", "record", "--file", t.write({"judgments": {"q4": {"set_aside": "repeat"}}, "felt": "ok"}))
     t.ok("status")
 
-    # A quiz recorded with no judgments file, and one whose judgments file has no "judgments" key.
     t.day(2)
     quiz = choices(t.new_sheet(), 4, transfers=1)
     t.ok("quiz", "new", "alg_001", "--kind", "review", "--file", t.write(quiz))
@@ -82,7 +79,7 @@ def _with(quiz, index, **changes):
 
 
 def bad_quizzes(t):
-    """[(what is wrong, the refusal's code, the quiz file's content)]. The code "standard" stands for E_BAD_QUIZ."""
+    """The code "standard" stands for E_BAD_QUIZ."""
     def sheet():
         return standard(t.new_sheet())
 
@@ -177,7 +174,7 @@ def files_the_checker_refuses(t):
     text_tolerance = standard(t.new_sheet())
     text_tolerance[5].update(blanks=["north"], tolerance=0.01)
     other_names = standard(t.new_sheet())
-    other_names[7]["type"] = "essay"                         # another name for a free response
+    other_names[7]["type"] = "essay"
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "standard", "--file",
               t.write(same_text, "bad%03d.json" % (t.files + 1)))
     for content in (five_options, id_as_text, all_choice, odd_blanks, precise, text_tolerance, other_names):
@@ -213,8 +210,8 @@ def commands_out_of_order(t):
     t.refused("E_ANSWERS_IN", "quiz", "discard")
     t.refused("E_ANSWERS_IN", "quiz", "save", "--file", t.write(quizkit.answers_for(quiz)))
     t.refused("E_QUIZ_PENDING", "quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(standard(t.new_sheet())))
-    t.ok("quiz", "submit", "--file", t.write(quizkit.answers_for(quiz, wrong(1))))     # a corrected transcription
-    t.wait(days=5)                                                                     # submitted answers never expire
+    t.ok("quiz", "submit", "--file", t.write(quizkit.answers_for(quiz, wrong(1))))
+    t.wait(days=5)
     t.ok("quiz", "status")
     t.ok("quiz", "record", "--file", t.write(quizkit.judgments_for(quiz, wrong(1))))
     t.refused("E_NO_PENDING_QUIZ", "quiz", "record")
@@ -311,7 +308,6 @@ def expired_damaged_and_left_over(t):
     t.refused("E_QUIZ_EXPIRED", "quiz", "submit", "--file", t.write(quizkit.answers_for(quiz)))
     t.ok("status")
     t.run("quiz", "discard")
-    # An expired quiz is cleared when a new one is sealed.
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
     t.wait(hours=250)
@@ -403,7 +399,6 @@ def who_may_sit_which_kind(t):
     t.refused("E_ALREADY_ATTEMPTED", "next", "alg_004", "--testout")
     t.refused("E_NOT_PLACED", *new("check", "alg_004"))
     t.refused("E_NOT_PLACED", *new("check", "alg_010"))
-    # Quiz files that are faulty only for a concept already quizzed, or one placed.
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_004", "--kind", "review", "--file", t.write(standard(t.new_sheet())))
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_004", "--kind", "retry", "--file", t.write(standard(t.new_sheet())[:2]))
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "check",
@@ -444,7 +439,6 @@ def figures_in_questions(t):
     record = t.ok("quiz", "record", "--file", t.write(quizkit.judgments_for(quiz, marks)))
     t.ok("quiz", "review", record.get("quiz_id", "none"))
     t.ok("dashboard")
-    # The same figure with a new problem is a new question. Discarding a quiz also deletes its figures.
     again = standard(t.new_sheet())
     again[0]["chart"] = quizkit.FIGURE
     t.ok("quiz", "new", "alg_001", "--kind", "retry", "--file", t.write(again[:4] + [mc(t.sheets, 5, transfer=True)]))
@@ -483,7 +477,6 @@ def questions_asked_before(t):
     t.refused("E_STALE_QUIZ", "quiz", "new", "alg_004", "--kind", "testout", "--file", t.write(asked))
     t.ok("quiz", "new", "alg_004", "--kind", "testout", "--file", t.write(choices(t.new_sheet(), 8, transfers=2)))
     t.ok("quiz", "discard")
-    # The same questions on another concept are not a repeat.
     t.ok("quiz", "new", "alg_004", "--kind", "testout", "--file", t.write(first[:6] + first[8:]))
     t.ok("quiz", "discard")
 
@@ -509,7 +502,7 @@ def sheets_written_by_hand(t):
         return
     chosen = [item["id"] for item in planned["concepts"]]
     per = planned["questions"]["per_concept"]
-    t.ok("quiz", "plan", "--kind", "mixed")                              # asking again gives the same plan
+    t.ok("quiz", "plan", "--kind", "mixed")
     t.ok("session")
     stranger = quizkit.sheet(t.new_sheet(), chosen[:-1] + ["mech_001"], per, transfer_first=True)
     t.refused("E_BAD_QUIZ", "quiz", "new", "--kind", "mixed", "--file", t.write(stranger))
@@ -532,7 +525,6 @@ def sheets_written_by_hand(t):
     t.ok("session")
     t.ok("status")
 
-    # A milestone plan is only for the day it was made.
     for n in range(12, 20):
         t.day(n)
         status = t.ok("status")

@@ -24,7 +24,6 @@ SKIPPED_FILES = ("american.py", "american_english.py", "test_american_english.py
 
 
 def text_files(root):
-    """Every text file under `root` (or `root` itself), in a fixed order."""
     if os.path.isfile(root):
         return [root]
     paths = []
@@ -37,7 +36,6 @@ def text_files(root):
 
 
 def names_under(root):
-    """The path of every file and folder under `root`, and of `root` itself, whatever kind of file it is."""
     paths = [root]
     if os.path.isdir(root):
         for folder, folders, names in os.walk(root):
@@ -47,8 +45,6 @@ def names_under(root):
 
 
 def scan(roots):
-    """["path:line: found -> use instead"] for every problem in the text files under `roots`,
-    and "path: name: found -> use instead" for every file or folder whose name has one."""
     report = []
     for root in roots:
         for path in names_under(root):

@@ -18,7 +18,6 @@ HARMLESS = ("/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr")
 
 
 def places(call):
-    """Every path a tool call names."""
     given = call.get("tool_input") or {}
     if call.get("tool_name", "Bash") != "Bash":
         found = [given.get(name) for name in ("file_path", "path", "notebook_path")]

@@ -21,7 +21,6 @@ class AmendCase(QuizCase):
 
 class KeyError_(AmendCase):
     """The quiz is 8 of 10 with one transfer question missed: mastery 0.725, under the gate."""
-
     def setUp(self):
         super().setUp()
         self.first = self.sit(wrong=("q1", "q10"))
@@ -176,7 +175,7 @@ class AmendRules(AmendCase):
 
     def test_a_verdict_only_moves_up(self):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "incorrect", "basis": "regrade"}})
-        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q4": KEY_ERROR})     # q4 was already correct
+        error = self.assertUnchangedAfter("E_BAD_AMEND", {"q4": KEY_ERROR})
         self.assertIn("only raise", error.message)
 
     def test_a_basis_is_required(self):
@@ -338,7 +337,6 @@ class AmendFeedback(AmendCase):
         self.quiz_id = self.first["quiz_id"]
 
     def views(self, reply, number):
-        """One question's two review entries, its stored result and its section of the report."""
         report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
         section = report.split("## Question %d - " % number)[1].split("## Question")[0]
         return ([reply["review"][number - 1], quizflow.review(self.home, self.quiz_id)["review"][number - 1]],
@@ -399,7 +397,6 @@ class ReportOfAWrongKey(AmendCase):
                 "out; your answer was counted as right.")
 
     def sat(self, judgments):
-        """A quiz with q6 and q7 (fill-ins) answered against the key. Returns its id."""
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q6", "q7")))
@@ -511,7 +508,7 @@ class AmendWrittenAnswers(AmendCase):
 class AmendLowering(AmendCase):
 
     def test_a_repeat_is_left_out_and_mastery_is_worked_out_again(self):
-        first = self.sit(wrong=("q1", "q10"))                              # mastery 0.725
+        first = self.sit(wrong=("q1", "q10"))
         reply = self.amend(first["quiz_id"], {"q3": {"basis": "repeat"}})
         self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
         self.assertIs(reply["passed"], False)
@@ -532,7 +529,7 @@ class AmendLowering(AmendCase):
         self.assertEqual(self.saved(), before)
 
     def test_a_wrong_key_that_credited_a_wrong_answer_is_left_out_afterward(self):
-        first = self.sit(wrong=("q1", "q10"))                              # mastery 0.725
+        first = self.sit(wrong=("q1", "q10"))
         before_xp = self.xp()
         reply = self.amend(first["quiz_id"], {"q3": {"basis": "invalid",
                                                      "feedback": "My key was wrong: the answer is 11."}})
@@ -698,7 +695,7 @@ class AmendLowering(AmendCase):
                                                   "so mastery fell from 93% to 90%.")
 
     def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
-        first = self.sit(wrong=("q1",))                                    # mastery 0.925
+        first = self.sit(wrong=("q1",))
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
         row = self.row()
@@ -742,7 +739,7 @@ class Relabel(AmendCase):
               "note": "read the sum as a product", "reason": "the working shows a misreading, not a slip"}
 
     def test_a_relabel_on_an_older_quiz_moves_one_count_and_changes_nothing_else(self):
-        first = self.sit(wrong=("q1", "q2"))                               # both key_misconception
+        first = self.sit(wrong=("q1", "q2"))
         self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
         self.assertEqual(self.row()["mistakes"][0]["count"], 2)
         row_before = self.row()
@@ -800,7 +797,6 @@ class Relabel(AmendCase):
         self.amend(second["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
         self.assertEqual(by_pattern["misreads_the_question"]["q"], "B 102 item 1")
-        # The entry still names the earlier quiz's answer, the one it counts.
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": day(1), "pattern": KEY_MISCONCEPTION,
                           "also": [{"quiz": first["quiz_id"], "q": "q1"}]})
@@ -916,7 +912,6 @@ class AmendAReview(AmendCase):
 
 
     def test_a_lesson_taken_again_after_the_quiz_does_not_bring_the_review_sooner(self):
-        # A review passed 3 days into a 180-day interval keeps its date.
         self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
                                             last_correct=day(-3), lesson_done=day(-40))})
         review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
@@ -947,12 +942,9 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
     RIGHT_AWAY = "A fresh test-out on it can be taken right away, with new questions."
 
     def failed_earlier(self):
-        """An earlier test-out on the concept, 4 of 6 on the first day: one failure the wait counts."""
         return self.sit(cid=self.CID, kind="testout", quiz=choice_quiz("S 31", 6, 2), wrong=("q1", "q2"))
 
     def left_short(self, route, now):
-        """A test-out of six with two wrong, and q3 left out for a wrong key: by a correction
-        ("amend") or when it is first recorded ("direct"). Returns the last reply."""
         quiz = choice_quiz("T 47", 6, 2)
         self.new(self.CID, "testout", quiz, now)
         self.submit(answers_for(quiz, ("q1", "q2")), now)
@@ -965,7 +957,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         return self.amend(first["quiz_id"], {"q3": {"basis": "invalid"}}, now=now + (later(minutes=20) - START))
 
     def rows_by_route(self, earlier, now):
-        """{route: (the reply, the concept's row)} of left_short by each route, each in a home of its own."""
         out = {}
         for route in ("direct", "amend"):
             QuizCase.setUp(self)
@@ -1016,7 +1007,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertEqual(session.testout_waits(self.state, CUR, self.CID, tomorrow.date()).isoformat(), day(4))
 
     def test_a_second_correction_that_leaves_it_too_short_takes_the_count_back_as_well(self):
-        # The first correction leaves the test-out long enough to count; the second does not.
         self.failed_earlier()
         tomorrow = later(days=1)
         quiz = choice_quiz("T 47", 8, 2)
@@ -1228,15 +1218,11 @@ class AmendPlacement(AmendCase):
 
 
 class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
-    """A test-out too short to count is kept in the row's `short_testouts`, because the next test-out replaces
-    `last_testout`: the fresh-questions check reads it, the day's count and the wait do not."""
-
     CID = "alg_010"
     TITLE = "Solving One-Variable Linear Equations"
     REPEATS = {qid: {"basis": "repeat"} for qid in ("q4", "q5", "q6")}
 
     def short_by_a_correction(self, quiz):
-        """Day 0: a test-out, 5 of 8, which counts; then a correction leaves 5 answers."""
         failed = self.sit(cid=self.CID, kind="testout", quiz=quiz, wrong=("q1", "q2", "q3"))
         self.assertEqual(self.row(self.CID)["quiz_ids"], [failed["quiz_id"]])
         amended = self.amend(failed["quiz_id"], self.REPEATS, now=later(hours=1))
@@ -1244,7 +1230,6 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         return failed["quiz_id"]
 
     def short_when_recorded(self, quiz):
-        """Day 0: a test-out of 8 with three questions set aside as repeats when it is recorded."""
         self.new(self.CID, "testout", quiz)
         self.submit(answers_for(quiz, ("q1",)))
         reply = self.record({qid: {"set_aside": "repeat"} for qid in self.REPEATS})
@@ -1257,7 +1242,6 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         row = self.row(self.CID)
         self.assertEqual((row.get("testouts"), row.get("quiz_ids"), row["last_testout"], row["short_testouts"]),
                          (None, None, short_id, [short_id]))
-        # Day 1: a fresh test-out fails, and is now the row's last.
         second = self.sit(cid=self.CID, kind="testout", quiz=with_set(choice_quiz("U 53", 8, 2), 200),
                           wrong=("q1", "q2", "q3"), now=later(days=1))
         row = self.row(self.CID)
@@ -1266,7 +1250,6 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         self.assertTrue(second["say"].endswith("Another test-out on it opens tomorrow, with new questions."),
                         second["say"])
         self.assertIsNone(session.testout_waits(self.state, CUR, self.CID, later(days=2).date()))
-        # Day 8: the first test-out's questions, word for word, and then one of them among new ones.
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, self.CID, "testout", first, later(days=8))
         self.assertEqual(error.message, "These are the same questions as the %s test-out of %s."
                          % (self.TITLE, TODAY))

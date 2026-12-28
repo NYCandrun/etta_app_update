@@ -66,13 +66,10 @@ exactly {end} and nothing else."""
 
 
 class Purse(object):
-    """What the whole session may still spend."""
-
     def __init__(self, limit):
         self.limit, self.spent, self.lock = limit, 0.0, threading.Lock()
 
     def paying(self, role, call, *given):
-        """Make one model call and count what it cost, also when it fails."""
         before = role.spent
         try:
             return call(*given)
@@ -89,7 +86,6 @@ def in_repository(path):
 
 
 def plugin_name(plugin):
-    """(the plugin's name, its version), after checking that the folder holds the tutor."""
     for rel in (".claude-plugin/plugin.json", "skills/%s/SKILL.md" % SKILL, "skills/%s/scripts/%s" % (SKILL, log.ENGINE_FILE)):
         if not os.path.isfile(os.path.join(plugin, *rel.split("/"))):
             raise scenarios.BadScenario("%s is not the plugin's folder: it has no %s" % (plugin, rel))
@@ -99,7 +95,6 @@ def plugin_name(plugin):
 
 
 def fingerprint(plugin):
-    """A short hash of every file of the plugin."""
     digest = hashlib.sha256()
     for folder, dirs, names in os.walk(plugin):
         dirs[:] = sorted(name for name in dirs if name not in ("__pycache__", ".git"))
@@ -112,7 +107,7 @@ def fingerprint(plugin):
 
 
 def prepare(root, plugin, scenario):
-    """Fill the run's own folder. The tutor sees these names in every path, so none of them may hint at a test."""
+    """The tutor sees the names of these folders in every path, so none of them may hint at a test."""
     place = dict((name, os.path.join(root, name)) for name in ("plugin", "desk", "home", "tmp"))
     place["root"] = root
     for name in ("desk", "home", "tmp"):
@@ -144,7 +139,7 @@ def run_doctor(place, home):
 
 
 def converse(tutor, learner, scenario, place, name, limits, purse, events):
-    """Play the conversation, adding to `events`. Returns (how it ended, why it does not count)."""
+    """Returns (how it ended, why it does not count)."""
     say, last = scenario["opening"], False
 
     def left():
@@ -188,9 +183,9 @@ def converse(tutor, learner, scenario, place, name, limits, purse, events):
 
 
 def play(scenario, number, options, purse):
-    """One run of one scenario, from its starting folder to its scores."""
     root = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))
-    aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))      # the other two roles' folder
+    # For the learner and the judge: outside `root`, which the tutor may read.
+    aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))
     os.makedirs(root)
     outcome = {"scenario": scenario["name"], "run": number, "about": scenario["about"], "status": "error", "why": [],
                "ended": "an error", "turns": 0, "folder": root, "cost": {"tutor": 0.0, "learner": 0.0, "judge": 0.0, "total": 0.0}}
@@ -258,7 +253,8 @@ def run_folder(options, outcome):
 
 
 def earlier(out, session, chosen, runs):
-    """The runs in `out` that count and are asked for again. What does not count is deleted, to be played again."""
+    """The runs already in `out` that count, which --resume keeps. One that does not count is deleted, to be played
+    again."""
     path = os.path.join(out, "session.json")
     if not os.path.isfile(path):
         raise scenarios.BadScenario("--resume needs the folder of an earlier session: there is no %s" % path)
@@ -285,7 +281,6 @@ def earlier(out, session, chosen, runs):
 
 
 def left_alone(out, others):
-    """Every run in `out` of the scenarios this command did not name."""
     found = []
     for item in others:
         for name in sorted(os.listdir(os.path.join(out, item["name"]))):
@@ -295,7 +290,6 @@ def left_alone(out, others):
 
 
 def judge_again(outcome, scenario, options, purse):
-    """Score the judged checks of a kept run afresh, from its log."""
     with open(os.path.join(run_folder(options, outcome), "events.jsonl"), encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
     aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))

@@ -72,7 +72,6 @@ CALL_MARK_CHARS = 8
 
 # --- every field of out/plan.json --------------------------------------------------------------
 # MADE marks a field every new plan has. Any other is added after a reply, or is there only in some cases.
-# shape.VALUE marks a field that is never null.
 
 MADE = "made"
 
@@ -103,7 +102,6 @@ PLAN_CALL = (
     _F("lost", shape.WHOLE, _V, MADE),
 )
 
-# What a plan that did not land asks of the next plan.
 PLAN_NEXT = (
     _F("base_version", shape.WHOLE, _V, MADE),
     _F("base_plan", shape.TEXT, MADE),
@@ -125,7 +123,7 @@ PLAN = (
     _F("base_version", shape.WHOLE, _V, MADE),      # 0 for a first save
     _F("base_gen", shape.WHOLE, _V, MADE),
     _F("base_plan", shape.TEXT, MADE),              # null for a first save
-    _F("first", shape.FLAG, _V, MADE),              # there is no base head
+    _F("first", shape.FLAG, _V, MADE),
     _F("gen", shape.WHOLE, _V, MADE),
     _F("head_path", shape.TEXT, _V, MADE),          # in the store
     _F("head_file", shape.TEXT, _V, MADE),          # in out/
@@ -136,7 +134,7 @@ PLAN = (
     _F("gone", shape.Many(shape.TEXT), _V, MADE),   # the keys it drops from the head
     _F("trusted", shape.FLAG, _V, MADE),            # whether index.json could be trusted at the scan
     _F("reused", _SLOTS, _V, MADE),                 # free slots written again, each with the version expected
-    _F("freed", _SLOTS, _V, MADE),                  # slots this save sets free
+    _F("freed", _SLOTS, _V, MADE),
     _F("adopted", _SLOTS, _V, MADE),                # stray documents taken into "free"
     _F("dropped", _SLOTS, _V, MADE),                # slots dropped from "free"
     _F("seq", shape.WHOLE, _V, MADE),
@@ -146,7 +144,7 @@ PLAN = (
     _F("unknown_refusals", shape.WHOLE, _V, MADE),  # on this base head
     _F("drop_free", shape.Many(shape.TEXT), _V, MADE),  # slots an earlier plan may have written
     _F("entry_omitted", shape.FLAG, _V, MADE),      # a first save planned without the directory entry
-    _F("awaiting", (_F("why", shape.TEXT, _V, MADE),), MADE),   # why the head is being read (WHYS)
+    _F("awaiting", (_F("why", shape.TEXT, _V, MADE),), MADE),
     _F("outcome", shape.TEXT, _V, MADE),
     _F("refused_at", shape.TIME, _V),
     _F("refusal", (_F("kind", shape.TEXT, _V, MADE), _F("line", shape.TEXT, _V, MADE),
@@ -421,7 +419,6 @@ def _write_step(record, call):
 
 
 def call_mark(call):
-    """What `--call` names a call by: the end of its retry key, which no other call shares."""
     return call["retry_key"][-CALL_MARK_CHARS:]
 
 
@@ -615,7 +612,6 @@ def check(home):
 
 
 def pending(home):
-    """What `sync status` says about the save in out/, or None when there is none."""
     record = _pending(home)
     if record is None:
         return None
@@ -645,7 +641,6 @@ def _record_landed(home, record, head, version, now, behind, newer=None, newer_v
 
 
 def _finish_recording(home, now):
-    """Finish recording a landed save that a crash stopped after base.json was written."""
     record = _pending(home)
     if record is None or syncstate.plan_outcome(home) != syncstate.OUTCOME_CONFIRMED:
         return
@@ -686,7 +681,6 @@ def _read_packed(home, plan_id):
 # --- plan.json ----------------------------------------------------------------------------------
 
 def _pending(home):
-    """The save in out/plan.json, or None when there is none or it is damaged."""
     record = syncstate.read_plan(home, damaged_as_missing=True)
     return record if record is not None and plan_problem(record) is None else None
 
@@ -720,7 +714,6 @@ def plan_problem(record):
 
 
 def _in_flight(record):
-    """The index of the call printed and not yet answered, or None."""
     for number, call in enumerate(record["calls"]):
         if call["status"] == CALL_SENT:
             return number
@@ -785,20 +778,18 @@ def _maybe_written(record, commit_landed, fresh_slots):
 
 
 def _give_up(home, record, reason, why):
-    """Stop trying this save ("cannot"), and set the counts of tries back to 0 for a later save."""
     _mark_refused(home, record, reason, commit_landed=False, reset=True)
     return _cannot(home, CANNOT_REFUSED, why)
 
 
 def _reused(call):
-    """The slot ids a call writes with an expected version."""
     return [item["slot"] for item in call["documents"]
             if item.get("slot") and item.get("expect_version") != syncsteps.NEW]
 
 
 def _advice(home, base):
-    """What the refused plan in out/, if any, asks of the next plan (PLAN_NEXT). When the base has changed
-    since, only its slots to drop still count."""
+    """What the refused plan in out/, if any, asks of the next plan (PLAN_NEXT). When the base has changed since, only
+    its slots to drop still count."""
     advice = {"drop_free": [], "reuse": True, "omit_entry": False, "attempts": 0, "fresh_slot_replans": 0,
               "unknown_refusals": 0}
     record = _pending(home)
@@ -841,8 +832,8 @@ def _result(action, **fields):
 
 
 def _cannot(home, kind, reason, error=None):
-    """A "cannot" result. "sitting_file" is True in a chat, where the working copy can vanish: the learner
-    is then offered a file of the sitting."""
+    """A result's "sitting_file" is True in a chat, where the working copy can vanish: the learner is then offered a
+    file of the sitting."""
     chat = syncstate.working_copy_name(home) is not None
     out = _result(CANNOT, kind=kind, reason=reason, say=say_cannot(kind, chat), sitting_file=chat)
     if error is not None:
@@ -877,7 +868,6 @@ def say_cannot(kind, chat):
 # --- small helpers ----------------------------------------------------------------------------------
 
 def _whole(value):
-    """An integer from an integer or a whole double, else None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):

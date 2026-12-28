@@ -1,5 +1,3 @@
-"""A first lesson, start to finish: the smallest complete scenario."""
-
 from lockkit.play import scenario
 from lockkit.quizkit import wrong
 

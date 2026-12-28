@@ -54,8 +54,8 @@ def run(home, state, cur, apply, now):
 
 
 def _holes_to_mend(home, state):
-    """The holes in the history to mend. None when the folder's link marks a week of the history as not held here:
-    loading that week fills them."""
+    """No hole is mended when the folder's link marks a week of the history as not held here: loading that week
+    fills it."""
     holes = store.history_holes(home)
     if holes and transfer.record_check(home, state)["history_not_held"]:
         return []

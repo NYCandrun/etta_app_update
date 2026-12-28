@@ -13,13 +13,11 @@ from datetime import timedelta
 
 from . import sim_store
 
-MOST_STEPS = 400            # more than any sitting needs; stops an endless loop
+MOST_STEPS = 400
 PLACEHOLDER = re.compile(r'"?<([^<>]+)>"?')
 
 
 class Page(object):
-    """One record page: a simulated store, and the devices that use it."""
-
     def __init__(self, tutor, **store_options):
         self.tutor = tutor
         store_options.setdefault("start", tutor.now_text())
@@ -35,13 +33,10 @@ class Page(object):
         return made
 
     def note(self, what):
-        """Something the scenario did to the store itself (a document damaged, say)."""
         self.tutor.box.note({"kind": "store", "surface": "(the scenario)", "what": what})
 
 
 class Device(object):
-    """One device's tutor: its folder (once known), its surface's tools, and how it answers."""
-
     def __init__(self, tutor, store, surface, kind="code", home=None, choose=None):
         self.tutor = tutor
         self.store = store
@@ -52,9 +47,7 @@ class Device(object):
         self.said = []
         self.choice = None              # the answer when the engine asks which copy to keep
         self.env = None
-        self.before_call = None         # a function given each read or write step just before it is made
-
-    # --- running the sync commands --------------------------------------------------------------------------
+        self.before_call = None
 
     def start(self, slug=None, root=None, record=None):
         argv = ["sync", "next", "--start", "--surface", self.kind]
@@ -76,8 +69,6 @@ class Device(object):
         return self.next("--closing")
 
     def begin(self, reply):
-        """Follow the steps in a sync command's reply, then run the command it names in "after_ready", if any.
-        Answer when the engine asks which copy to keep."""
         if reply.get("home"):
             self._moved(reply["home"])
         after = reply.get("after_ready")
@@ -87,7 +78,6 @@ class Device(object):
         return self.answer(last, after)
 
     def answer(self, last, command=None):
-        """If the last reply asks a question and this device has a `choice`, answer with it."""
         asked = last if last.get("ask") and last.get("choices") else None
         for part in ("join", "adopt"):
             if asked is None and isinstance(last.get(part), dict) and last[part].get("ask"):
@@ -104,7 +94,6 @@ class Device(object):
         return self.follow(self.call(argv))
 
     def carry(self, reply):
-        """Carry out the save a reply's "sync" field holds, or run the command it names."""
         field = reply.get("sync")
         if isinstance(field, dict) and "step" in field:
             return self.follow(dict(field["step"], home=self.home))
@@ -113,7 +102,6 @@ class Device(object):
         return None
 
     def call(self, argv):
-        """Run a command that a step names, on this device's folder, or on no folder when it has --root."""
         home = False if "--root" in argv else (self.home or False)
         reply = self.tutor.run(*argv, home=home, carry=False, env=self.env)
         if reply.exit == 0 and reply.get("home"):
@@ -125,10 +113,7 @@ class Device(object):
             self.tutor.home = home
         self.home = home
 
-    # --- following the steps ----------------------------------------------------------------------
-
     def follow(self, reply):
-        """Carry out each step until "ready", a failed command or a stopped sitting. Returns the last reply."""
         for _ in range(MOST_STEPS):
             kind = reply.get("step")
             if reply.get("stopped") or getattr(reply, "exit", 0) != 0 or kind in (None, "ready"):
@@ -162,7 +147,6 @@ class Device(object):
         return self.call(self.argv_of(reply["then"], self._no_values))
 
     def _store_call(self, step):
-        """Make the call a read or write step asks for. Returns (outcome, answer or error)."""
         if self.before_call is not None:
             self.before_call(step)
         behind = (self.tutor.clock - self.store.now()).total_seconds()
@@ -246,7 +230,6 @@ class Device(object):
 
     @staticmethod
     def argv_of(text, values):
-        """The argument list of a command a step printed, with each <placeholder> filled in by `values(its words)`."""
         marks = {}
 
         def mark(match):
@@ -257,10 +240,7 @@ class Device(object):
         tokens = shlex.split(PLACEHOLDER.sub(mark, text))
         return [values(marks[token]) if token in marks else token for token in tokens]
 
-    # --- things that go wrong on this device -----------------------------------------------------------
-
     def fault(self, name, *args, **kwargs):
-        """Inject a failure into this device's tools: `name` is a method of sim_store.Surface."""
         getattr(self.surface, name)(*args, **kwargs)
         self.tutor.box.note({"kind": "store", "surface": self.surface.name, "fault": name,
                              "with": self._clean({"args": list(args), "kwargs": kwargs})})

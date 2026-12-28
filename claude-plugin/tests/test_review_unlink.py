@@ -25,7 +25,7 @@ START = datetime(2026, 3, 2, 5, 0, tzinfo=timezone.utc)
 NOTE = b"Keep this note"
 SITTING_FILE = "exports/etta-sitting-2026-03-02.zip"
 NOT_LINKED = "This folder is not linked to a shared record, so there is nothing to unlink."
-REFUSAL = "permission_denied: not the owner"       # what the store answers a save in these tests
+REFUSAL = "permission_denied: not the owner"
 
 
 def at(minutes):
@@ -33,7 +33,6 @@ def at(minutes):
 
 
 def snapshot(folder):
-    """{path: SHA-256} of every file under a folder, and every folder's own path (None)."""
     out = {}
     for base, folders, names in os.walk(folder):
         for name in folders:
@@ -45,8 +44,6 @@ def snapshot(folder):
 
 
 def holding(folder, text):
-    """The files under a folder that hold `text` (bytes), as paths with "/"; a zip counts when one of
-    its members does."""
     found = []
     for base, _, names in os.walk(folder):
         for name in names:
@@ -62,7 +59,6 @@ def holding(folder, text):
 
 
 def command_line(argv, home, when):
-    """One command through etta.run: (exit code, the reply)."""
     saved = os.environ.get("ETTA_NOW")
     try:
         return etta.run(["--home", home, "--now", when.strftime("%Y-%m-%dT%H:%M:%SZ")] + argv)
@@ -74,7 +70,6 @@ def command_line(argv, home, when):
 
 
 def listing_fails(root):
-    """A patch of os.listdir under which listing the folder `root` fails with an input/output error."""
     real = os.listdir
 
     def flaky(path="."):
@@ -139,8 +134,6 @@ class SetAsideCase(unittest.TestCase):
         return out
 
 
-# --- a linked folder ---------------------------------------------------------------------------------------
-
 class LinkedFolder(SetAsideCase):
 
     def test_a_whole_sitting_becomes_a_sitting_file(self):
@@ -166,8 +159,6 @@ class LinkedFolder(SetAsideCase):
         self.assertTrue(out["linked"])
         self.assertEqual(out["sittings_waiting"], 1)
 
-
-# --- link.json is missing --------------------------------------------------------------------------------
 
 class LinkMissing(SetAsideCase):
 
@@ -253,12 +244,7 @@ class LinkMissing(SetAsideCase):
         self.assertIn("`sync next`", out["warnings"][0])
 
 
-# --- link.json is there and cannot be read --------------------------------------------------------------
-
 class LinkDamaged(SetAsideCase):
-    """Every sync command reads link.json first and refuses a damaged one with the advice to run
-    `sync unlink`, so that must work."""
-
     def damage_the_link(self, data=b"{not json"):
         with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.LINK_FILE), "wb") as handle:
             handle.write(data)
@@ -337,8 +323,6 @@ class LinkDamaged(SetAsideCase):
         self.assertIn("exports/", caught.exception.fix)
 
 
-# --- aside/ cannot be listed ------------------------------------------------------------------------------
-
 class AsideCannotBeListed(SetAsideCase):
 
     def assertStopped(self, error):
@@ -392,7 +376,6 @@ class AsideCannotBeListed(SetAsideCase):
         self.assertEqual(holding(self.home, NOTE), [SITTING_FILE])
 
     def test_a_file_where_aside_should_be_stops_the_unlink_through_the_command_line(self):
-        """With no patch: listing a path that is a file fails on any system."""
         self.lose_the_link()
         kept_elsewhere = os.path.join(self.tmp, "aside-moved-away")
         os.replace(syncstate.aside_root(self.home), kept_elsewhere)
@@ -404,8 +387,6 @@ class AsideCannotBeListed(SetAsideCase):
         self.assertIn("Nothing was removed", out["fix"])
         self.assertEqual(snapshot(self.home), before)
 
-
-# --- a folder that was never linked ------------------------------------------------------------------
 
 class NeverLinked(unittest.TestCase):
 
@@ -434,7 +415,6 @@ class NeverLinked(unittest.TestCase):
         self.assertEqual(snapshot(self.home), before)
 
     def test_sync_state_that_holds_no_work_is_removed_with_the_same_reply(self):
-        """The sync state here is an empty aside/ and a step.json."""
         os.makedirs(syncstate.aside_root(self.home))
         with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.STEP_FILE), "w") as handle:
             handle.write("{}")

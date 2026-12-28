@@ -1,9 +1,9 @@
 """Sets a sitting aside so that replay.py can add it to a newer record, and writes and reads sitting files.
 
 The common point is the newest sequence number at which the folder's history and the other record's hold the
-same event line. A set-aside copy is a folder with aside.json (written last), events.jsonl (every event
-after the common point), pending-quiz.json, state.json and files/<path>; replay.py adds replay.json. A sitting
-file is a zip of the same content without state.json.
+same event line. A set-aside copy is a folder with aside.json, events.jsonl (every event after the common
+point), pending-quiz.json, state.json and files/<path>. A sitting file is a zip of the same content without
+state.json.
 
 History lines are copied byte for byte, never parsed and written again, so that each keeps its SHA-256 (its
 "tip").
@@ -21,8 +21,6 @@ from datetime import datetime, timezone
 from . import clock, partkeys, store, syncids, transfer
 from . import constants as C
 from .errors import EttaError
-
-# --- names --------------------------------------------------------------------------------
 
 ASIDE_KIND = "sitting-aside"
 ASIDE_FORMAT = 1
@@ -54,7 +52,7 @@ _LOG_KEY_PREFIX = partkeys.LOG + "-"
 
 _COPIES = {"events": EVENTS_FILE, "pending": PENDING_COPY, "state": STATE_COPY}
 _PARTIAL_SUFFIX = ".partial"
-_PARTIAL_MARKER = ".etta-partial"          # marks a ".partial" folder as Etta's, so a leftover can be cleared
+_PARTIAL_MARKER = ".etta-partial"
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 _QUIZ_ID = partkeys.QUIZ_ID
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -66,8 +64,6 @@ _NANOSECONDS = 1000000000
 # --- one history, line by line ------------------------------------------------------------
 
 class _Line(object):
-    """One usable history line; `raw` is its bytes without the line ending."""
-
     __slots__ = ("seq", "raw", "event", "path")
 
     def __init__(self, seq, raw, event, path):
@@ -82,7 +78,6 @@ class _Line(object):
 
 
 def _read_history(home):
-    """(the usable lines in file order, {day file: how many of its lines are unreadable})."""
     lines, unreadable = [], {}
     for path in store.history_paths(home):
         rel = os.path.relpath(path, home).replace(os.sep, "/")
@@ -114,7 +109,7 @@ def _without_ending(data):
 def _event_of(raw):
     try:
         event = json.loads(raw.decode("utf-8"))
-    except ValueError:      # includes a line cut off part-way through a character
+    except ValueError:
         return None
     if isinstance(event, dict) and type(event.get("seq")) is int:
         return event
@@ -122,7 +117,6 @@ def _event_of(raw):
 
 
 def _index(lines):
-    """{sequence number: [the distinct line hashes held at it, in order]}."""
     index = {}
     for line in lines:
         tips = index.setdefault(line.seq, [])
@@ -161,7 +155,7 @@ def find_common_point(home, store_home, head=None):
             if mine.get(seq) != [tip]:
                 continue
             if other is not None and seq in other and tip not in other[seq]:
-                continue        # the other record's history no longer holds this line
+                continue
             found, by = seq, "chain"
             break
         if found is not None and other is not None:
@@ -183,8 +177,7 @@ def find_common_point(home, store_home, head=None):
 
 
 def _before_first_difference(mine, other, found, by):
-    """The point and "by", moved back when the two histories differ before it: two hand-made copies of one folder
-    can write the same line after different histories."""
+    """Two hand-made copies of one folder can write the same line after different histories."""
     differ = [seq for seq in mine if seq < found and seq in other and not _shared(mine, other, seq)]
     if not differ:
         return found, by
@@ -220,7 +213,7 @@ def _chain_points(head):
 
 
 def _chain_point(entry):
-    """(sequence number, tip) from {"seq", "tip", ...} or [gen, plan, seq, tip]; None when it is neither."""
+    """(sequence number, tip) from {"seq", "tip", ...} or [gen, plan, seq, tip]."""
     if isinstance(entry, dict):
         seq, tip = entry.get("seq"), entry.get("tip")
     elif isinstance(entry, (list, tuple)) and len(entry) == 4:
@@ -234,7 +227,7 @@ def _chain_point(entry):
 
 
 def _whole(value):
-    """`value` as an int, or None. The shared record's store can give a whole number back as a float (3.0)."""
+    """The shared record's store can give a whole number back as a float (3.0)."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -288,7 +281,6 @@ def set_aside(home, seq, aside_dir, store_home=None, now=None):
 
 
 def _engine_file_copy(home, name, copy_name, describe, blobs):
-    """The aside.json entry for one of the engine's own files, or None. Its bytes are added to `blobs`."""
     data, mtime_ns = _read_file(home, name)
     if data is None:
         return None
@@ -309,9 +301,8 @@ def _learner_file_copies(home, chosen, blobs):
 
 
 def learner_files_since(home, since, named=(), store_home=None):
-    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]). When `since` is None
-    (the time is not known), every file is chosen. Left out are changed files that are too large for the shared
-    record."""
+    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]). Left out are changed
+    files that are too large for the shared record."""
     found = partkeys.carried_files(home)
     threshold = None
     if since is not None:
@@ -389,8 +380,7 @@ def _named_files(events):
 
 
 class _Named(object):
-    """The learner files that the events set aside wrote. The engine's own folder names are compared in
-    lower case, as partkeys compares them."""
+    """The engine's own folder names are compared in lower case, as partkeys compares them."""
 
     def __init__(self):
         self.paths = set()
@@ -410,7 +400,6 @@ class _Named(object):
 
 
 def _plain_name(name):
-    """Whether `name` is a single file or folder name, not a path."""
     return (isinstance(name, str) and name not in ("", ".", "..") and "/" not in name
             and "\\" not in name and "\x00" not in name)
 
@@ -418,8 +407,6 @@ def _plain_name(name):
 # --- what the folder holds ----------------------------------------------------------------------
 
 def _learner_of(home):
-    """The folder's learner, from the first of state.json and its .bak that passes its checksum, else from
-    store.load."""
     state = None
     for name in (store.STATE_FILE, store.BAK_FILE):
         data, _mtime = _read_file(home, name)
@@ -440,7 +427,6 @@ def _learner_of(home):
 
 
 def _read_file(folder, relpath):
-    """(bytes, modification time in nanoseconds), or (None, None) when there is no such file."""
     path = os.path.join(folder, *relpath.split("/"))
     try:
         with open(path, "rb") as handle:
@@ -549,10 +535,8 @@ def _inside(folder, path):
 # --- writing and checking a set-aside copy ----------------------------------------------------------
 
 def _write_aside(aside_dir, manifest, blobs):
-    """Write `blobs` ([(relative path, bytes, modification time in nanoseconds or None)]) and the manifest
-    as a set-aside copy. Everything goes into "<aside_dir>.partial" and is read back first, so `aside_dir`
-    either holds a whole, checked copy or does not exist. The next call clears a ".partial" folder left by
-    a killed process."""
+    """Everything goes into "<aside_dir>.partial" and is read back first, so `aside_dir` either holds a whole,
+    checked copy or does not exist."""
     partial = aside_dir + _PARTIAL_SUFFIX
     _clear_partial(partial)
     os.makedirs(partial)
@@ -575,7 +559,7 @@ def _write_aside(aside_dir, manifest, blobs):
         raise _not_written(aside_dir, "%s did not read back as it was written" % MANIFEST_FILE)
     try:
         if os.path.isdir(aside_dir):
-            os.rmdir(aside_dir)         # empty (_checked_aside_dir)
+            os.rmdir(aside_dir)
         os.makedirs(os.path.dirname(aside_dir), exist_ok=True)
         os.rename(partial, aside_dir)
     except OSError as exc:
@@ -619,7 +603,6 @@ def _sha256(data):
 # --- reading a set-aside copy -------------------------------------------------------------------------
 
 def read_aside(aside_dir, check=True):
-    """The manifest (aside.json) of a set-aside copy, or E_BAD_FILE. With `check`, its files are checked too."""
     data, _mtime = _read_file(aside_dir, MANIFEST_FILE)
     manifest = _json_object(data)
     if manifest is None:
@@ -666,8 +649,7 @@ def aside_events(aside_dir):
 
 
 def _events_from(folder, manifest, aside_dir):
-    """The events in `folder`'s events.jsonl. An error names `aside_dir`, which is another folder while a
-    copy is still being written."""
+    """An error names `aside_dir`, which is not `folder` while a copy is still being written."""
     data, _mtime = _read_file(folder, EVENTS_FILE)
     if data is None:
         raise _bad_aside(aside_dir, "%s is missing" % EVENTS_FILE)
@@ -692,7 +674,7 @@ def _split_lines(data):
 
 
 def _bad_aside(aside_dir, what):
-    """The error for a set-aside copy that cannot be used. Its "aside" tells synccmds._save_error which one."""
+    """The error's "aside" tells synccmds._save_error which copy it is about."""
     error = EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
                      "Nothing was replayed from it, and it was left as it is. Tell the learner that the work "
                      "set aside there could not be read back, and ask whether they kept a sitting file "
@@ -708,7 +690,6 @@ def aside_files_dir(aside_dir):
 
 
 def summary_of(aside_dir, manifest):
-    """A short account of a set-aside copy for the commands' replies: metadata only."""
     events = manifest["events"]
     quiz_ids = []
     for event in _events_from(aside_dir, manifest, aside_dir):
@@ -743,8 +724,6 @@ def sitting_file_name(day):
 
 
 def write_sitting_file(aside_dir, out_path, now=None):
-    """Write a set-aside copy as a sitting file. `out_path` is the zip's path, or a folder. In a folder, an earlier
-    sitting file is never replaced."""
     manifest = read_aside(aside_dir)
     now = now or clock.now()
     sitting = {key: manifest.get(key) for key in ("record", "created_at", "settings", "common_point",
@@ -808,8 +787,7 @@ def _zip_bytes(members):
 
 
 def _zip_date_time(when):
-    """`when` as a zip stores it. A zip can hold only the years 1980 to 2107; the real modification times are in
-    etta-sitting.json."""
+    """A zip can hold only the years 1980 to 2107; the real modification times are in etta-sitting.json."""
     when = when.astimezone(timezone.utc)
     year = min(max(when.year, 1980), 2107)
     if year != when.year:
@@ -874,8 +852,6 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, sam
 
 
 def _may_be_another_learners(path, sitting, settings, now):
-    """The error for a sitting file whose common point this folder does not hold. The file may still be this
-    learner's, so "say" asks them."""
     point = sitting["common_point"]
     written = clock.parse_iso(point.get("at")) if isinstance(point.get("at"), str) else None
     saved = " (saved on %s)" % _day_words(clock.today(settings, written)) if written else ""
@@ -933,7 +909,6 @@ def _open_sitting_file(path, expected_created_at):
 
 
 def _checked_contents(archive, path, expected_created_at):
-    """(the manifest, {member name: bytes, "events": [(line, event)]})."""
     by_name = _members_by_name(archive, path)
     sitting = _checked_manifest(archive, by_name, path, expected_created_at)
     expected = _expected_members(sitting, path)
@@ -957,8 +932,7 @@ def _members_by_name(archive, path):
 
 
 def _checked_manifest(archive, by_name, path, expected_created_at):
-    """The sitting file's manifest. The record id is checked before the learner, so that an edited file is called
-    damaged, not another learner's."""
+    """The record id is checked before the learner, so that an edited file is called damaged, not another learner's."""
     sitting = _json_object(_member(archive, by_name[SITTING_MANIFEST], path))
     if sitting is None or sitting.get("app") != "Etta" or sitting.get("kind") != SITTING_KIND:
         raise _bad_sitting(path, "its %s does not describe a sitting" % SITTING_MANIFEST)
@@ -1044,7 +1018,7 @@ def _checked_events(data, sitting, path):
 
 
 def _member(archive, info, path):
-    """A member's bytes. The read itself is limited too: the size a zip states may be false."""
+    """The read itself is limited too: the size a zip states may be false."""
     limit = C.IMPORT_FILE_MAX_BYTES
     if info.file_size > limit:
         raise _bad_sitting(path, "%s is larger than an import may hold" % info.filename)

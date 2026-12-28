@@ -1,7 +1,7 @@
 """Validates and repairs a quiz the tutor has written, before the learner sees it.
 
 `validate` returns the questions in the form that is sealed, graded and stored, answer key included. The learner may
-be shown only what `redact` gives. Every problem of a quiz is reported at once, so that it can be fixed in one pass.
+be shown only what `redact` gives.
 """
 
 import collections
@@ -54,7 +54,7 @@ _NEAREST_PLACES = {"tenth": 1, "hundredth": 2, "cent": 2, "thousandth": 3, "whol
                    "integer": 0, "degree": 0, "dollar": 0}
 _NEAREST = re.compile(r"\bnearest\s+(%s)\b" % "|".join(_NEAREST_PLACES), re.IGNORECASE)
 _EXACT = re.compile(r"exact", re.IGNORECASE)
-# For loose_fingerprints. The sign is left out, because the spacing around a minus varies with the wording.
+# The sign is left out, because the spacing around a minus varies with the wording.
 _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 # "2,100" may be the two values 2 and 100; "2,000" can only be two thousand.
 _MAY_BE_A_LIST = re.compile(r",[1-9]")
@@ -65,9 +65,8 @@ SAME_ANSWER_TOLERANCE = 0.02
 
 def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
              repeats_refused=True) -> Tuple[List[typed.Question], List[str]]:
-    """Check and repair a quiz. Returns (canonical questions, warnings) or raises E_BAD_QUIZ.
+    """Returns (canonical questions, warnings) or raises E_BAD_QUIZ.
 
-    `raw`: the parsed quiz file or its text.
     `expect_concepts`: a placement check's probe ids, or a sheet's planned concept ids.
     `phase_of(concept_id)`: the curriculum phase. The id is None on a quiz about one concept.
     `tagged`: the concept ids a capstone test-out's questions may name. None: questions name no concept.
@@ -99,7 +98,6 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
 
 
 def redact(questions: List[typed.Question]) -> List[typed.PublicQuestion]:
-    """What a learner may see of the questions: nothing from the key."""
     safe = []
     for question in questions:
         item: typed.PublicQuestion = {"id": question["id"], "type": question["type"], "prompt": question["prompt"]}
@@ -114,7 +112,6 @@ def redact(questions: List[typed.Question]) -> List[typed.PublicQuestion]:
 
 
 def content_hash(questions: List[typed.Question]) -> str:
-    """Fingerprint of a whole quiz. Question order, letter case and spacing do not change it."""
     prompts = sorted(_hashed_text(q) for q in questions)
     return hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()
 
@@ -162,7 +159,6 @@ def _keyed_answer(question: typed.Question):
 
 
 def _number_key(text):
-    """A number as written, in one form: "1,000.50" and "1000.5" are the same."""
     text = text.replace(",", "")
     whole, _point, fraction = text.partition(".")
     whole = whole.lstrip("0") or "0"
@@ -223,8 +219,7 @@ def _without_code_fence(text):
 # --- one question --------------------------------------------------------------
 
 def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
-    """(canonical question, problems, warnings). The question is incomplete when there are problems. `fresh` is
-    validate's `repeats_refused`."""
+    """`fresh` is validate's `repeats_refused`."""
     problems, warnings = [], []
     if not isinstance(item, dict):
         return None, ["not a JSON object"], warnings
@@ -300,7 +295,6 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
     question["is_transfer"] = _is_transfer(item)
     flag = item["is_transfer"] if "is_transfer" in item else item.get("isTransfer")
     if flag is not None and not isinstance(flag, bool):
-        # Only JSON true counts: "true" in quotes would silently make an ordinary question.
         newer.append('"is_transfer" must be true or false, not %s' % json.dumps(flag))
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
@@ -493,7 +487,6 @@ def _is_transfer(item):
 
 
 def _repair_options(raw_options, problems, warnings, newer=None):
-    """The options that can be used. `newer`: see _repair_question."""
     newer = problems if newer is None else newer
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
@@ -547,7 +540,7 @@ def _repair_options(raw_options, problems, warnings, newer=None):
                             "picks it is marked wrong: change it, unless the question asks which form "
                             "is right" % (option["id"], text, right))
     for option in options:
-        said = grading.bare_option_id(option["text"].replace("$", "")).lower()      # "$a$" and "(a)" too
+        said = grading.bare_option_id(option["text"].replace("$", "")).lower()
         if said in ids and said != option["id"].lower():
             warnings.append('option text "%s" is also another option\'s id; a typed "%s" will be '
                             "read as the id" % (option["text"], said))
@@ -597,7 +590,6 @@ def _repair_blanks(raw_blanks, problems, warnings):
 
 
 def _answers_apart(blanks, tolerance):
-    """The first two accepted answers that are different numbers, or None."""
     allowed = tolerance if tolerance is not None else SAME_ANSWER_TOLERANCE
     read = [(blank, mathq.numeric_value(blank)) for blank in blanks]
     read = [(blank, value) for blank, value in read if value is not None]
@@ -609,7 +601,6 @@ def _answers_apart(blanks, tolerance):
 
 
 def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
-    """The known wrong answers that can be used. `newer`: see _repair_question."""
     kept = []
     if raw is None:
         return kept
@@ -631,9 +622,7 @@ def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
 # --- the quiz as a whole -------------------------------------------------------
 
 def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings, fresh=True):
-    """The checks that need the whole quiz. Counts use `items`, every question as written, because `questions` holds
-    only those without a problem. A quiz already recorded (not `fresh`) skips the warnings about too few transfer
-    questions and a right option always in one place."""
+    """Counts use `items`, every question as written, because `questions` holds only those without a problem."""
     count = len(items)
     _target, minimum, maximum = constants.QUIZ_KINDS[kind]
     if count < constants.MIN_QUESTIONS:
@@ -702,7 +691,7 @@ def _check_probes(items, probes, problems):
 
 
 def _check_repeats(questions: List[typed.Question], found):
-    """Report a question asked twice. Letter case counts: it can be the whole difference (g and G)."""
+    """Letter case counts: it can be the whole difference (g and G)."""
     first: Dict[str, str] = {}
     for question, mark in zip(questions, question_fingerprints(questions, keep_case=True)):
         if mark in first:
@@ -713,7 +702,6 @@ def _check_repeats(questions: List[typed.Question], found):
 
 
 def per_concept_range(kind):
-    """(fewest, most) questions each planned concept gets on a mixed or milestone sheet."""
     target = PER_CONCEPT_TARGET[kind]
     return max(1, target - PER_CONCEPT_SLACK), target + PER_CONCEPT_SLACK
 

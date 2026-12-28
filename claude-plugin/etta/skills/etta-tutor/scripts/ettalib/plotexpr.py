@@ -13,14 +13,14 @@ domain error (1/0, sqrt(-1), ln(-1)) gives NaN or an infinity.
 
 import math
 
-SRC_MAX = 256       # characters
+SRC_MAX = 256
 TOKEN_MAX = 512
-DEPTH_MAX = 32      # brackets nested inside one another
+DEPTH_MAX = 32
 
 NAN = float("nan")
 INF = float("inf")
 
-NAME_SHOWN_MAX = 24   # characters of a bad name or number quoted in an error
+NAME_SHOWN_MAX = 24
 TRIG_DUST = 2.0 ** -51   # sin, cos and tan: a value below this share of the argument is rounding, so 0
 SUM_DUST = 2.0 ** -48    # a sum or difference below this share of its larger part is rounding, so 0
 ODD_ROOTS = (3, 5)       # x^(1/3), x^(4/5): these roots have a value at negative x too
@@ -28,8 +28,6 @@ ODD_ROOTS = (3, 5)       # x^(1/3), x^(4/5): these roots have a value at negativ
 _DIGITS = "0123456789"
 _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-
-# --- arithmetic that gives NaN or an infinity instead of raising ----------------------------------
 
 def _or_nan(fn):
     def safe(v):
@@ -140,14 +138,11 @@ FUNCS = {
 CONSTS = {"pi": math.pi, "e": math.e}
 
 
-# --- tokens ----------------------------------------------------------------------
-
 def _short(text):
     return text if len(text) <= NAME_SHOWN_MAX else text[:NAME_SHOWN_MAX - 1] + "\u2026"
 
 
 def _tokenize(src):
-    """(kind, value) pairs: "num" (value is a float), "ident", "op", "lparen", "rparen"."""
     tokens = []
     i = 0
     n = len(src)
@@ -213,7 +208,6 @@ def _number_end(src, start):
 
 
 def _name_end(src, start):
-    """A run of letters and digits is one name ("log10", "xy"); it is never split into x*y."""
     i = start + 1
     n = len(src)
     while i < n and (src[i] in _LETTERS or src[i] in _DIGITS):
@@ -222,7 +216,6 @@ def _name_end(src, start):
 
 
 def _insert_implicit_mul(tokens):
-    """2x -> 2*x, 2(x+1) -> 2*(x+1), (x+1)(x-1) -> (x+1)*(x-1). Nothing else."""
     out = []
     for token in tokens:
         if out:
@@ -236,9 +229,6 @@ def _insert_implicit_mul(tokens):
         out.append(token)
     return out
 
-
-# --- parser ----------------------------------------------------------------------
-# Each parse step returns a function of x.
 
 def _binary(op, left, right):
     return lambda x: op(left(x), right(x))
@@ -286,7 +276,7 @@ class _Parser:
         fn = self.parse_add()
         if self.pos != len(self.tokens):
             kind, value = self.peek()
-            if kind in ("num", "ident"):   # two operands side by side: "x x", "x sin(x)", "x 2"
+            if kind in ("num", "ident"):
                 shown = _short("%g" % value if kind == "num" else value)
                 raise ValueError("a * is missing before '%s': write products with *" % shown)
             raise ValueError("unexpected %r" % (value,))
@@ -307,7 +297,6 @@ class _Parser:
         return left
 
     def take_signs(self):
-        """Read a run of leading signs. True when together they make a minus (---x is -x)."""
         negative = False
         while self.peek() in _SIGNS:
             if self.take()[1] == "-":
@@ -320,7 +309,7 @@ class _Parser:
         return _negate(fn) if negative else fn
 
     def parse_power(self):
-        # -3^2 is -(3^2), and a chain groups to the right: 2^3^2 is 2^(3^2), 2^-3^2 is 2^(-(3^2)).
+        # A chain groups to the right: 2^3^2 is 2^(3^2), 2^-3^2 is 2^(-(3^2)).
         bases = [self.parse_postfix()]
         exponent_signs = []    # exponent_signs[i] is the sign in front of bases[i + 1]
         while self.peek() == ("op", "^"):

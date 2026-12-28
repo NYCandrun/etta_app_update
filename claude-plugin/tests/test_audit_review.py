@@ -32,8 +32,6 @@ from test_sync_replay import ReplayCase  # noqa: E402
 from test_sync_replay import at as replay_at  # noqa: E402
 
 
-# --- the folder's lock and temporary files where nothing can be removed -----------------------
-
 # Runs etta.py in a process where the folder refuses every removal ("remove") or every removal
 # and every rename ("remove,rename"), as an append-only or bridged folder does.
 REFUSING = r"""
@@ -98,7 +96,6 @@ class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
 class AFolderThatRemovesNothing(HomeCase):
 
     def refuse_removal(self, only=None):
-        """Refuse os.remove inside the learner's folder, for one file name or for every file."""
         real = os.remove
 
         def refuse(path, *args, **kwargs):
@@ -169,11 +166,7 @@ class AFolderThatRemovesNothing(HomeCase):
         self.assertTrue(os.path.isfile(target))
 
 
-# --- a command refused for the folder's lock has written nothing ------------------------------
-
 class ProjectCase(CliCase):
-    """A learner on the shipped curriculum with one project open and its brief written."""
-
     def open_project(self, pid):
         self.placed()
         state = self.state()
@@ -237,7 +230,6 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
                          ["BRIEF.md", "evaluation-2026-12-21.json", "feedback-2026-12-21.md"])
         self.assertEqual(self.state()["projects"][pid]["attempts"], 1)
 
-
     def test_a_finished_lessons_page_is_not_replaced(self):
         self.placed()
         concept = test_cli.FIRST
@@ -299,7 +291,6 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.addCleanup(HomeCase._restore_now, previous)
 
     def during(self, first, second, now="2026-12-21T16:00:00Z"):
-        """Returns (the first command's reply, the second's reply)."""
         seen = {}
         real_load = store.load
 
@@ -352,8 +343,8 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.placed()
         quiz = standard_quiz("A")
         self.submitted(quiz)
-        kind_one = self.write("kind.json", judgments_for(quiz, ("q2",)))            # 9 of 10
-        strict_one = self.write("strict.json", judgments_for(quiz, ("q2", "q8")))   # 8 of 10
+        kind_one = self.write("kind.json", judgments_for(quiz, ("q2",)))
+        strict_one = self.write("strict.json", judgments_for(quiz, ("q2", "q8")))
         recorded, _ = self.during(("quiz", "record", "--file", kind_one), ("quiz", "record", "--file", strict_one))
         self.assertEqual(recorded["score"]["correct"], 9)
         event, = self.events("quiz_record")
@@ -461,8 +452,6 @@ class TheEarlyCheckWaitsAsTheSaveDoes(HomeCase):
         self.assertIn("wait a minute", error.fix)
 
 
-# --- an import of an export made across a hole in the history ---------------------------------
-
 class AnImportAcrossAHoleInTheHistory(CliCase):
 
     def events(self, home):
@@ -507,7 +496,6 @@ class AnImportAcrossAHoleInTheHistory(CliCase):
         self.assertIs(rebuilt["identical"], True, rebuilt)
         self.etta("set", "days_per_week", "3", home=fresh, now="2026-12-21T17:08:00Z")
         self.assertIs(self.etta("rebuild", home=fresh, now="2026-12-21T17:09:00Z")["identical"], True)
-        # With every snapshot lost, the history alone gives the same record.
         kept = self.state(fresh)
         for name in ("state.json", "state.json.bak"):
             os.remove(os.path.join(fresh, name))
@@ -530,8 +518,6 @@ class AnImportAcrossAHoleInTheHistory(CliCase):
         self.assertFalse(event.get("full"))
         self.assertIs(self.etta("rebuild", home=fresh, now="2026-12-21T17:07:00Z")["identical"], True)
 
-
-# --- a project's given data are made once ------------------------------------------------------
 
 def instructions(*parts):
     with open(os.path.join(*parts), encoding="utf-8") as handle:
@@ -573,14 +559,10 @@ class GivenDataAreMadeOnce(ProjectCase):
         self.assertIn("unless they were made in an earlier sitting", command)
 
 
-# --- the replay of a sitting: a differing regrade, and a setting changed twice ----------------
-
 SHARED_QUIZ_ON = "alg_008"      # open in the replay tests' small curriculum, not yet quizzed
 
 
 class ARegradeBothDevicesMade(ReplayCase):
-    """Both devices hold one quiz with its free response (q8) scored 0; each regrades it."""
-
     def both_regrade(self, mine, other):
         quiz_id = self.other.quiz(replay_at(31), SHARED_QUIZ_ON, standard_quiz("RV"), wrong=("q8",))
         shutil.rmtree(self.mine.home)
@@ -673,8 +655,6 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
         self.assertEqual(reply["already"], 1)
 
 
-# --- a file left on its device because of its name is named by `sync status` ------------------
-
 @unittest.skipIf(os.name == "nt", "a file name cannot hold a backslash on Windows")
 class AFileWhoseNameCannotBeCarried(LinkedTest):
     in_process = False
@@ -716,8 +696,6 @@ class AFileWhoseNameCannotBeCarried(LinkedTest):
         for item in status["kept_here"]:
             self.assertTrue(item["reason"])
 
-
-# --- the answer checker and the check for a repeated question ---------------------------------
 
 def compare(answer, *accepted):
     return mathq.compare(answer, list(accepted))
@@ -820,8 +798,6 @@ class QuestionsThatDifferInTheCaseOfASymbol(CliCase):
                 self.assertEqual(tree(self.home), before)
 
 
-# --- project feedback that is cut to fit says so ------------------------------------------------
-
 class FeedbackCutToFit(ProjectCase):
 
     PID = "alg_proj_03"
@@ -875,16 +851,12 @@ class FeedbackCutToFit(ProjectCase):
                          "extras.md and project-reviewer.md state these two limits")
 
 
-# --- an axis whose tick labels repeat is reported -----------------------------------------------
-
 def line_chart(points, **more):
     return dict({"kind": "line", "title": "Readings", "xlabel": "trial", "ylabel": "value",
                  "data": [{"label": "measured", "points": points}]}, **more)
 
 
 class RepeatedTickLabels(CliCase):
-    """Raw large or tiny values over a narrow span: the labels hold at most four digits."""
-
     def chart(self, spec):
         return self.etta("chart", "--file", self.write("chart.json", spec), "--name", "readings")
 
@@ -945,8 +917,6 @@ class RepeatedTickLabels(CliCase):
         self.assertIn("difference from a base value", charts)
 
 
-# --- a mixed sheet offered under a minutes override and the sheet that is planned --------------
-
 class TheMixedSheetThatIsPlanned(CliCase):
     """`quiz plan` sizes the sheet for the daily goal, whatever time `session` was given."""
 
@@ -974,8 +944,6 @@ class TheMixedSheetThatIsPlanned(CliCase):
         self.assertEqual((len(offered), len(planned)), (3, 4))
         self.assertEqual(planned[:3], offered)
 
-# --- a relabel, and the next correction of that quiz ---------------------------------------------
-
 RELABEL = {"basis": "relabel", "error_pattern": "corrected_error", "reason": "looked at the work again"}
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 
@@ -991,7 +959,6 @@ class ARelabelThenCorrections(CliCase):
     CONCEPT = "alg_001"
 
     def sat(self, labels):
-        """A standard quiz with the questions in `labels` answered wrongly. Returns its id."""
         self.placed()
         quiz = choice_quiz("UT", 10, transfers=2)
         self.etta("quiz", "new", "--accept-warnings",
@@ -1015,7 +982,6 @@ class ARelabelThenCorrections(CliCase):
             json.dump(record, handle, ensure_ascii=False, indent=1)
 
     def relabel_leaving_the_records_copy(self, quiz_id, qid, minute, concept=None):
-        """Relabel, and check that the record's copy of the row keeps the first label while the row has the new one."""
         def part(record):
             return record["per_concept"][concept] if concept else record
         before = self.record(quiz_id)
@@ -1029,7 +995,6 @@ class ARelabelThenCorrections(CliCase):
         return seen(self.state()["concepts"][concept or self.CONCEPT].get("mistakes", []))
 
     def named(self, concept=None):
-        """[(pattern, source)] for every quiz answer behind the concept's kept mistakes."""
         return [(mistake.get("pattern"), source)
                 for mistake in self.state()["concepts"][concept or self.CONCEPT].get("mistakes", [])
                 for source in store.mistake_sources(mistake)]
@@ -1067,8 +1032,6 @@ class ARelabelThenCorrections(CliCase):
         self.assertHealthy()
 
     def test_the_quizs_mistakes_are_found_on_the_row_whatever_the_records_copy_says_of_them(self):
-        """The record's copy is put back by hand as the first grading left it, with all four mistakes under one label.
-        The corrections still find the quiz's answers, because the row names them."""
         quiz_id = self.sat({"q7": "same_error", "q8": "same_error", "q9": "same_error", "q10": "same_error"})
         first = self.record(quiz_id)["after"]["mistakes"]
         self.assertEqual(seen(first), [("same_error", 4)])
@@ -1115,7 +1078,6 @@ class ARelabelThenCorrections(CliCase):
         self.assertEqual(self.kept(second), [("same_error", 1)], "another concept's part is left alone")
         self.assertHealthy()
 
-# --- two paths the tutor walks that only library tests covered ----------------------------------
 
 class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
 
@@ -1152,8 +1114,6 @@ class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
 
 
 class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
-    """The set-aside sitting can be neither replayed nor written as a sitting file."""
-
     NOTE = test_audit_sync.UnlinkKeepsSetAsideWorkTest.NOTE
     setUp = test_audit_sync.UnlinkKeepsSetAsideWorkTest.setUp
     at = staticmethod(test_audit_sync.UnlinkKeepsSetAsideWorkTest.at)
@@ -1196,8 +1156,6 @@ class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
         self.assertIn("was not unlinked", refused["message"])
         self.assertEqual(test_audit_sync.snapshot(self.home), before)
 
-
-# --- what a replay carries of a relabel, said as it is ------------------------------------------
 
 class WhatAReplayCarriesOfARelabel(unittest.TestCase):
 

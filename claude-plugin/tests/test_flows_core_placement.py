@@ -21,18 +21,15 @@ from ettalib import brief, placement, quizflow, session, store
 from ettalib.errors import EttaError
 
 LADDER = ["alg_002", "alg_004", "alg_006", "alg_009"]
-PRECALC = "precalc_001"     # counts from rung 3 and also vouches for the Functions module
-TRIG = "trig_002"           # counts from rung 2
+PRECALC = "precalc_001"
+TRIG = "trig_002"
 
-# What the ladder alone seeds at each rung: algebra from the start, in order.
 LADDER_SEEDS = {0: set(), 1: ids(1, 2), 2: ids(1, 4), 3: ids(1, 6), 4: ids(1, 10)}
-# What a side probe adds on top, by rung (worked out by hand from the small curriculum).
 PRECALC_ADDS = {3: {"alg_011", PRECALC}, 4: {"alg_011", PRECALC}}
 TRIG_ADDS = {2: {"trig_001", TRIG}, 3: {"trig_001", TRIG}, 4: {"trig_001", TRIG}}
 
 
 def results_for(rung, precalc=False, trig=False, ladder=None, sides=None):
-    """Answers of a learner who passes the first `rung` ladder probes and the named side probes."""
     ladder = LADDER if ladder is None else ladder
     sides = [PRECALC, TRIG] if sides is None else sides
     correct = set(ladder[:rung])
@@ -53,7 +50,6 @@ def expected_seeds(rung, precalc, trig):
 
 
 def placed_row(by="placement"):
-    """A row the placement check placed (`by` "testout" for a capstone test-out's subject credit)."""
     return {"seeded": True, "seeded_by": by, "mastery": C.SEED_MASTERY, "last_correct": "2026-12-21",
             "due": days_from_today(C.SEED_REVIEW_DAYS)}
 
@@ -79,8 +75,6 @@ class ProbeTests(HomeCase):
 
 
 def assert_session_offers_reachable_work(test, state, cur, seeds):
-    """No placed concept is offered as new work, and every new item has its prerequisites held. A check of a placed
-    concept is allowed."""
     plan = session.build(state, cur, TODAY, minutes=60)
     test.assertEqual(plan["mode"], "normal")
     test.assertTrue(plan["queue"])
@@ -109,7 +103,7 @@ class ApplyResultTests(HomeCase):
             for precalc in (False, True):
                 for trig in (False, True):
                     with self.subTest(rung=rung, precalc=precalc, trig=trig):
-                        self.setUp()    # a fresh home for each outcome
+                        self.setUp()
                         state = self.new_state(placed=False)
                         out = placement.apply_result(self.home, state, self.cur,
                                                      results_for(rung, precalc, trig), NOW)
@@ -137,7 +131,6 @@ class ApplyResultTests(HomeCase):
         correct = rung + sides_correct
         self.assertEqual((out["correct"], out["total"], out["rung"], out["seeded"]),
                          (correct, 6, rung, len(want)))
-        # When the first new concept builds on a placed one, a check of the placed one comes first.
         queue = session.build(state, self.cur, TODAY)["queue"]
         self.assertEqual(out["start"], next(item for item in queue if item["kind"] != "check"))
         if queue[0]["kind"] == "check":
@@ -172,7 +165,6 @@ class ApplyResultTests(HomeCase):
         self.assertEqual(state["onboarding"]["placement"]["passed"], ["alg_002", "alg_004", PRECALC, TRIG])
 
     def missing(self, *wrong):
-        """The state and the reply after every probe but these was answered right."""
         self.setUp()
         state = self.new_state(placed=False)
         answers = [{"concept_id": probe, "correct": probe not in wrong} for probe in LADDER + [PRECALC, TRIG]]
@@ -250,9 +242,9 @@ class ApplyResultTests(HomeCase):
     def test_contradicting_or_unknown_entries_cannot_raise_the_placement(self):
         state = self.new_state(placed=False)
         answers = [{"concept_id": "alg_002", "correct": True},
-                   {"concept_id": "alg_002", "correct": False},     # same probe twice, once wrong
+                   {"concept_id": "alg_002", "correct": False},
                    {"concept_id": "alg_004", "correct": True},
-                   {"concept_id": "qm_030", "correct": True},       # not a probe
+                   {"concept_id": "qm_030", "correct": True},
                    "junk", None]
         out = placement.apply_result(self.home, state, self.cur, answers, NOW)
         self.assertEqual((out["correct"], out["total"], out["rung"], out["seeded"]), (1, 6, 0, 0))
@@ -291,7 +283,6 @@ class ApplyResultTests(HomeCase):
                 self.assertFalse(set(queued) & ids(1, 4))
 
     def test_local_date_follows_the_learner_utc_offset(self):
-        # 15:00 UTC is already the 22nd at UTC+10
         state = self.new_state(placed=False, settings={"utc_offset_minutes": 600})
         placement.apply_result(self.home, state, self.cur, results_for(1), NOW)
         self.assertEqual(state["onboarding"]["placement"]["date"], "2026-12-22")
@@ -300,8 +291,6 @@ class ApplyResultTests(HomeCase):
 
 
 class LatePlacementTests(HomeCase):
-    """A placement taken after a skip, or after an import, only adds seeds."""
-
     def test_placement_after_a_skip_adds_seeds_and_is_then_final(self):
         state = self.new_state(placed=False)
         placement.skip(self.home, state, self.cur, NOW)
@@ -404,8 +393,6 @@ class AlreadyPlacedTests(HomeCase):
 
 
 class SkipAfterATestoutTests(HomeCase):
-    """A learner who passed a capstone test-out before onboarding finished keeps what it placed."""
-
     def pass_the_algebra_capstone_testout(self, state):
         quiz = choice_quiz("Capstone", C.QUIZ_KINDS["testout"][0], 2)
         quizflow.new(self.home, state, self.cur, "alg_012", "testout", quiz, NOW)
@@ -428,7 +415,7 @@ class SkipAfterATestoutTests(HomeCase):
 
     def test_skip_reports_how_many_concepts_a_testout_already_placed(self):
         state = self.new_state(placed=False)
-        placement.credit_subject(state, self.cur, "alg_012", TODAY)     # eleven algebra concepts
+        placement.credit_subject(state, self.cur, "alg_012", TODAY)
         out = placement.skip(self.home, state, self.cur, NOW)
         self.assertTrue(out["say"].startswith("Placement skipped; 11 concepts are already placed from your test-out."),
                         out["say"])
@@ -470,7 +457,7 @@ class PlacedTests(unittest.TestCase):
 
 
 class CreditSubjectTests(HomeCase):
-    TRIG_CREDIT = ids(1, 4, "trig") | ids(1, 12)     # the subject (not its capstone) and all of algebra
+    TRIG_CREDIT = ids(1, 4, "trig") | ids(1, 12)
 
     def test_a_capstone_credits_its_subject_and_everything_beneath_it(self):
         state = self.new_state()
@@ -530,7 +517,7 @@ class CreditSubjectTests(HomeCase):
         store.set_row(state, "alg_012", row)
         self.assertEqual(set(placement.subject_credit_ids(state, self.cur, "trig_005")),
                          ids(1, 4, "trig") | ids(1, 8), "what trigonometry builds on, and no more")
-        quizzed(state, "alg_012", mastery=0.9)      # passed since
+        quizzed(state, "alg_012", mastery=0.9)
         self.assertIn("alg_011", placement.subject_credit_ids(state, self.cur, "trig_005"))
 
     def test_crediting_twice_adds_nothing(self):
@@ -571,7 +558,6 @@ class OneWriterOfTheMarkTests(HomeCase):
         state = self.new_state(placed=False)
         placement.credit_subject(state, self.cur, "alg_012", TODAY, by="q-20261221-150000-alg_012")
         self.assertEqual({row["seeded_by"] for row in state["concepts"].values()}, {"q-20261221-150000-alg_012"})
-        # Without `by`, as older rows were written.
         older = {"concepts": {}}
         placement.credit_subject(older, self.cur, "alg_012", TODAY)
         self.assertEqual({row["seeded_by"] for row in older["concepts"].values()}, {placement.BY_TESTOUT})
@@ -607,7 +593,7 @@ class PlacementDataTests(HomeCase):
 
     def test_except_leaves_out_concepts_the_probe_gives_no_evidence_for(self):
         data = small_placement()
-        data["ladder"][3]["except"] = ["alg_010"]        # in Quadratics, but alg_009 does not need it
+        data["ladder"][3]["except"] = ["alg_010"]
         cur = self.custom(data)
         state = self.new_state(placed=False)
         out = placement.apply_result(self.home, state, cur, results_for(4), NOW)
@@ -617,7 +603,7 @@ class PlacementDataTests(HomeCase):
 
     def test_except_never_removes_what_the_probe_itself_rests_on(self):
         data = small_placement()
-        data["ladder"][3]["except"] = ["alg_007"]        # alg_009 needs it, so it stays
+        data["ladder"][3]["except"] = ["alg_007"]
         state = self.new_state(placed=False)
         placement.apply_result(self.home, state, self.custom(data), results_for(4), NOW)
         self.assertIn("alg_007", state["concepts"])
@@ -681,7 +667,6 @@ class ShippedPlacementTests(HomeCase):
             self.assertTrue(session.held(state, self.cur, pid, TODAY), pid)
 
     def vouched(self, probe):
-        """What one passed probe vouches for: its modules minus the exceptions, the probe and all its prerequisites."""
         plan = placement._plan(self.cur)
         step = next(s for s in plan["ladder"] + plan["side"] if s["probe"] == probe)
         return placement._seeds_for(self.cur, step)
@@ -770,7 +755,6 @@ class ShippedPlacementTests(HomeCase):
         self.assertGreater(out["by_domain"]["thermodynamics"], 0)
         self.assertFalse([cid for cid in self.cur.domain_concepts("thermodynamics")
                           if cid != capstone and not store.row(state, cid)["seeded"]])
-        # Being quizzed is not enough: the later topic has to be complete.
         waits = [cid for cid in self.cur.ancestors(capstone) if self.cur.domain(cid) == "quantum_mechanics"]
         quizzed(state, waits[0], mastery=0.5)
         self.assertIn(capstone, placement.subject_left_out(self.cur, capstone, state)["ids"])

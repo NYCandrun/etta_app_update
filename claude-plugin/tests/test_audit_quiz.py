@@ -20,7 +20,6 @@ PREREQUISITES = ["alg_001", "alg_002", "alg_003", "alg_005", "alg_006", "alg_007
 
 
 def tree(home):
-    """{path: bytes} of every file under the learner's folder."""
     found = {}
     for folder, _dirs, names in os.walk(home):
         for name in names:
@@ -31,8 +30,6 @@ def tree(home):
 
 
 class AuditCase(QuizCase):
-    """QuizCase with the curriculum as an attribute, so a class can use the shipped one."""
-
     cur = CUR
 
     def new(self, cid=FIRST, kind="standard", quiz=None, now=START):
@@ -73,8 +70,6 @@ class AuditCase(QuizCase):
     def placed_ids(self):
         return sorted(cid for cid in self.state.get("concepts") or {} if self.row(cid)["seeded"])
 
-
-# --- a passed test-out on a capstone left for later keeps the sitting ----------------------
 
 class CapstoneLeftForLater(AuditCase):
     """The shipped curriculum's thermodynamics capstone needs quantum mechanics, so a pass on its test-out credits
@@ -155,7 +150,7 @@ class CapstoneLeftForLater(AuditCase):
     def test_a_pass_recorded_before_the_sitting_was_kept_can_still_be_amended(self):
         passed = self.sit_testout(self.capstone, "TH", wrong=("q1",))
         row = self.row(self.capstone)
-        for field in ("testouts", "last_testout", "quiz_ids"):      # the row as the earlier engine left it
+        for field in ("testouts", "last_testout", "quiz_ids"):
             row.pop(field, None)
         store.set_row(self.state, self.capstone, row)
         store.commit(self.home, self.state, "test_setup", {}, later(minutes=5))
@@ -177,8 +172,6 @@ class CapstoneLeftForLater(AuditCase):
         for key in ("credited", "seeded", "subject_credit", "left_for_later"):
             self.assertNotIn(key, record)
 
-
-# --- a leftover copy of a failed test-out cannot be recorded twice ---------------------------
 
 class LeftoverTestOut(AuditCase):
 
@@ -206,7 +199,6 @@ class LeftoverTestOut(AuditCase):
         self.assertFalse(self.exists("pending/quiz.json"))
 
     def test_a_leftover_copy_of_a_recorded_quiz_is_named_as_one_and_keeps_its_figure(self):
-        # The quiz is recorded, but its copy in progress was never removed: the process ended just after the save.
         quiz = standard_quiz("F")
         quiz[0] = dict(mc("What is the slope of the line shown?"),
                        chart={"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]})
@@ -243,15 +235,13 @@ class LeftoverTestOut(AuditCase):
         self.assertEqual(len(self.events("testout_failed")), 2)
 
 
-# --- only the newest test-out on a concept can be amended -------------------------------------
-
 class AmendAnOlderTestOut(AuditCase):
 
     def setUp(self):
         super().setUp()
-        self.older = self.sit_testout(TESTOUT_TARGET, "T", wrong=("q1", "q2", "q3"))              # 7 of 10
+        self.older = self.sit_testout(TESTOUT_TARGET, "T", wrong=("q1", "q2", "q3"))
         self.newer = self.sit_testout(TESTOUT_TARGET, "T again 44", wrong=("q1", "q2", "q3", "q4"),
-                                  now=later(days=1))                                           # 6 of 10
+                                  now=later(days=1))
         self.assertEqual(self.row(TESTOUT_TARGET)["attempts"], 0)
 
     def test_the_older_failed_test_out_is_closed(self):
@@ -268,8 +258,6 @@ class AmendAnOlderTestOut(AuditCase):
         self.assertEqual(reply["seeded"], len(PREREQUISITES))
         self.assertEqual(self.row(TESTOUT_TARGET)["last_quiz"], self.newer["quiz_id"])
 
-
-# --- a test-out places only what the learner has not started ---------------------------------
 
 class BegunLessonIsNotPlaced(AuditCase):
 
@@ -331,11 +319,7 @@ class BegunLessonIsNotPlaced(AuditCase):
         self.assertNotIn("1 earlier concepts", reply["say"])
 
 
-# --- a passed test-out amended into a fail takes its placements back -------------------------
-
 class PassAmendedIntoAFail(AuditCase):
-    """Eight of ten is a bare pass; with one right answer set aside as a repeat, seven of nine is under it."""
-
     def setUp(self):
         super().setUp()
         self.passed = self.sit_testout(TESTOUT_TARGET, "T", wrong=("q9", "q10"))
@@ -416,7 +400,6 @@ class PassAmendedIntoAFail(AuditCase):
         kept = self.row("alg_008")
         reply = self.lower()
         self.assertEqual(reply["taken_back"], {"n": 6, "kept": 1})
-        # The row no longer names the test-out that placed it, which has now failed.
         self.assertEqual(kept.pop("seeded_by"), self.quiz_id)
         self.assertEqual(self.row("alg_008"), kept)
         self.assertEqual(self.placed_ids(), ["alg_008"])
@@ -512,7 +495,6 @@ class SubjectPassAmendedIntoAFail(AuditCase):
                       "placed are no longer placed.", reply["say"])
         placed = [cid for cid in self.state["concepts"] if self.row(cid)["seeded"]]
         self.assertEqual(placed, [])
-        # Left: the capstone's own row and the mistakes its tagged questions showed.
         self.assertEqual(sorted(self.state["concepts"]), sorted([CAPSTONE] + tagged))
         for cid in tagged:
             row = self.row(cid)
@@ -550,8 +532,6 @@ class SubjectPassAmendedIntoAFail(AuditCase):
         text = quizflow._say_taken_back("7 of 9 right", "Algebra Capstone", 80, {"n": 0, "kept": 0})
         self.assertTrue(text.endswith("Algebra Capstone goes back to where it was before the test-out."), text)
 
-
-# --- the same through the command line, on the shipped curriculum ----------------------------
 
 class ThroughTheCommandLine(cli_support.CliCase):
 
@@ -627,11 +607,9 @@ class AnEarlierCopyOfARecordedQuiz(cli_support.CliCase):
         self.assertIn("quiz discard", pending["next_step"])
 
 
-# --- replay on another device gives the same result -----------------------------------------
-
 class ReplayOfATakenBackPass(replay_support.ReplayCase):
-    """A sitting set aside on one device holds a passed test-out and the correction that made it a fail; it is
-    replayed onto the newer record. An older engine left what the pass credited in the quiz record."""
+    """A passed test-out that a correction made a fail, replayed onto the newer record. An older engine left what
+    the pass credited in the quiz record."""
 
     def run_case(self, as_before_the_fix):
         at = replay_support.at

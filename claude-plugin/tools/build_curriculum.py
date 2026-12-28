@@ -44,7 +44,6 @@ CONCEPT_FIELDS = ("id", "title", "prerequisites", "learning_objectives",
                   "error_patterns", "difficulty_tier")
 CONCEPT_OPTIONAL = ("kind",)
 PROJECT_FIELDS = ("id", "title", "description", "required_concepts", "learning_objectives")
-# Fields for an author's remarks, which the build leaves out. Any other unknown field stops the build.
 SOURCE_ONLY_FIELDS = ("notes",)
 
 OBJECTIVES_PER_CONCEPT = 3
@@ -84,8 +83,7 @@ class BuildError(Exception):
 # --- reading the source --------------------------------------------------------
 
 def _pick(record, fields, where, optional=(), dropped=None):
-    """A copy of `record` holding exactly `fields` (then any `optional` ones present and not null), in that
-    order. The source-only names are left out and added to `dropped`; any other name is refused."""
+    """The source-only names are left out and added to `dropped`; any other name is refused."""
     if not isinstance(record, dict):
         raise BuildError(["%s is not an object" % where])
     missing = [field for field in fields if field not in record]
@@ -132,7 +130,6 @@ def convert_domain(source, where, dropped=None):
 
 
 def read_source(src_dir, dropped=None):
-    """The converted domain records, in DOMAIN_ORDER. Source-only names are added to `dropped` (a set)."""
     domain_files = []
     for name in constants.DOMAIN_ORDER:
         path = os.path.join(src_dir, name + ".json")
@@ -147,8 +144,6 @@ def read_source(src_dir, dropped=None):
         domain_files.append(data)
     return domain_files
 
-
-# --- the authoring conventions ------------------------------------------------------
 
 def convention_problems(domain_files):
     """Reasons a concept breaks the authoring conventions, which ask for more than ettalib.curriculum.check
@@ -261,7 +256,6 @@ def _step_shape_problems(label, step, graph, ladder_length, side):
 
 
 def _own_seeds(step, graph):
-    """(the concepts one step seeds on its own, {concept: why it is seeded, for the error messages})."""
     reason = {}
     excepted = set(step.get("except") or [])
     for module_id in step.get("seed_modules") or []:
@@ -276,7 +270,6 @@ def _own_seeds(step, graph):
 
 
 def _except_problems(label, step, graph, seeded):
-    """Each "except" id must be a concept inside the step's modules that no seeded concept depends on."""
     problems = []
     probe = step["probe"]
     in_modules = set()
@@ -303,8 +296,7 @@ def _except_problems(label, step, graph, seeded):
 
 
 def _closure_problems(label, own, reason, seeded, neither, graph, skip_missing=()):
-    """Concepts this step seeds whose prerequisite is not in `seeded`. `neither` names, for the message,
-    the steps that do not seed it."""
+    """`neither` names, for the message, the steps that do not seed the prerequisite."""
     problems = []
     order = list(graph.concepts)
     for cid in sorted(own, key=order.index):
@@ -320,8 +312,8 @@ def _closure_problems(label, own, reason, seeded, neither, graph, skip_missing=(
 
 
 def placement_problems(placement, index):
-    """Reasons the placement table does not fit this curriculum. The concepts seeded by a step and by
-    the ladder steps before it must include every prerequisite of those concepts."""
+    """Reasons the placement table does not fit the curriculum. The concepts seeded by a step, together with the
+    ladder steps before it (for a side probe, those up to its min_rung), must include all their prerequisites."""
     graph = _Graph(index)
     problems = []
     try:
@@ -372,7 +364,6 @@ def placement_problems(placement, index):
 # --- subject links ------------------------------------------------------------------
 
 def _subjects_used(index, name):
-    """The other subjects whose concepts `name`'s concepts list as prerequisites."""
     used = []
     for entry in index["concepts"].values():
         if entry["d"] != name:
@@ -412,7 +403,6 @@ def subject_problems(index):
 
 
 def subject_notes(index):
-    """Subjects whose concepts build on a LATER subject, which is allowed."""
     order = list(constants.DOMAIN_ORDER)
     notes = []
     for name in order:
@@ -457,8 +447,7 @@ def course_hash(out_dir=DEFAULT_OUT):
 
 
 def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
-    """Convert, validate, then write. Returns {path written: size in bytes}. `out_dir` is the curriculum
-    folder; placement.json goes beside it. Remarks for the author are added to `notes`, a list."""
+    """`out_dir` is the curriculum folder; placement.json goes beside it."""
     out_dir = os.path.abspath(out_dir)
     data_dir = os.path.dirname(out_dir)
     dropped = set()

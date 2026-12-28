@@ -13,7 +13,6 @@ FIXED_DATE = (2031, 3, 3, 15, 0, 0)
 
 
 def read(path):
-    """(manifest, {member name: bytes}) of an export zip. The manifest is not among the members."""
     with zipfile.ZipFile(path) as archive:
         members = dict((info.filename, archive.read(info)) for info in archive.infolist())
     manifest = json.loads(members.pop(MANIFEST).decode("utf-8"))
@@ -21,9 +20,8 @@ def read(path):
 
 
 def write(path, manifest, members, first=None, flags=None, methods=None, order=None, twice=None):
-    """Write a zip. `manifest` (a dictionary, bytes written as they are, or None for no manifest) goes first unless
-    `first` names another member. `flags` maps a member name to flag bits to set (bit 1 marks it as encrypted),
-    `methods` to a compression method; `twice` names a member to write a second time."""
+    """`manifest` (a dictionary, bytes written as they are, or None for no manifest) goes first unless `first` names
+    another member."""
     names = list(order or sorted(members))
     if first:
         names.remove(first)

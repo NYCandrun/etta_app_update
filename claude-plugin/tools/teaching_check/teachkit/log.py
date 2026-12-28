@@ -22,10 +22,7 @@ ENGINE_FILE = "etta.py"
 RUNS_ENGINE = re.compile(r"python[\d.]*[\"']?\s[^|;&]*etta\.py|(?:^|[;&|(\n])\s*[\"']?[^\s;&|]*etta\.py[\"']?(?:\s|$)")
 
 
-# --- reading what the claude command printed ------------------------------------------------
-
 def parse_lines(output):
-    """The JSON objects of a stream-json output; a line that is not one is left out."""
     found = []
     for line in output.splitlines():
         line = line.strip()
@@ -81,11 +78,8 @@ def mark_final(events):
 
 
 def shown(events):
-    """What the learner sees of one turn."""
     return "\n\n".join(event["text"] for event in events if event["kind"] == "text" and event["final"])
 
-
-# --- engine commands ----------------------------------------------------------------------------
 
 class Call(object):
     """One Bash call that runs the engine, taken apart. `problems` lists how it differs from the one plain line the
@@ -155,7 +149,6 @@ class Call(object):
             self.problems.append("--now, which exists for tests")
 
     def _words(self):
-        """The command's name: "open", "quiz new"."""
         if not self.args:
             return ""
         first = self.args[0]
@@ -172,7 +165,6 @@ class Call(object):
         return None
 
     def folders(self):
-        """Every folder the command names to use or to look in, and the one its reply says it used."""
         named = [self.home] if self.home is not None else []
         for number, token in enumerate(self.args):
             if token == "--root" and number + 1 < len(self.args):
@@ -228,8 +220,6 @@ def hidden_engine_calls(events):
             and isinstance((_json_object(event["result"]) or {}).get("ok"), bool)]
 
 
-# --- the files the tutor wrote, and its quizzes ---------------------------------------------------
-
 def file_at(events, path, before):
     """What a file held just before event number `before`, from the tutor's own writes and edits, or None."""
     path, text = os.path.normpath(path), None
@@ -269,7 +259,6 @@ class Quiz(object):
 
 
 def quizzes(events, calls, start_quiz=None):
-    """Every sealed quiz of the run, in order. `start_quiz` was open from the start."""
     found, current = [], None
     if start_quiz:
         current = Quiz(-1, "review", None, start_quiz, None)
@@ -303,12 +292,10 @@ def quizzes(events, calls, start_quiz=None):
 
 
 def plain(text):
-    """The text made easy to compare: lower case, single spaces, straight quotes, no emphasis marks."""
     return " ".join(plain_lines(text).split())
 
 
 def plain_lines(text):
-    """Like `plain`, with line breaks and spaces kept."""
     for curly, straight in (("\u201c", '"'), ("\u201d", '"'), ("\u2018", "'"), ("\u2019", "'")):
         text = text.replace(curly, straight)
     return re.sub(r"[*_`>]", "", text).lower()

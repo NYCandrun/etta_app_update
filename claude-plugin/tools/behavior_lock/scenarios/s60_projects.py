@@ -1,5 +1,3 @@
-"""Projects: the list, the brief, and the tutor's evaluations."""
-
 from lockkit.play import scenario
 from lockkit.quizkit import wrong
 
@@ -13,7 +11,6 @@ GOOD = {"score": 88, "summary": "The model is set up well and the answer is chec
 
 
 def bad_results():
-    """(what is wrong, the result file's content) for each fault a project result can have."""
     return [
         ("not an object", [GOOD]),
         ("no score", dict(GOOD, score=None)),
@@ -68,7 +65,7 @@ def projects(t):
         return
     first = open_now[0]
     t.ok("project", "brief", first)
-    t.ok("project", "brief", first)                                         # again: the same brief
+    t.ok("project", "brief", first)
     for what, content in bad_results():
         t.refused("E_BAD_RESULT", "project", "record", first, "--file", t.write(content, "result%03d.json" % (t.files + 1)))
     t.refused("E_BAD_FILE", "project", "record", first, "--file", t.write("{broken", "broken.json"))

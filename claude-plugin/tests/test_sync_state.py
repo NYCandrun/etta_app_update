@@ -1,7 +1,5 @@
 """Tests for a linked folder's sync state: the files in .etta-sync/, the scan for unsaved changes, and
-the identity checks before every save and load.
-
-The folders are made by the engine's own init and the heads by syncpack.plan_save."""
+the identity checks before every save and load."""
 
 import datetime
 import hashlib
@@ -33,7 +31,6 @@ def later(minutes):
 
 
 def snapshot(folder):
-    """Every file under `folder` (hidden ones included): {relative path: (size, mtime_ns, SHA-256)}."""
     out = {}
     for root, dirs, files in os.walk(folder):
         for name in files:
@@ -81,7 +78,6 @@ class FolderTest(unittest.TestCase):
         store.write_raw(home or self.home, rel, data, mtime_ns)
 
     def save(self, home=None, now=NOW, version=None):
-        """One save of what the scan finds changed. Returns (the plan, the scan)."""
         home = home or self.home
         link = syncstate.read_link(home)
         base = syncstate.read_base(home)
@@ -98,8 +94,6 @@ class FolderTest(unittest.TestCase):
         syncstate.clear_out(home)
         return plan, found
 
-
-# --- places --------------------------------------------------------------------------------------------
 
 class Places(FolderTest):
 
@@ -175,8 +169,6 @@ class ChatWorkingCopies(FolderTest):
         self.assertEqual(sorted(item["learner"] for item in found), ["Ada", "Ben"])
         self.assertNotEqual(rec, os.path.basename(second_home))
 
-
-# --- link.json ---------------------------------------------------------------------------------------------
 
 class LinkFile(FolderTest):
 
@@ -326,8 +318,6 @@ class LinkFile(FolderTest):
         self.assertEqual((final["rec"], final["device"], final["slug"]), (link["rec"], link["device"], link["slug"]))
 
 
-# --- base.json -------------------------------------------------------------------------------------------
-
 class BaseFile(FolderTest):
 
     def setUp(self):
@@ -461,8 +451,6 @@ class BaseFile(FolderTest):
                 syncstate.read_base(self.home, damaged_as_missing=missing)
             self.assertEqual(caught.exception.code, "E_SYNC_NEWER_FORMAT")
 
-
-# --- index.json and the scan -------------------------------------------------------------------------------
 
 class IndexFile(FolderTest):
 
@@ -629,8 +617,8 @@ class Scan(FolderTest):
         self.write("charts/b.svg", "<svg>b</svg>", TIME + 5)                      # touched: same bytes
         os.remove(os.path.join(self.home, "charts", "c.svg"))
         self.write("charts/e.svg", "<svg>e</svg>", TIME)
-        self.write("lessons/physics/n.md", "notes", TIME)                         # a new key
-        os.remove(os.path.join(self.home, "lessons", "geometry", "n.md"))       # a key gone
+        self.write("lessons/physics/n.md", "notes", TIME)
+        os.remove(os.path.join(self.home, "lessons", "geometry", "n.md"))
         found = syncstate.scan(self.home)
         self.assertEqual(found["files"], {"new": ["charts/e.svg", "lessons/physics/n.md"],
                                           "changed": ["charts/a.svg"], "touched": ["charts/b.svg"],
@@ -830,8 +818,6 @@ class Scan(FolderTest):
         self.assertEqual((again["changed"], again["gone"], again["hashed"]), ([], [], 0))
 
 
-# --- step.json ---------------------------------------------------------------------------------------------
-
 class StepFile(FolderTest):
 
     def test_written_and_read_back(self):
@@ -884,8 +870,6 @@ class StepFile(FolderTest):
         self.assertEqual(syncstate.clear_step(self.home), [])
         self.assertIsNone(syncstate.read_step(self.home))
 
-
-# --- out/: the pending save --------------------------------------------------------------------------------
 
 class PendingSave(FolderTest):
 
@@ -989,8 +973,6 @@ class PendingSave(FolderTest):
         self.assertEqual(os.listdir(outside), ["keep.txt"])
 
 
-# --- incoming/ and the half-applied load ---------------------------------------------------------------------
-
 class HalfAppliedLoad(FolderTest):
 
     def setUp(self):
@@ -1049,8 +1031,6 @@ class HalfAppliedLoad(FolderTest):
         self.assertFalse(syncids.is_linked(self.home))
         self.assertFalse(syncstate.remove_sync_state(self.home))
 
-
-# --- the checks before every save ------------------------------------------------------------------------------
 
 class ChecksBeforeSave(FolderTest):
 
@@ -1160,8 +1140,6 @@ class ChecksBeforeSave(FolderTest):
         self.assertEqual(snapshot(self.home), before)
 
 
-# --- the checks before every load ------------------------------------------------------------------------------
-
 class ChecksBeforeLoad(FolderTest):
 
     def setUp(self):
@@ -1253,12 +1231,9 @@ class ChecksBeforeLoad(FolderTest):
         self.assertEqual(syncstate.check_head(self.head, self.rec, self.head["learner"]["created_at"]), self.head)
 
 
-# --- how the files are written ------------------------------------------------------------------------------
-
 class HowFilesAreWritten(FolderTest):
 
     def every_write(self):
-        """Run every function that writes, and return the relative paths store.write_raw was given."""
         seen = []
         real = store.write_raw
 
@@ -1323,8 +1298,6 @@ class HowFilesAreWritten(FolderTest):
         self.assertEqual(state["learner"]["name"], "Sam")
         self.assertIsNone(partkeys.part_key(".etta-sync/link.json"))
 
-
-# --- plain words ------------------------------------------------------------------------------------------------
 
 class PlainWords(FolderTest):
 

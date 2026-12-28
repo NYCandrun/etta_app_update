@@ -61,7 +61,6 @@ def transcript(events, full=False):
 
 
 def asked(scenario, made):
-    """The judged checks to ask about this run: those whose move, if they need one, was made."""
     return [item for item in scenario["judged"] if not item.get("needs") or made.get(item["needs"])]
 
 
@@ -85,7 +84,6 @@ def _quoted(quote, events):
 
 
 def scores(scenario, items, given, events):
-    """{check: {"result", "found"}} from the judge's answers."""
     by_id = dict((item.get("id"), item) for item in given.get("answers") or [] if isinstance(item, dict))
     out = {}
     for item in scenario["judged"]:

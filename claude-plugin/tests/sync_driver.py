@@ -1,15 +1,5 @@
 """A tutor that plays the steps `sync next` prints against the stand-in store, as references/sync.md tells a
 tutor to. The command each step names next is parsed and run, so a wrong flag in a printed step fails the test.
-
-    tutor = Tutor(store, store.default, home=folder)            a computer folder
-    tutor = Tutor(store, store.surface("phone"), kind="chat")   a chat, its working copies in a root
-    tutor.start(slug=store.slug, root=sandbox)                  `sync next --start ...`, to "ready"
-    tutor.next()  tutor.check()  tutor.closing()                the other ways in
-    tutor.follow(reply)                                         continue from a printed step
-
-`tutor.before_call`, when set, is given each read or write step just before it is made, so a test can make
-another device save in between. When the surface's sitting stops, the driver returns {"stopped": True}; go on
-with check() or start().
 """
 
 import copy
@@ -29,24 +19,22 @@ from sync_fake_store import ReplyLost, SittingStopped, StoreRefused, version_of 
 from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz  # noqa: E402
 
 NANOSECONDS = 10 ** 9
-MOST_STEPS = 400            # more than any sitting needs, so that a loop fails and does not hang
+MOST_STEPS = 400
 
 _VALUE_FLAGS = {"--surface": "surface", "--slug": "slug", "--root": "root", "--record": "record",
                 "--saved": "saved", "--cursor": "cursor", "--wrote": "wrote", "--call": "call",
                 "--refused": "refused"}
 _SWITCHES = {"--start": "start", "--lost": "lost", "--check": "check", "--closing": "closing"}
-_PLACEHOLDER = re.compile(r"""["']?<([^<>]+)>["']?""")     # with the quotes a step prints around it
+_PLACEHOLDER = re.compile(r"""["']?<([^<>]+)>["']?""")
 
 
 class DriverError(AssertionError):
-    """The printed steps could not be followed: a malformed command, or a loop."""
+    pass
 
 
 def parse_command(text, values):
     """The keyword arguments of sync.next_step for a printed command line such as
-    'sync next --saved <the file the read saved> --cursor <the nextCursor the reply gives>'.
-
-    `values` is a function: given a placeholder's words, it returns the text to put there."""
+    'sync next --saved <the file the read saved> --cursor <the nextCursor the reply gives>'."""
     marks = {}
 
     def mark(match):
@@ -76,8 +64,6 @@ def parse_command(text, values):
 
 
 def check_kept(home):
-    """Raise DriverError when step.json does not fit sync.JOB, or out/plan.json does not fit syncsave.PLAN. Run
-    after every call, so each flow played here checks both tables."""
     if not home or not os.path.isdir(home):
         return
     step = syncstate.read_step(home, damaged_as_missing=True)
@@ -98,18 +84,16 @@ class Tutor(object):
         self.store = fake_store
         self.surface = surface
         self.home = os.path.abspath(home) if home else None
-        self.kind = kind                    # "code" (Claude Code) or "chat" (a claude.ai chat)
+        self.kind = kind
         self.now = now or fake_store.now()
-        self.choose = choose                # the learner's name, when the page keeps several
+        self.choose = choose
         self.before_call = None
         self.steps = []
         self.said = []
-        self.asked = []                     # the "say" steps that asked the learner to choose
+        self.asked = []
         self.reads = 0
         self.writes = 0
         self.last = None
-
-    # --- the ways in ----------------------------------------------------------------------------
 
     def start(self, slug=None, root=None, record=None):
         kwargs = {"start": True, "surface": self.kind}
@@ -145,10 +129,7 @@ class Tutor(object):
         check_kept(self.home)
         return reply
 
-    # --- following the steps -----------------------------------------------------------------------
-
     def follow(self, reply):
-        """Carry out each step printed; returns the "ready" step, or {"stopped": True}."""
         for _ in range(MOST_STEPS):
             self.steps.append(reply)
             self.last = reply
@@ -243,11 +224,7 @@ class Tutor(object):
     def _no_values(words):
         raise DriverError("a step's command has a placeholder where none was expected: %r" % words)
 
-    # --- the sync field of a command's reply ------------------------------------------------------
-
     def save_recorded(self, state=None):
-        """Carry out the "sync" field of a recording command's reply (sync.reply_field). Returns the
-        field, and the last step reached (None when there was nothing to do)."""
         field = sync.reply_field(self.home, recorded=True, state=state, now=self.now, cur=CUR)
         check_kept(self.home)
         if isinstance(field, dict) and "step" in field:
@@ -259,8 +236,6 @@ class Tutor(object):
     def said_text(self):
         return " ".join(self.said)
 
-
-# --- the learner's own work ----------------------------------------------------------------------------
 
 def ns(when):
     return int(when.timestamp()) * NANOSECONDS
@@ -280,7 +255,6 @@ def new_learner(home, name, when, settings=None):
 
 
 def link_new(home, slug, label, when):
-    """Link a folder to a new record, which has no head in the page yet, as `sync link --new` does."""
     state = store.load(home)
     learner = {"created_at": state["created_at"], "name": state["learner"]["name"]}
     return syncstate.write_link(home, syncstate.make_link(slug, learner, label, now=when), replace=True)
@@ -293,7 +267,6 @@ def note(home, text, when):
 
 
 def chart(home, name, text, when):
-    """Write a chart into the folder without recording an event. Returns its relative path."""
     rel = "charts/%s.svg" % name
     store.write_raw(home, rel, ("<svg xmlns='http://www.w3.org/2000/svg'><text>%s</text></svg>" % text).encode("utf-8"),
                     ns(when))
@@ -301,7 +274,6 @@ def chart(home, name, text, when):
 
 
 def quiz(home, when, cid="alg_001", tag="q", wrong=()):
-    """A whole standard quiz on a concept: new, submit and record, a minute apart. Returns the quiz id."""
     sheet = standard_quiz(tag)
     out = quizflow.new(home, store.load(home), CUR, cid, "standard", copy.deepcopy(sheet), when)
     stamp(home, out.get("dirty"), when)

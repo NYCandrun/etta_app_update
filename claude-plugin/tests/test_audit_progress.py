@@ -20,7 +20,6 @@ SHIPPED = curriculum.default()
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 PLACED = {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY}
 
-# Mastery exactly at the gate: one wrong answer of a milestone's two takes it under.
 AT_THE_GATE = [1] * 16 + [0] * 4
 # Held over the gate by the two oldest answers, right in a new setting: two more right answers push them out.
 HELD_BY_OLD_ANSWERS = [3, 3] + [1] * 13 + [0] * 5
@@ -60,8 +59,6 @@ class Helpers(unittest.TestCase):
         row = completed_row()
         self.assertEqual(row["mastery"], mastery.composite(row["window"]))
 
-
-# --- the milestone and the gate -----------------------------------------------------------
 
 class MilestoneUnderTheGate(SheetCase):
     # The two reviewed most recently stay off the sheet.
@@ -151,8 +148,6 @@ class MilestoneUnderTheGate(SheetCase):
         self.assertNotIn("no longer complete", amended["say"])
 
 
-# --- the mixed sheet: what `session` offers, `quiz plan` plans -----------------------------
-
 class MixedOfferCanAlwaysBePlanned(SheetCase):
     settings = {"daily_goal_minutes": 15}
     DUE = ["alg_001", "alg_002", "alg_003", "alg_019"]
@@ -228,7 +223,6 @@ class MixedOfferThroughTheCommandLine(CliCase):
         return chosen
 
     def learner(self, due):
-        """A learner on the 15-minute goal with `due` plain reviews due today."""
         self.etta("init", "--goal-minutes", "15", "--utc-offset", "0")
         self.etta("placement", "skip")
         state = self.state()
@@ -272,15 +266,12 @@ class MixedOfferThroughTheCommandLine(CliCase):
         self.assertSameFiles(before)
 
 
-# --- the shared record replays these quizzes through the same code -------------------------
-
 class ReplayedSheets(ReplayCase):
 
     TEN = ("alg_001", "alg_002", "alg_003", "alg_004", "alg_005", "alg_006", "alg_007", "alg_008",
            "alg_019", "alg_020")
 
     def prepare(self, rows, goal=None):
-        """Both devices get these rows (and this daily goal) before their histories part."""
         def call(state):
             if goal:
                 state["settings"]["daily_goal_minutes"] = goal
@@ -293,7 +284,6 @@ class ReplayedSheets(ReplayCase):
         self.mine = self.other.copy_to(self.mine.home)
 
     def sit_aside_and_replay(self, kind, per_concept, miss=None):
-        """Returns (the concepts, this device's rows as first recorded, the replay's reply)."""
         mine = self.mine
         planned = mine.command(replay_at(40), lambda state: quizflow.plan(mine.home, state, CUR, kind,
                                                                          replay_at(40)))
@@ -342,8 +332,6 @@ class ReplayedSheets(ReplayCase):
         self.assertSameRows(concepts, recorded)
         self.assertHealthy()
 
-
-# --- the check: a begun lesson that goes without it, and one check a day -------------------
 
 class CheckCase(QuizCase):
     """alg_019 needs alg_001, trig_001 needs alg_002, and alg_004 needs alg_003."""
@@ -401,7 +389,6 @@ class BegunLessonWithoutItsCheck(CheckCase):
 class OneCheckADay(CheckCase):
 
     def crowd_out(self, cid):
-        """Take three more quizzes on `cid`: `recent` keeps only three, so the check drops out of it."""
         for n, kind in enumerate(("review", "review", "review"), 1):
             self.sit(cid=cid, kind=kind, quiz=choice_quiz("V %d" % (120 + n), 5), now=later(minutes=10 * n))
         recent = self.row(cid)["recent"]
@@ -424,7 +411,7 @@ class OneCheckADay(CheckCase):
         self.assertEqual([kind for kind, _cid in self.kinds(days=1)].count("check"), 1, "tomorrow has its own")
 
     def test_the_brief_names_no_second_check_either(self):
-        # alg_005 needs alg_002 and alg_003. Once alg_002 is checked, the lesson comes.
+        # alg_005 needs alg_002 and alg_003.
         today = START.date()
         named = brief.build(self.state, CUR, "alg_005", "lesson", today, home=self.home)["plan"]
         self.assertEqual(named["check_first"]["id"], "alg_002")
@@ -454,8 +441,6 @@ class OneCheckADay(CheckCase):
         self.assertEqual(self.row("alg_001")["checked_on"], TODAY)
 
 
-# --- a short sitting while a milestone is due ----------------------------------------------
-
 class TooShortWithAMilestoneDue(SheetCase):
     TEN = ["alg_001", "alg_002", "alg_003", "alg_004", "alg_005", "alg_006", "alg_007", "alg_008",
            "alg_019", "alg_020"]
@@ -468,7 +453,7 @@ class TooShortWithAMilestoneDue(SheetCase):
         plan = self.build(minutes=10)
         self.assertNotIn("milestone", plan)
         self.assertEqual((plan["queue"][0]["kind"], plan["queue"][0]["est_minutes"]),
-                         ("new", C.NEW_MINUTES - C.QUIZ_MINUTES))      # the lesson; its quiz comes next time
+                         ("new", C.NEW_MINUTES - C.QUIZ_MINUTES))
         self.assertNotIn("too_short", plan)
         self.assertIs(self.build(minutes=5)["too_short"], True)
 
@@ -490,8 +475,6 @@ class TooShortWithAMilestoneDue(SheetCase):
             self.assertNotIn("too_short", self.build(minutes=minutes))
         self.assertNotIn("too_short", self.build())
 
-
-# --- what the tutor is told ------------------------------------------------------------------
 
 class Instructions(unittest.TestCase):
 

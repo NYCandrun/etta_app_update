@@ -1,5 +1,3 @@
-"""The shared record, used from several devices through the engine's own steps, against the simulated store."""
-
 import copy
 import json
 import os
@@ -16,7 +14,6 @@ PAGE_LINK = "https://claude.ai/public/artifacts/11111111-2222-3333-4444-55555555
 
 
 def linked(t, name="Desk", learner="Ada", **store_options):
-    """A learner's folder linked to a new shared record. Returns (page, the computer's device)."""
     t.begin(name, profile={"name": learner})
     page = Page(t, **store_options)
     desk = page.device("computer", home=t.home)
@@ -249,7 +246,7 @@ def joining(t):
         t.learn("alg_002", marks=wrong(1))
         note(t, "Studied apart in %s." % name)
         t.use(apart[name], device=device)
-        device.begin(t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False))      # the engine asks
+        device.begin(t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False))
         t.ok("sync", "status")
         t.ok("status")
         device.choice = choice
@@ -270,8 +267,7 @@ def joining(t):
     t.learn("alg_001", marks=wrong(2))
     ben.closing()
     ben_rec = record_id(t)
-    t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False)          # already linked to another record
-    # A chat that is not told whose record to load is asked; told the name, it loads that one.
+    t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False)
     asking = phone_for(t, page, "shared-phone")
     asking.next()
     for who in ("Ada", "Ben"):
@@ -315,7 +311,6 @@ def things_go_wrong(t):
     desk.fault("clear_faults")
     desk.start()
 
-    # The sitting stops before the save is made; later commands ask for `sync next --check`.
     desk.fault("stop_after", 0)
     note(t, "A note written just before the sitting stopped.")
     t.ok("status")
@@ -327,7 +322,6 @@ def things_go_wrong(t):
     t.ok("lesson", "start", "alg_002")
     t.ok("sync", "status")
 
-    # The sitting stops in the middle of a save of several calls.
     t.ok("lesson", "done", "alg_002", "--notes-file", t.write("# Notes\n" + "A line of notes.\n" * 50, "long.md"), carry=False)
     desk.fault("stop_after", 1)
     t.sit("alg_002", "standard")
@@ -375,7 +369,6 @@ def things_go_wrong(t):
     t.ok("status")
     phone.closing()
 
-    # The chat cannot reach the store at all: its work goes into a sitting file, which the computer adopts.
     t.day(2)
     phone.start(slug=page.slug, root=t.box.path("phone-files"))
     phone.fault("stop_after", 0)
@@ -390,7 +383,7 @@ def things_go_wrong(t):
         carried = t.copy(sitting, t.box.path("carried", "etta-sitting.zip"), "the learner carried the sitting file over")
         desk.begin(t.run("sync", "adopt", "--file", carried, carry=False))
         t.ok("status")
-        desk.begin(t.run("sync", "adopt", "--file", carried, carry=False))            # the same file again
+        desk.begin(t.run("sync", "adopt", "--file", carried, carry=False))
     t.run("sync", "adopt", "--file", t.write("not a sitting file", "words.zip"), carry=False)
     t.run("sync", "adopt", "--file", t.box.path("carried", "nowhere.zip"), carry=False)
     t.run("sync", "adopt", carry=False)
@@ -411,7 +404,6 @@ def documents_of(page):
 
 
 def spoil(page, path):
-    """Change four characters in the longest piece of text a document holds."""
     data = copy.deepcopy(page.store.document(path)["data"])
 
     def longest(value, best):
@@ -448,7 +440,6 @@ def damaged_record(t):
     page.note({"head": head, "parts_in_use": parts, "parts_no_longer_named": old_parts})
     whole_part = copy.deepcopy(page.store.document(parts[0])["data"])
 
-    # A part is damaged in the store: a phone loads the undamaged parts; the computer repairs the record.
     spoil(page, parts[0])
     phone = phone_for(t, page)
     phone.next()
@@ -466,7 +457,6 @@ def damaged_record(t):
     if second.home:
         t.use(second.home, device=second)
         t.run("status")
-    # A chat cannot repair a part it does not hold.
     head, parts, old_parts = documents_of(page)
     spoil(page, parts[-1])
     third = phone_for(t, page, "third-phone")
@@ -699,7 +689,7 @@ def begun_in_a_chat(t):
                          t.box.path("carried", "export-%s.zip" % choice), "the learner carried the export over")
         t.use(chat.home, device=chat)
         chat.choice = None
-        chat.begin(t.run("sync", "adopt", "--file", carried, "--surface", "chat", carry=False))      # the engine asks
+        chat.begin(t.run("sync", "adopt", "--file", carried, "--surface", "chat", carry=False))
         t.ok("status")
         t.run("sync", "adopt", "--file", carried, "--choose", "maybe", carry=False)
         chat.follow(t.run("sync", "adopt", "--file", carried, "--choose", choice, "--surface", "chat", carry=False))

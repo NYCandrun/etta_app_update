@@ -1,9 +1,7 @@
-"""Where things live. A path made with _setting can be changed by the environment variable ETTA_<name>."""
-
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_BASE = os.path.dirname(_HERE)            # .../claude-plugin
+_BASE = os.path.dirname(_HERE)
 
 
 def _setting(name, default):

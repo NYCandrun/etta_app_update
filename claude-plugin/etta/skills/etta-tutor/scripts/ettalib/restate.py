@@ -113,7 +113,7 @@ _COMMAND = re.compile(r"\\([A-Za-z]+)\s*")
 _MARKS = re.compile(r"'*(?:_(?:\{[^{}]*\}|[A-Za-z]+\d*|\d+))?'*")     # f', x_{1}, x_1 and v_orb
 _LETTER = re.compile("(?:" + _LETTERS + "|pi|" + _FUNCTIONS + r"|[A-Za-z](?![A-Za-z]))(?:_[A-Za-z]?\d*)?\Z")
 _FUNCTION = re.compile("(?:" + _FUNCTIONS + ")(?![A-Za-z])")
-_A_MIXED_NUMBER = re.compile(r"\\[dtc]?frac\s*(?:\{\s*\d+\s*\}|\d)\s*(?:\{\s*\d+\s*\}|\d)")     # 2\frac{3}{8}
+_A_MIXED_NUMBER = re.compile(r"\\[dtc]?frac\s*(?:\{\s*\d+\s*\}|\d)\s*(?:\{\s*\d+\s*\}|\d)")
 _BRACKET = re.compile(r"\\[{}]|[()\[\]{}]")
 _PAIRS = {"(": r"\)", "[": r"\]", "{": r"\}", "\\{": r"\\\}"}
 
@@ -128,7 +128,6 @@ def repeats(answer, prompt):
 
 
 def same(one, other):
-    """Whether two answers are the same expression. Extra parentheses make no difference."""
     shape = _whole(one)
     return shape is not None and shape == _whole(other)
 
@@ -140,7 +139,6 @@ def _whole(text):
 
 
 def _shown(prompt):
-    """The shape of every expression `prompt` shows as a whole."""
     text = _ONLY_A_POWER.sub(r"^\1", _spaced(str(prompt or "").replace(_A_FORMULA, " ")))
     text = _ARGUMENTS.sub(lambda taken: _A_COMMA.sub("|", taken.group()), text)
     formulas = (next(filter(None, found.groups())) for found in _FORMULA.finditer(text))
@@ -155,8 +153,7 @@ def _shown(prompt):
 
 
 def _pieces(text, formula):
-    """The shapes of the pieces of `text` that can be read from end to end. "3,125" may be one number or two, so
-    both are tried."""
+    """Text such as "3,125" may be one number or two, so both are tried."""
     joined = _THOUSANDS.sub("", text)
     for reading in (text,) if joined == text else (joined, text):
         for piece in (_FORMULA_CUT if formula else _WORDS_CUT).split(reading):
@@ -233,7 +230,6 @@ class _Reader:
         return shape if _GAP.match(self.text, self.at).end() == len(self.text) else None
 
     def take(self, pattern):
-        """Skip white space, match `pattern` and move past it. None, without moving, when it does not match."""
         found = re.compile(pattern).match(self.text, _GAP.match(self.text, self.at).end())
         if found:
             self.at = found.end()
@@ -362,7 +358,6 @@ class _Reader:
         return shape
 
     def argument(self):
-        """The next argument of a LaTeX fraction: a group, a command (\\pi), or a single digit or letter."""
         one = self.take(r"\d|[A-Za-z]")
         if one:
             return self.single(one)

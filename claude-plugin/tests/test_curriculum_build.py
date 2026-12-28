@@ -56,7 +56,6 @@ SYNTHETIC_PLACEMENT = {"ladder": [{"probe": "d00_001", "seed_modules": ["d00_m01
 
 
 def all_files(root):
-    """{relative path: bytes} for every file under `root`."""
     found = {}
     for folder, _, names in os.walk(root):
         for name in names:
@@ -72,7 +71,6 @@ class TempDirCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def source_dir(self, change=None):
-        """A 12-subject source, each subject building on the one before, with "notes" that must not reach the data."""
         src = tempfile.mkdtemp(prefix="src-", dir=self.tmp)
         previous = None
         for n, name in enumerate(constants.DOMAIN_ORDER):
@@ -107,8 +105,6 @@ class TempDirCase(unittest.TestCase):
             return TOOL.build(src, out, notes)
 
 
-# --- the conversion ----------------------------------------------------------------
-
 class Build(TempDirCase):
     def test_build_writes_a_loadable_curriculum(self):
         out = os.path.join(self.tmp, "data", "curriculum")
@@ -136,7 +132,7 @@ class Build(TempDirCase):
         with open(os.path.join(out, "algebra.json"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertNotIn(": ", text.replace("About ", ""))        # minified
-        self.assertIn("\u03b8", text)                              # not \u-escaped
+        self.assertIn("\u03b8", text)
         self.assertTrue(text.endswith("}\n"))
         data = json.loads(text)
         self.assertEqual(list(data), ["domain", "display_name", "phase", "description",
@@ -165,7 +161,7 @@ class Build(TempDirCase):
         self.build(src, os.path.join(first, "curriculum"))
         self.build(src, os.path.join(second, "curriculum"))
         self.assertEqual(all_files(first), all_files(second))
-        self.build(src, os.path.join(first, "curriculum"))    # over an earlier build
+        self.build(src, os.path.join(first, "curriculum"))
         self.assertEqual(all_files(first), all_files(second))
 
     def test_fields_the_format_does_not_carry_are_left_out_and_noted(self):
@@ -333,7 +329,7 @@ class BuildFailures(TempDirCase):
 
     def test_a_transitively_reduced_subject_list_is_enough(self):
         def change(name, data):
-            if name == "single_variable_calculus":   # lists precalculus, which reaches algebra
+            if name == "single_variable_calculus":
                 data["modules"][0]["concepts"][0]["prerequisites"].append("d00_001")
         self.build(self.source_dir(change))
 
@@ -371,17 +367,7 @@ class BuildFailures(TempDirCase):
         self.assertIn("note: the format does not carry field 'notes'", report.getvalue())
 
 
-# --- the placement table rules, on a small graph ----------------------------------
-
 def placement_files():
-    """A small graph; "a -> b" means b needs a, and brackets list other prerequisites.
-       algebra   alg_m01: alg_001 -> alg_002
-                 alg_m02: alg_003 (alg_002) -> alg_004
-                 alg_m03: alg_005 (alg_004), alg_006 (alg_001), alg_010 (alg_006)
-                 alg_m04: alg_007 (alg_005) -> alg_008
-                 alg_m05: alg_009 capstone (alg_008, alg_006)
-       trig      trig_m01: trig_001 (alg_003) -> trig_002
-       precalc   precalc_m01: precalc_001 (alg_003)"""
     def subject(name, prerequisites, modules):
         return {"domain": name, "display_name": name.title(), "phase": 1, "description": "d",
                 "prerequisites": prerequisites, "modules": modules, "projects": []}
@@ -456,7 +442,7 @@ class PlacementTable(unittest.TestCase):
 
     def test_a_side_probe_counts_only_the_ladder_up_to_its_min_rung(self):
         def change(table):
-            table["side"][0]["min_rung"] = 2       # alg_m04 needs alg_005, which step 3 seeds
+            table["side"][0]["min_rung"] = 2
         self.assert_problem(change, 'side probe precalc_001 (counts from rung 2) seeds alg_007 "Seven" '
                                     '(in seed module alg_m04) but not its prerequisite alg_005 "Five" '
                                     '(module alg_m03), which neither this probe nor ladder steps 1-2 seed')
@@ -466,7 +452,7 @@ class PlacementTable(unittest.TestCase):
 
     def test_except_with_a_seeded_dependent(self):
         def change(table):
-            table["ladder"][2]["except"] = ["alg_006"]          # alg_010 needs it and stays seeded
+            table["ladder"][2]["except"] = ["alg_006"]
         problems = self.problems(change)
         self.assertEqual(problems, [
             'placement: ladder step 3 (probe alg_005): except lists alg_006 "Six" (module alg_m03), '
@@ -477,7 +463,7 @@ class PlacementTable(unittest.TestCase):
         def change(table):
             table["ladder"][3]["seed_modules"].append("alg_m03")
             table["ladder"][3]["except"] = ["alg_010"]
-        self.assertEqual(self.problems(change), [])           # step 4 seeds alg_006 itself
+        self.assertEqual(self.problems(change), [])
 
         def needs_it(table):
             table["ladder"][3]["seed_modules"].append("alg_m03")
@@ -560,8 +546,6 @@ class PlacementTable(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
-# --- the shipped data ---------------------------------------------------------------
-
 class ShippedData(TempDirCase):
     @classmethod
     def setUpClass(cls):
@@ -620,7 +604,6 @@ class ShippedData(TempDirCase):
         for pid, subject in legacy["projects"].items():
             self.assertIn(pid, projects, "project %s was shipped before and is missing" % pid)
             self.assertEqual(projects[pid]["d"], subject, pid)
-        # An id missing from the list could be renamed or removed with no test failing.
         advice = ("a new id: add it to tests/fixtures/legacy_ids.json in the same change; "
                   "never remove or edit a line that is already there")
         self.assertEqual(sorted(set(self.cur.ids()) - set(legacy["concepts"])), [], advice)
@@ -648,7 +631,6 @@ class ShippedData(TempDirCase):
                          "version is raised only when the course changes")
 
     def test_the_course_hash_is_of_the_subject_files_and_the_placement_table(self):
-        # index.json is built from the subject files and carries the version, so the hash leaves it out.
         out = os.path.join(self.tmp, "data", "curriculum")
         shutil.copytree(SHIPPED_CURRICULUM, out)
         shutil.copy(os.path.join(_paths.DATA_DIR, "placement.json"), os.path.join(self.tmp, "data"))
@@ -682,7 +664,7 @@ class ShippedData(TempDirCase):
                 for pre in self.cur.prereqs(cid):
                     other = self.cur.domain(pre)
                     order = constants.DOMAIN_ORDER
-                    if order.index(other) < order.index(name):     # a later subject cannot be listed
+                    if order.index(other) < order.index(name):
                         self.assertIn(other, reach, "%s builds on %s (%s)" % (cid, pre, other))
         for note in TOOL.subject_notes(self.index):
             self.assertIn("a later subject", note)
@@ -698,7 +680,6 @@ class ShippedData(TempDirCase):
         self.assertIn("alg_m12", side["precalc_001"]["seed_modules"])
 
     def seeds(self, rung, sides):
-        """What placement seeds for a learner who passed `rung` ladder steps and the side probes in `sides`."""
         def own(step):
             found = set()
             for module_id in step.get("seed_modules") or []:
@@ -743,7 +724,6 @@ class ShippedData(TempDirCase):
                     self.assertNotIn(dependent, seeded, "%s needs excepted %s" % (dependent, cid))
 
     def test_the_probes_are_the_ones_part_one_asked(self):
-        # Linear equations, systems, rational equations and quadratics, then piecewise functions and special angles.
         ladder = [step["probe"] for step in self.placement["ladder"]]
         side = [step["probe"] for step in self.placement["side"]]
         self.assertEqual((ladder, side), (["alg_010", "alg_025", "alg_042", "alg_051"],

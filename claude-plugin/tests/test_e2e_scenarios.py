@@ -1,8 +1,7 @@
-"""Whole learners, start to finish, on the shipped curriculum. Each scenario drives the command line in process
-(`etta.run`), with --now moving a minute per command.
+"""Whole learners, start to finish, on the shipped curriculum.
 
 The curriculum changes over time, so nothing here pins a concept count or a module's contents: scenarios look up the
-concepts they need.
+concepts they need, except FromThePreviousContent, which names its own.
 """
 
 import json
@@ -25,7 +24,7 @@ from test_quizflow_support import answers_for, choice_quiz, judgments_for, mc, s
 from test_typed_support import ArgumentWatch, quiz_problems  # noqa: E402
 
 CUR = curriculum.default()
-START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)      # a Monday
+START = datetime(2027, 1, 4, 15, 0, tzinfo=timezone.utc)
 REVIEW_KINDS = ("review", "relearn")
 
 
@@ -42,8 +41,6 @@ def iso(moment):
 
 
 class Tutor:
-    """One learner's folder, driven through the command line on a fake clock."""
-
     def __init__(self, case, home, start=START):
         self.case = case
         self.home = home
@@ -76,7 +73,6 @@ class Tutor:
         return path
 
     def call(self, *args, code=0, home=None):
-        """Run one command a minute after the last, check its reply and return it. `home=False` leaves out --home."""
         self.clock += timedelta(minutes=1)
         argv = [] if home is False else ["--home", home or self.home]
         argv += ["--now", iso(self.clock)] + [str(arg) for arg in args]
@@ -115,8 +111,7 @@ class Tutor:
     # --- teaching ---------------------------------------------------------------------------
 
     def sit(self, cid, kind, quiz, wrong=(), felt=None):
-        """Write, submit and record one quiz; returns the record reply. Each prompt gains its file's number, because the
-        engine refuses a repeated question as stale."""
+        """Each prompt gains its file's number, because the engine refuses a repeated question as stale."""
         quiz = [dict(question, prompt="%s (sheet %d)" % (question["prompt"], self.files + 1)) for question in quiz]
         args = ["quiz", "new", "--accept-warnings"] + ([cid] if cid else []) + ["--kind", kind, "--file", self.write(quiz)]
         made = self.call(*args)
@@ -146,15 +141,13 @@ class Tutor:
         return self.sit(cid, "check", choice_quiz("C%d" % self.files, n, transfers=C.CHECK_TRANSFER_MAX))
 
     def mixed(self):
-        """Take today's mixed review sheet, every answer right."""
         planned = self.call("quiz", "plan", "--kind", "mixed")
         chosen = [item["id"] for item in planned["concepts"]]
         quiz = sheet("M%d" % self.files, chosen, planned["questions"]["per_concept"], transfer_first=True)
         return chosen, self.sit(None, "mixed", quiz)
 
     def study(self, new_limit, fail=None, mixed=True):
-        """Work through today's plan, starting at most `new_limit` new concepts. Returns {concept id: record reply}.
-        `fail` names a concept whose first quiz goes badly; a mixed sheet is taken when offered and `mixed`."""
+        """Returns {concept id: record reply}. `fail` names a concept whose first quiz goes badly."""
         done, started = {}, 0
         for _ in range(200):
             plan = self.call("session")
@@ -219,8 +212,6 @@ class Scenario(unittest.TestCase):
         return tutor
 
     def assertDeclared(self, home):
-        """Every stored field is declared in ettalib/shape.py and of the right kind. A folder the engine does not open
-        is skipped."""
         try:
             with open(os.path.join(home, "state.json"), encoding="utf-8") as handle:
                 state = json.load(handle)
@@ -244,7 +235,6 @@ class Scenario(unittest.TestCase):
         return tutor
 
     def assertStanding(self, tutor):
-        """No stored concept is unknown, none already quizzed is locked, and the status is under 6 KiB; returns it."""
         state = tutor.state()
         today = tutor.clock.date()
         status = tutor.call("status")
@@ -282,7 +272,6 @@ class NewLearner(Scenario):
         self.assertIn(title(first), placed["say"])
         self.assertEqual(tutor.state()["concepts"], {})
 
-        # Eight of ten, with one transfer question (q10) missed.
         record = tutor.learn(first, wrong=("q3", "q10"))
         self.assertIs(record["passed"], True)
         self.assertEqual(record["mastery"]["status_after"], "in_progress")
@@ -294,7 +283,6 @@ class NewLearner(Scenario):
         self.assertIn("retry", record["say"])
         status = tutor.call("status")
         self.assertEqual(status["resume"]["id"], first)
-        # A badge is named only in the result that earned it.
         self.assertIn("first_step", [badge["id"] for badge in record["badges"]])
         self.assertNotIn("badges_new", status)
 
@@ -305,14 +293,12 @@ class NewLearner(Scenario):
         self.assertEqual((retried["mastery"]["after"], retried["mastery"]["status_after"]), (0.81, "completed"))
         self.assertIn("now complete", retried["say"])
         self.assertTrue(retried["unlocked"])
-        # A third quiz on the same day is accepted: there is no daily limit.
         again = tutor.call("quiz", "new", "--accept-warnings", first, "--kind", "retry",
                            "--file", tutor.write(choice_quiz("Again on day 0", C.QUIZ_KINDS["retry"][0])))
         self.assertEqual(again["kind"], "retry")
         tutor.call("quiz", "discard")
         self.assertStanding(tutor)
 
-        # On day 3 the first new concept goes badly; the next day it comes back to be re-taught.
         failed, mixed_days, relearned = None, [], None
         for n in range(1, 30):
             tutor.day(n)
@@ -372,7 +358,6 @@ class NewLearner(Scenario):
         self.assertEqual(plan["days_away"], 14)
         self.assertGreater(plan["n_due_total"], 0)
         self.assertEqual((plan["mode"], plan["n_new"]), ("catch_up", 0))
-        # Reviews only, except a lesson already begun, which keeps its place.
         self.assertTrue(all(item["kind"] in REVIEW_KINDS + ("continue",) for item in plan["queue"]))
         status = tutor.call("status")
         self.assertEqual(status["gamification"]["streak"]["current"], 0)
@@ -442,7 +427,6 @@ class AboveAlgebra(Scenario):
             self.assertEqual(CUR.kind(capstone), "capstone")
             tutor.day(n + 1)
             if n:
-                # Trigonometry's first concept waits on algebra, which the first test-out completed.
                 plan = tutor.call("session", "--domain", domain)
                 self.assertNotIn("domain_blocked", plan)
             before = set(tutor.state()["concepts"])
@@ -583,7 +567,7 @@ class PlacementAfterSkipping(Scenario):
 
 
 class PartOneRecord(Scenario):
-    """A folder in data format 1, which the engine does not read: it is refused and left exactly as it is."""
+    """A folder in data format 1, which the engine does not read."""
 
     def test_is_refused_and_left_as_it_is(self):
         self.refused("etta2")
@@ -632,7 +616,6 @@ class PartOneRecord(Scenario):
                   "curriculum": {"id": "astrolabe-421", "version": 3}, "created_at": "2026-12-20T15:00:00Z"}
         with open(os.path.join(home, C.MARKER_FILE), "w", encoding="utf-8") as handle:
             json.dump(marker, handle)
-        # One event that carries the whole state, as after a rebuild or an import.
         patch = {key: value for key, value in state.items() if key not in ("checksum", "seq", "updated_at")}
         event = {"seq": 0, "at": "2026-12-28T15:40:00Z", "date": "2026-12-28", "type": "init",
                  "payload": {}, "patch": patch, "full": True}
@@ -641,7 +624,7 @@ class PartOneRecord(Scenario):
         return state
 
     def refused(self, profile):
-        """Commands refuse a format 1 record and leave it as it was. `profile` is its retired engine_profile setting."""
+        """`profile` is the format 1 record's retired engine_profile setting."""
         tutor = self.tutor("PartOne-" + profile)
         self.write_part_one_home(tutor.home, profile)
         first = CUR.ids()[0]
@@ -673,7 +656,6 @@ class PartOneRecord(Scenario):
 
 
 def files_of(home):
-    """{relative path: (bytes, modification time)} of every file in a folder."""
     files = {}
     for folder, _dirs, names in os.walk(home):
         for name in names:
@@ -730,7 +712,6 @@ class CurriculumUpgrade(Scenario):
         return folder, new_ids
 
     def test_upgrade(self):
-        # One concept completed, one quizzed but not completed, one lesson only begun, one untouched behind the second.
         tutor = self.begin("Upgrade")
         studied = CUR.ids()[0]
         singles = [cid for cid in CUR.dependents(studied) if CUR.prereqs(cid) == [studied]]
@@ -779,7 +760,6 @@ class CurriculumUpgrade(Scenario):
         plan = tutor.call("session")
         self.assertTrue(session.status(tutor.state(), grown, started, tutor.clock.date())["review_due"])
         self.assertIn(started, [item["id"] for item in plan["queue"] if item["kind"] in REVIEW_KINDS])
-        # The begun lesson keeps its place although it now has an unmet prerequisite.
         self.assertIn((begun, "continue"), [(item["id"], item["kind"]) for item in plan["queue"]])
         tutor.call("brief", begun, "--for", "lesson")
         tutor.review(started)
@@ -829,7 +809,6 @@ class FromThePreviousContent(Scenario):
                                                                "passed": [], "rung": 0, "seeded": 0,
                                                                "skipped": True}}
         state["concepts"] = concepts
-        # One version back, so that the engine sees a curriculum change.
         state["curriculum"] = {"id": C.CURRICULUM_ID, "version": C.CURRICULUM_VERSION - 1}
         state["seq"] = 0
         state["updated_at"] = "2026-12-30T17:30:00Z"

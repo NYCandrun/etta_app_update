@@ -1,6 +1,3 @@
-"""Two rules, each in one folder and in a replay on top of a newer record: the save of a quiz that meets a request also
-takes the request off the list, and a UTC offset is not stored while a time zone is set."""
-
 import json
 
 from lockkit.play import scenario
@@ -10,7 +7,6 @@ from .s90_sync import linked, phone_for
 
 
 def asked(t):
-    """The requests `next` lists: [(concept, kind)]."""
     return [(item.get("id"), item.get("kind")) for item in t.ok("next").get("requests") or []]
 
 

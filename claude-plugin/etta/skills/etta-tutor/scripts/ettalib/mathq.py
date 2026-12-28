@@ -1,7 +1,5 @@
 """Checks a typed fill-in-the-blank answer against the accepted answers (`compare`).
-
-Both sides are evaluated to a number, so "1/2", "0.5" and "$0.50$" all agree; a pair in which either
-side is not a number is compared as text. Nothing here raises, whatever the text.
+Nothing here raises, whatever the text.
 """
 
 import fractions
@@ -49,7 +47,7 @@ DEPTH_MAX = 32
 def evaluate(text, finite_steps=False):
     """The value of a numeric expression or a mixed number ("1 1/2" is 1.5), or None if `text` is neither.
 
-    With `finite_steps`, also None when a number or a step was infinite, undefined or too small for a float.
+    With `finite_steps`, also None when a number was infinite, or a step infinite, undefined or too small for a float.
     Floating point would carry on to a wrong value (1/(1/0) is 0, sqrt(-1)^0 is 1)."""
     tokens = _tokenize(_bare(text))
     if not tokens:
@@ -60,7 +58,7 @@ def evaluate(text, finite_steps=False):
     parser = _Parser(tokens)
     try:
         value = parser.expr()
-    except RecursionError:  # a backstop: DEPTH_MAX stops the parser long before this
+    except RecursionError:
         return None
     if value is None or parser.pos != len(tokens):
         return None
@@ -70,7 +68,6 @@ def evaluate(text, finite_steps=False):
 
 
 def _bare(text):
-    # without the "x =" a learner may write before the answer
     cleaned = _strip_repeated_prefix(str(text).strip(), "x=")
     return _strip_repeated_prefix(cleaned, "x =")
 
@@ -91,7 +88,6 @@ class _Number(float):
         return token
 
     def whole(self):
-        """The whole number this writes out ("1,000" is 1000), or None with a decimal point or too many digits."""
         digits = self.written.replace(",", "")
         return int(digits) if digits.isdigit() and len(digits) <= _WHOLE_DIGITS_MAX else None
 
@@ -100,13 +96,12 @@ class _Number(float):
 
 
 def _tokenize(text):
-    """The tokens of `text`, or None when it holds anything that is not part of a numeric
-    expression. Numbers become `_Number`s; operators, parentheses and "sqrt" stay strings; pi and
-    e become their values.
+    """The tokens of `text`, or None when it holds anything that is not part of a numeric expression. Numbers become
+    `_Number`s; operators, parentheses and "sqrt" stay strings; pi and e become their values.
 
-    White space between two numbers becomes the token _GAP, which the grammar has no place for: "3 4" is
-    not 34. A comma is read only as a thousands separator: the point "(1, 2)" is not 12. A "$" is dropped
-    but does not join two numbers. One plus sign that opens the expression is dropped."""
+    White space between two numbers becomes the token _GAP, which the grammar has no place for: "3 4" is not 34.
+    A comma is read only as a thousands separator: the point "(1, 2)" is not 12. A "$" is dropped but does not
+    join two numbers."""
     tokens = []
     spaced = False
     i = 0
@@ -127,13 +122,13 @@ def _tokenize(text):
         elif ch in _NUMBER_CHARS:
             found = _WRITTEN_NUMBER.match(text, i)
             if not found:
-                return None  # "."
+                return None
             i = found.end()
             if i < len(text) and text[i] in _NUMBER_CHARS + ",":
                 return None  # "1.2.3", "1,0000", or a comma that separates no thousands
             if tokens and isinstance(tokens[-1], _Number):
                 if not spaced:
-                    return None  # "1$2"
+                    return None
                 tokens.append(_GAP)
             tokens.append(_Number(found.group()))
         elif ch in _ASCII_LETTERS:
@@ -226,7 +221,7 @@ class _Parser:
             left = total
             total = self.seen(total * right if op == "*" else _divide(total, right))
             if total == 0 and left != 0 and (op == "/" or right != 0):
-                self.left_the_reals = True  # too small for a float: not really 0
+                self.left_the_reals = True
         return total
 
     def factor(self):
@@ -252,13 +247,13 @@ class _Parser:
             return None
         value = self.seen(_power(base, exponent))
         if value == 0 and base != 0:
-            self.left_the_reals = True  # too small for a float: not really 0
+            self.left_the_reals = True
         return value
 
     def atom(self):
         token = self.take()
         if isinstance(token, float):
-            return self.seen(token)  # a number with hundreds of digits is read as infinity
+            return self.seen(token)
         if token == "(":
             return self._closing_paren(self.expr())
         if token == "sqrt":
@@ -336,7 +331,7 @@ def _sqrt(value):
 
 
 def _power(base, exponent):
-    """base^exponent. 0^0 is NaN, not 1: in calculus it is an indeterminate form, so it is not a finished answer."""
+    """0^0 is NaN, not 1: in calculus it is an indeterminate form, so it is not a finished answer."""
     if base == 0 and exponent == 0:
         return math.nan
     try:
@@ -356,13 +351,12 @@ def _power(base, exponent):
 # --- the text form, closeness and `equivalent` -------------------------------
 
 def normalize(text):
-    """`_text_form` in lower case, without the spaces between letters."""
     return _LETTER_GAP.sub("", _text_form(text)).translate(_ASCII_LOWER)
 
 
 def _text_form(text):
-    """What `compare` matches text on: without a trailing "=", "$" signs or the spaces that do not count.
-    Case is kept (mW is not MW). A trailing "=" stays when it is the whole answer or ends a relation sign."""
+    """What `compare` matches text on. Case is kept (mW is not MW). A trailing "=" stays when it is the whole answer
+    or ends a relation sign."""
     out = str(text).strip()
     cut = out.rstrip("=").strip()
     if cut and cut[-1] not in "<>!":
@@ -394,7 +388,7 @@ def _exact_whole(value):
 
 
 def equivalent(a, b):
-    """Same number, or (if either side is not numeric) same text. Only tests call it."""
+    """Only tests call it."""
     x, y = evaluate(a), evaluate(b)
     if x is not None and y is not None:
         return _close(x, y)
@@ -404,7 +398,6 @@ def equivalent(a, b):
 # --- what grading uses -------------------------------------------------------
 
 def numeric_value(text):
-    """The number the engine reads in `text`, an answer or a key alike, or None."""
     return evaluate(text, finite_steps=True)
 
 
@@ -466,7 +459,6 @@ def _exact_match(exact, accepted, relative, tolerance):
 
 
 def exact_value(text):
-    """`text` as an exact fraction, or None when `_ExactParser` cannot give one."""
     tokens = _tokenize(_bare(text))
     if not tokens:
         return None
@@ -481,7 +473,6 @@ def exact_value(text):
 
 
 def _number_match(value, accepted_value, relative, tolerance):
-    """For a pair of numbers: "correct", "uncertain" (for the tutor) or None (no match)."""
     if accepted_value == 0 and value != 0:
         # Float residue or a wrong small number (an electron's charge for a net force of 0): only a
         # person can tell.
@@ -513,7 +504,6 @@ def within_tolerance(value, accepted, tolerance):
 
 
 def usable_tolerance(tolerance):
-    """True for a tolerance a question may carry: a finite number above 0."""
     if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
         return False
     try:

@@ -24,8 +24,8 @@ PROJECT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}_proj_[0-9]{2}$")
 MODULE_ID = re.compile(r"^[a-z][a-z0-9]{1,7}_m[0-9]{2}$")
 TIER_MIN, TIER_MAX = 1, 5
 
-ORDINARY = "concept"                    # kind() of a concept the data marks with no kind
-MARKED_KINDS = ("bridge", "capstone")   # the kinds the data spells out (index key "k")
+ORDINARY = "concept"
+MARKED_KINDS = ("bridge", "capstone")
 CAPSTONE = "capstone"
 
 INDEX_FILE = "index.json"
@@ -38,7 +38,6 @@ CANDIDATES_LISTED = 8
 # --- index building and validation --------------------------------------------
 
 def build_index(domain_files):
-    """The compact index for a list of domain records given in canonical order."""
     index = {"curriculum_id": constants.CURRICULUM_ID,
              "version": constants.CURRICULUM_VERSION,
              "domains": [], "concepts": {}, "projects": {}}
@@ -74,7 +73,6 @@ def build_index(domain_files):
 
 
 def check(index, domain_files):
-    """Every problem in the curriculum data, as plain sentences in a fixed order (empty list = sound)."""
     problems = []
     concepts = {}
     module_ids = set()
@@ -103,9 +101,8 @@ def check(index, domain_files):
 
 
 def _check_modules(modules, module_ids, concepts, problems):
-    """Check one subject's modules and concepts, adding what is wrong to `problems` and what it brings to
-    `module_ids` and `concepts`. Returns the ids of the subject's capstones."""
-    last = None          # (id, order) of the module before
+    """Returns the ids of the subject's capstones."""
+    last = None
     in_domain = []
     for module in modules:
         mid = module["id"]
@@ -202,7 +199,7 @@ def _index_problems(index, domain_files):
 
 
 def _cycle_members(concepts):
-    """Kahn's algorithm. Returns the ids that sit on a prerequisite cycle or behind one."""
+    """Returns the ids that sit on a prerequisite cycle or behind one."""
     waiting = {}
     dependents = {cid: [] for cid in concepts}
     for cid, concept in concepts.items():
@@ -235,7 +232,6 @@ def _subject_problems(name, subjects):
 
 
 def _rank(domain):
-    """1-based position in DOMAIN_ORDER, 0 if the name is not a domain."""
     order = constants.DOMAIN_ORDER
     return order.index(domain) + 1 if domain in order else 0
 
@@ -259,8 +255,6 @@ def _is_text_list(value):
 # --- text matching --------------------------------------------------------------
 
 def the(named):
-    """Put "the" before `named`, a text that begins with a concept's title, for the middle of a sentence. A title's
-    own "The" is replaced: "The Unit Circle test-out" becomes "the Unit Circle test-out"."""
     text = str(named)
     if text[:4].lower() == "the ":
         text = text[4:]
@@ -268,7 +262,6 @@ def the(named):
 
 
 def _words(text):
-    """Lower-case words of `text`, with punctuation and accents ignored."""
     plain = unicodedata.normalize("NFKD", str(text)).lower()
     plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
     return re.findall(r"[^\W_]+", plain)
@@ -283,8 +276,6 @@ def _data_error(detail):
                      "Reinstall the skill; its data/curriculum folder is missing or damaged.")
 
 
-# --- the curriculum ---------------------------------------------------------------
-
 class Curriculum:
     """The curriculum as read from one data folder. A method that takes a concept id raises E_UNKNOWN_CONCEPT for an
     unknown one, unless it says otherwise."""
@@ -293,7 +284,7 @@ class Curriculum:
         self.data_dir = data_dir or DATA_DIR
         self.files_read = []
         self._domain_data = {}
-        self._records = {}       # by concept or project id: its full authored record
+        self._records = {}
         self._ancestors = {}
         self._closures = {}
         self._index = self._read(INDEX_FILE)
@@ -337,7 +328,7 @@ class Curriculum:
         return isinstance(cid, str) and cid in self._concepts
 
     def position(self, cid):
-        """Place in canonical order, from 0. An unknown id (a record may keep one from another version) sorts last."""
+        """An unknown id (a record may keep one from another version) sorts last."""
         return self._position[cid] if self.has(cid) else len(self._order)
 
     def kind(self, cid):
@@ -366,7 +357,6 @@ class Curriculum:
         return list(self._dependents[cid])
 
     def ancestors(self, cid):
-        """Every prerequisite, direct or not, in canonical order; `cid` itself excluded."""
         if cid not in self._ancestors:
             found = set()
             todo = list(self._entry(cid)["pre"])
@@ -391,15 +381,12 @@ class Curriculum:
         return copy.deepcopy(self._index["domains"])
 
     def module_concepts(self, module_id):
-        """In canonical order; [] for an unknown module."""
         return list(self._in_module.get(module_id, ()))
 
     def domain_concepts(self, domain):
-        """In canonical order; [] for an unknown subject."""
         return list(self._in_domain.get(domain, ()))
 
     def closure(self, domain):
-        """Every concept in the domain plus everything those concepts depend on."""
         if domain not in self._closures:
             members = set(self._in_domain.get(domain, ()))
             for cid in list(members):
@@ -408,7 +395,6 @@ class Curriculum:
         return set(self._closures[domain])
 
     def resolve_domain(self, text):
-        """Domain key for a key or display name ("Pre-Calculus" -> "precalculus")."""
         domain = self._domain_named(text)
         if domain is None:
             raise EttaError("E_UNKNOWN_DOMAIN", "There is no domain called %r." % (text,),
@@ -416,8 +402,6 @@ class Curriculum:
         return domain
 
     def outline(self, domain, module=None):
-        """Modules of a domain with their concepts. `module` narrows it to one, given as its number within the
-        domain (3) or its id ("alg_m03")."""
         domain = self.resolve_domain(domain)
         wanted = None if module is None else str(module).strip().lower()
         if wanted and wanted.isdigit():
@@ -438,8 +422,6 @@ class Curriculum:
         return out
 
     def resolve(self, text):
-        """Concept id for an id or a title. A title may be prefixed with its domain ("trigonometry: Applications of
-        Vectors")."""
         raw = str(text if text is not None else "").strip()
         if raw.lower() in self._concepts:
             return raw.lower()
@@ -472,7 +454,6 @@ class Curriculum:
     # --- lookups that open a domain file ---
 
     def concept(self, cid):
-        """meta() plus the authored text."""
         out = self.meta(cid)
         record = self._record(out["domain"], cid)
         out["learning_objectives"] = list(record["learning_objectives"])
@@ -491,8 +472,6 @@ class Curriculum:
                 "learning_objectives": list(record["learning_objectives"])}
 
     def search(self, text, domain=None, limit=8):
-        """Concepts whose title contains every word of `text`, then those whose learning objectives do. Part of a
-        word is enough."""
         words = _words(text)
         if not words or limit <= 0:
             return []
@@ -543,7 +522,6 @@ class Curriculum:
         return None
 
     def _title_matches(self, pool, text):
-        """Ids in `pool` whose title matches `text` by the strictest reading that finds any."""
         exact = text.strip().lower()
         phrase = _plain(text)
         if not phrase:

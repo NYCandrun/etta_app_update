@@ -43,21 +43,20 @@ GENERIC_BUILTINS = {"list", "dict", "tuple", "set", "frozenset", "type"}
 ARGV_TEXT = {
     "home", "now", "root", "tz", "domain", "module", "minutes", "goal_minutes", "utc_offset", "days_per_week",
     "days", "rungs",
-    "concept",        # a concept id or its curriculum title
+    "concept",
     "purpose", "before", "kind", "felt",
     "text",           # search words, matched against curriculum titles (nothing is stored)
     "worked",         # the tutor's label for how a lesson was explained
     "name",           # a chart's file name
     "key", "value",   # set: settings; a name or a goal goes in a file
     "quiz_id", "pid",
-    "file", "notes_file", "profile_file", "path", "db",   # paths to files the tutor wrote
-    # The shared learner record. None of these is the learner's words.
-    "name_file",      # sync page: a path to a file holding the learner's name
-    "slug", "record",     # the record page's slug and the learner's record id
-    "page_link",      # the record page's link
-    "saved", "cursor",    # the file a read saved, and the next page's cursor
+    "file", "notes_file", "profile_file", "path", "db",
+    "name_file",
+    "slug", "record",
+    "page_link",
+    "saved", "cursor",
     "wrote",          # the version from a write's reply; taken as text, so that a non-number is not refused
-    "call",           # which call of a save of several calls the report is for
+    "call",
     "refused",        # the first line of the store's error
 }
 
@@ -107,7 +106,7 @@ def codes_in(node, names):
 
 def error_sites():
     """Every place the engine builds an EttaError: [(where, the codes it can carry, the expression of its fix or
-    None)]. `where` is "quizflow.py:652"."""
+    None)]."""
     names = code_names()
     sites = []
     for path in engine_files():
@@ -125,7 +124,6 @@ def error_sites():
 
 
 def last_words(node):
-    """The text an expression ends with, or None when the source does not write it out."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
@@ -326,19 +324,15 @@ LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
                       "again for that test-out",
 }
 ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}
-# row["x"].append(...) writes the field "x".
 METHODS_THAT_CHANGE_A_VALUE = {"append", "extend", "insert", "remove", "pop", "popitem", "clear", "sort",
                                "reverse", "update", "setdefault"}
 # The check follows the row under one name only, so the whole record may be handed only to the functions listed here.
 # Each was read by hand and changes no row.
 GIVEN_THE_RECORD_AND_CHANGE_NO_ROW = {("quizflow", "_status")}
-# The check does not cover what other functions write on a row. A correction has a rule for each: the XP flags and dates
-# (gamify), a placement and the test-outs behind it (placement.mark, quizflow._stand_behind), and a capstone question's
-# mistake kept on another concept (quizflow._keep_tagged_mistakes).
+# The check does not cover what other functions write on a row.
 
 
 def engine_modules():
-    """{module name: parsed source} for etta.py and every module of ettalib."""
     return {os.path.basename(path)[:-3]: parse(path) for path in engine_files()}
 
 
@@ -420,7 +414,7 @@ class ArchitectureRules(unittest.TestCase):
             lines = function.body
             if lines and isinstance(lines[0], ast.Expr) and isinstance(lines[0].value, ast.Constant) \
                     and isinstance(lines[0].value.value, str):
-                lines = lines[1:]                      # the docstring may differ
+                lines = lines[1:]
             return ast.dump(function.args) + "".join(ast.dump(line) for line in lines)
 
         functions = [(name, node) for name, tree in self.modules.items() for node in ast.walk(tree)
@@ -438,7 +432,6 @@ class ArchitectureRules(unittest.TestCase):
         self.assertIn("sync", set(self.imports["synccmds"][0].values()))
 
     def file_calls(self, tree):
-        """(opens for writing, file-changing calls) in one module, as lists of 'line N: call'."""
         aliases, direct = {}, {}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -472,7 +465,7 @@ class ArchitectureRules(unittest.TestCase):
                         mode = keyword.value            # open(path, **options): not a literal
                 text = "r" if mode is None else (
                     mode.value if isinstance(mode, ast.Constant) and isinstance(mode.value, str) else None)
-                if text is None or set(text) & set("wax+"):     # a mode that is not a literal counts
+                if text is None or set(text) & set("wax+"):
                     opens.append(where)
             elif called[1] in FILE_CHANGING_CALLS.get(called[0], ()):
                 changes.append(where)
@@ -493,7 +486,6 @@ class ArchitectureRules(unittest.TestCase):
         self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
 
     def commit_calls(self, name):
-        """The calls of store.commit in one module, as a list of 'line N', however the name was imported."""
         bound, taken = self.imports[name]
         direct = {"commit"} if ("store", "commit") in taken else set()
         found = []
@@ -543,7 +535,6 @@ class ErrorLines(unittest.TestCase):
 
 
 def function_named(tree, name):
-    """A module's own function of this name (not a method), or None."""
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             return node
@@ -551,7 +542,6 @@ def function_named(tree, name):
 
 
 def function_called(imports, module, call):
-    """(engine module, function name) for a call written as name(...) or module.name(...), else None."""
     called = call.func
     if isinstance(called, ast.Name):
         return module, called.id
@@ -692,8 +682,6 @@ def row_writes(modules, imports, module, function, name, found=None):
 
 
 class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
-    """A field that a quiz writes on a row must be put back by a correction or be listed above with its own rule."""
-
     @classmethod
     def setUpClass(cls):
         cls.modules = engine_modules()
@@ -835,7 +823,7 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
 
     def test_every_field_a_sat_test_out_leaves_is_listed(self):
         found = self.written("_note_failed_testout")
-        also = self.written("_note_testout_sat")        # called for a capstone left for later too
+        also = self.written("_note_testout_sat")
         self.assertEqual(found["bulk"] | also["bulk"], set())
         self.assertLessEqual(also["fields"], found["fields"])
         self.assertEqual(sorted(found["fields"] ^ set(LEFT_BY_A_TEST_OUT_THAT_WAS_SAT)), [],
@@ -969,7 +957,7 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
             if isinstance(value, (int, float)):
                 values.add(round(float(value), 6))
                 if isinstance(value, float) and 0 < value <= 1:
-                    values.add(round(value * 100, 6))          # stated as a percentage
+                    values.add(round(value * 100, 6))
             elif isinstance(value, (list, tuple, set, frozenset)):
                 for item in value:
                     add(item)
@@ -994,7 +982,6 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
         self.assertEqual(wrong, [], "numbers in engine.md that constants.py does not hold")
 
     def test_the_teaching_numbers_kept_beside_their_code_are_the_constants(self):
-        # Each module keeps its own name for the same object.
         from ettalib import brief, mastery, quizflow, session, store
         for module, names in ((brief, ("QUIZ_MIX", "WARM_START_TESTOUT_SHARE", "HARD_EASE",
                                        "RECENT_TRANSFER_QUIZZES")),

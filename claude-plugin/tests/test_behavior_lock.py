@@ -48,7 +48,6 @@ class TheLockSeesAChange(unittest.TestCase):
         code, said = self.tool("compare", before, again)
         self.assertEqual(code, 0, said)
         self.assertEqual(said.strip(), "identical: 2 scenarios, 38 commands")
-        # One number of the engine, which these scenarios use: the XP a quiz earns.
         constants = os.path.join(self.copy, "scripts", "ettalib", "constants.py")
         with open(constants, encoding="utf-8") as handle:
             text = handle.read()

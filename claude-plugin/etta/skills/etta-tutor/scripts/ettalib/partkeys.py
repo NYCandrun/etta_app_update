@@ -1,5 +1,5 @@
-"""Which part of the shared learner record each file of an Etta folder belongs to. The export zip carries the
-same files. Nothing here changes a file or follows a link.
+"""Which part of the shared learner record each file of an Etta folder belongs to.
+The export zip carries the same files.
 """
 
 import datetime
@@ -10,8 +10,6 @@ import unicodedata
 
 from . import constants as C
 from .errors import EttaError
-
-# --- the keys ------------------------------------------------------------------------
 
 CORE = "core"
 CHARTS = "charts"
@@ -27,7 +25,6 @@ PROJECT_PREFIX = "project-"
 
 _FIXED_KEYS = (CORE, CHARTS, VIEWS, ARCHIVE, OTHER, LOOSE)
 
-# --- the names of Etta's own folders and files ---------------------------------------
 # Lower case: names are compared without regard to case, as Windows and macOS do.
 # store.py and dashboard.py repeat some of these names, and must agree.
 
@@ -47,6 +44,7 @@ _PYCACHE = "__pycache__"
 _TEMPORARY_PREFIX = ".etta-"
 _TEMPORARY_SUFFIX = ".tmp"
 
+# These match letter case exactly, as the engine writes the names.
 _MONTH_FOLDER = re.compile(r"(\d{4})-(\d{2})", re.A)
 _DAY_FILE = re.compile(r"(\d{4})-(\d{2})-(\d{2})\.jsonl", re.A)
 _QUIZ_FILE = re.compile(r"q-(\d{4})(\d{2})(\d{2})-.*\.(json|md)", re.S | re.A)
@@ -66,9 +64,6 @@ def _size_text(n):
     return "%d bytes" % n
 
 
-# --- why a file stays on its own device ------------------------------------------------
-
-# For "left_out".
 REASON_PROJECT_FILE_TOO_LARGE = ("a project file larger than %s; Etta carries project files up to that size"
                                  % _size_text(C.PROJECT_FILE_MAX_BYTES))
 REASON_OTHER_FILE_TOO_LARGE = ("larger than %s, the most Etta carries for a file that is not one of its own"
@@ -76,7 +71,6 @@ REASON_OTHER_FILE_TOO_LARGE = ("larger than %s, the most Etta carries for a file
 REASON_OTHER_FILES_FULL = ("files that are not Etta's own already take the %s Etta carries for them"
                            % _size_text(C.OTHER_TOTAL_MAX_BYTES))
 
-# For "not_carried".
 REASON_BACKUPS = "daily safety copies of the record, kept on each device"
 REASON_EXPORTS = "exported copies, kept on the device that made them"
 REASON_SYNC_STATE = "this folder's link to the shared record, kept on this device"
@@ -89,8 +83,6 @@ REASON_NAME_NOT_CARRIED = ("its name holds a backslash or is not valid UTF-8 tex
                            "another device; rename it and it is carried")
 
 
-# --- one path -------------------------------------------------------------------------
-
 def part_key(relpath):
     """The key of the part that carries this file, or None when it is never carried. Size limits are applied by
     `choose`."""
@@ -102,14 +94,13 @@ def why_not_carried(relpath):
 
 
 def clean_path(relpath):
-    """The path with "\\" made "/" and empty and "." names dropped, or None when it is not a plain relative path."""
     parts = _split(relpath)
     return None if parts is None else "/".join(parts)
 
 
 def belongs_to(relpath, key):
-    """Whether a part with this key may hold a file at this path. An unpacker checks every file, so that a damaged
-    or foreign part cannot write outside its own files."""
+    """An unpacker checks every file with this, so that a damaged or foreign part cannot write outside its own
+    files."""
     found = part_key(relpath)
     if found is None or not is_key(key):
         return False
@@ -124,7 +115,6 @@ def week_of_month(day):
 
 
 def dated_key(kind, day):
-    """The key of a dated part, such as "quiz-2026-12-3" for quizzes of December 20, 2026."""
     if kind not in (LOG, QUIZ, REPORT):
         raise ValueError("a dated key is log, quiz or report, not %r" % (kind,))
     return "%s-%04d-%02d-%d" % (kind, day.year, day.month, week_of_month(day.day))
@@ -190,7 +180,6 @@ def _top_reason(lower_name):
 
 
 def _folder_reason(lower_folders):
-    """Why nothing inside these folders (outermost first) is carried, or None when it may be."""
     if not lower_folders:
         return None
     reason = _top_reason(lower_folders[0])
@@ -268,8 +257,6 @@ def _real_date(year, month, day):
         return None
 
 
-# --- a whole folder ----------------------------------------------------------------------
-
 def carried_files(home):
     """Every file of an Etta folder that the shared record and the export carry, by key.
 
@@ -287,8 +274,7 @@ def carried_files(home):
 
 
 def choose(files):
-    """Apply part_key and the size limits to `files`, dicts with at least "path" and "size". Returns what
-    carried_files does."""
+    """`files` are dicts with at least "path" and "size". Returns what carried_files does."""
     parts, left_out, not_carried = {}, [], []
     other_bytes = 0
     for item in sorted(files, key=lambda entry: entry["path"]):
@@ -309,8 +295,6 @@ def choose(files):
 
 
 def _size_limit_reason(key, size, other_bytes):
-    """Which size limit leaves this file out, in words, or None. `other_bytes` is the total of the `other` files carried
-    so far."""
     if key.startswith(PROJECT_PREFIX) and size > C.PROJECT_FILE_MAX_BYTES:
         return REASON_PROJECT_FILE_TOO_LARGE
     if key != OTHER:
@@ -323,7 +307,6 @@ def _size_limit_reason(key, size, other_bytes):
 
 
 def _scan(home):
-    """(every ordinary file, what is not carried), in the shapes carried_files gives."""
     files, not_carried = [], []
     pending = [(home, "")]
     while pending:
@@ -343,8 +326,6 @@ def _scan(home):
 
 
 def _place_entry(entry, rel, plain, files, not_carried, pending):
-    """Add one entry to `files`, `pending` (folders still to read) or `not_carried`. `rel` is its path as shown;
-    `plain` is whether its name can be carried."""
     if entry.is_symlink():
         not_carried.append({"path": rel, "reason": REASON_LINK})
         return
@@ -382,7 +363,6 @@ def _readable(name):
 
 
 def _entries(folder, prefix):
-    """The entries by name; none for a folder that vanished during the walk."""
     try:
         with os.scandir(folder) as found:
             return sorted(found, key=lambda entry: entry.name)

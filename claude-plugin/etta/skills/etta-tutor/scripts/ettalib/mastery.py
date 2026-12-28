@@ -1,7 +1,7 @@
 """Mastery score for one concept, computed from its window of recent answers.
 
-A window entry is a small int: 0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer (a transfer
-question uses the idea in a new setting). Only the newest WINDOW answers count.
+A window entry is a small int: 0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer (a transfer question uses the
+idea in a new setting).
 """
 
 import math
@@ -49,7 +49,7 @@ def round_mastery(value):
 
 
 def at_gate(value):
-    """Whether `value` reaches GATE. It must be rounded before it is compared."""
+    """Rounds `value` first, so that a floating-point error cannot put it under the gate."""
     return round_mastery(value) >= C.GATE
 
 
@@ -62,7 +62,7 @@ def band(mastery):
 
 
 def decayed(mastery, days, ease):
-    """Mastery after forgetting. `days` counts the days a review is overdue, not those since the last quiz."""
+    """`days` counts the days a review is overdue, not those since the last quiz."""
     if days is None or days <= 0:
         return _clamp01(mastery)
     factor = math.exp(-float(days) / (C.DECAY_TAU_DAYS * max(ease, 1.0)))
@@ -148,7 +148,6 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
 
 
 def _after_right_answers(window, n, k):
-    """Mastery after n right answers, k of them to transfer questions."""
     return _after_answers(window, [(True, i < k) for i in range(n)])
 
 

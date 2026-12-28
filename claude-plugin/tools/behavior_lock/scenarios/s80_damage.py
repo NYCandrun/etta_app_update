@@ -1,5 +1,3 @@
-"""Folders that are damaged, out of date or in the way, and what the engine does with each."""
-
 import datetime
 import json
 import os
@@ -14,7 +12,6 @@ from .s50_views import PARABOLA
 
 
 def master(t, days=3):
-    """A folder with a few days of study in it, to be copied and damaged. Returns its path."""
     t.begin("Master", profile={"name": "Pia"})
     learner = steady("Pia")
     for n in range(0, days):
@@ -29,7 +26,6 @@ def copy_of(t, source, name):
 
 
 def look(t, change=True):
-    """Run what a tutor would on a folder that may be damaged; then save one change and look again."""
     root = os.path.dirname(t.home)
     t.run("open", "--root", root, home=False)
     t.run("status")
@@ -251,7 +247,7 @@ def locks_leftovers_in_the_way(t):
     copy_of(t, source, "Fresh lock")
     t.put(t.inside(".etta-lock"), "999 8899aabbccddeeff\n", note="the scenario made a lock file as another command would")
     t.box.live.add(t.box.rel(t.inside(".etta-lock")))
-    t.ok("status")                                                          # reading needs no lock
+    t.ok("status")
     t.ok("doctor")
     t.refused("E_BUSY", "note", "--file", t.write("Not saved while the lock is held.", "busy.txt"))
     t.refused("E_BUSY", "set", "route", "direct")
@@ -345,8 +341,6 @@ def locks_leftovers_in_the_way(t):
 
 
 def skill_copy(t, name):
-    """A copy of the skill folder in the sandbox, to be damaged. The recording lists only what differs from the
-    original. Returns the copy's scripts folder."""
     skill = os.path.dirname(t.box.scripts)
     target = t.box.path("skills", name)
     shutil.copytree(skill, target, ignore=shutil.ignore_patterns("__pycache__"))
