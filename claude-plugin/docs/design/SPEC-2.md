@@ -352,7 +352,9 @@ concept in the same way for a coming sitting (`"skip_prerequisites": true` on th
 concept needs no check first, its item's `why` names what is not held, `lesson start` still replies with
 `skipped_prerequisites`, and nothing skipped is marked as known. Reviews, catch-up and consolidation are as on
 the other routes; when they leave the plan with nothing new, `next_new` names the lesson that comes next, which
-the learner may start all the same. `path()` says which concepts count toward the target on each route: on the
+the learner may start all the same. In course order, `go_on` (in the plan and in a quiz's result) names the next
+topic of a later subject the learner last had a lesson in, so that work ahead is not lost sight of when no route was
+set for it. `path()` says which concepts count toward the target on each route: on the
 jump route, the subject's own.
 
 `build()` result additions: `"goal_minutes"`, `"over_goal_by"` (0 when it fits), items carry

@@ -61,7 +61,7 @@ Rows C615 to C639. Sixteen sittings of 1.21.0 were played by simulated learners 
 
 ## Version 1.23: what was left, and why
 
-Rows C640 to C645. The owner decided that a learner may leave the course order: jump to any topic, go on to the next one, and make progress there; that the voice is gentle, kind, supportive and generous; and that the limits on what a sitting reads may be raised slightly where a learner would notice (by 500 to 1,500 characters: `WhatASittingReads` in `tests/test_instructions.py`). Course order stays the default. Left as it is:
+Rows C640 to C651. The owner decided that a learner may leave the course order: jump to any topic, go on to the next one, and make progress there; that the voice is gentle, kind, supportive and generous; and that the limits on what a sitting reads may be raised slightly where a learner would notice (by 750 to 2,000 characters: `WhatASittingReads` in `tests/test_instructions.py`). Course order stays the default. Fourteen learners played the revision; `SITTINGS-1.23.md` has what they met. Left as it is:
 
 - **The direct route** still follows course order while nothing in the target subject is open. A learner who wants the subject sooner takes the jump route.
 - **What the voice does not change:** a wrong answer is told as wrong, the 80% bar and every mark stay, and nothing skipped is marked as known.
@@ -69,7 +69,7 @@ Rows C640 to C645. The owner decided that a learner may leave the course order: 
 
 ## Every issue
 
-Totals: fixed 434, not planned 36, partly 21, skipped 10, open 1
+Totals: fixed 440, not planned 36, partly 21, skipped 10, open 1
 
 | Issue | Bucket | Stage | Status | Title | Note |
 |---|---|---|---|---|---|
@@ -575,3 +575,9 @@ Totals: fixed 434, not planned 36, partly 21, skipped 10, open 1
 | C643 | easy/high | 1.23 | fixed | After a pass that does not complete a topic, the learner is offered a retry or a stop, not the next topic | The instructions offer the next topic as well; the topic passed comes back for review either way. |
 | C644 | easy/high | 1.23 | fixed | The tutor's voice is correct and flat: praise was to be brief, and nothing said that a first pass often does not complete a topic | The owner's decision: gentle, kind, supportive and generous in tone, never talking down. What was right comes before what was wrong, and marks stay exact. |
 | C645 | easy/high | 1.23 | fixed | A learner who names a goal is told, unasked, how few topics simulated learners finish (C636 again: `set` still gave the figures) | Only the reply of `progress` carries `pace.how_long`. |
+| C646 | easy/high | 1.23 | fixed | A learner who studies a later subject without setting a goal is offered the next course-order topic the day after, and their own subject is not named (four of eight testers) | The plan and a quiz's result carry `go_on`: the next topic of the subject last studied, when the course order leads elsewhere. The tutor offers both. |
+| C647 | easy/medium | 1.23 | fixed | A failed check tells the learner that a topic waits, and not that they may go on with it | The engine's sentence says so. |
+| C648 | easy/medium | 1.23 | fixed | The quiz report shows a learner the tutor's note about them ("wrote idk; cause unclear") | The instructions: the note is written to the learner, kindly. |
+| C649 | easy/low | 1.23 | fixed | Every sheet ended "a blank counts as wrong", which testers named as the coldest line | It asks for a best try first. |
+| C650 | easy/low | 1.23 | fixed | A practice problem is said to leave nothing in the record, and a habit seen in it is then noted | It is said to be ungraded. |
+| C651 | easy/low | 1.23 | fixed | A quiz at 70% is told so kindly that the learner does not hear it was no pass; "partial credit that doesn't change the count" explains nothing | The instructions: "not a pass yet", in those words, and what the credit was for. |

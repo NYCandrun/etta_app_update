@@ -320,6 +320,7 @@ def build(state, cur, today, minutes=None, domain=None):
       "weekly_new"        the concept the weekly rule let in all the same (_weekly_new)
       "next_new"          the lesson that comes next, when the plan holds nothing new: the learner may start it
                           all the same
+      "go_on"             the next topic of the later subject the learner last had a lesson in (go_on)
       "reviews_left_out"  the first few due reviews that did not fit
       "domain", "domain_blocked"   the subject asked for, and what its next concept waits for"""
     view = _View(state, cur, today)
@@ -343,6 +344,9 @@ def build(state, cur, today, minutes=None, domain=None):
     planned = _plan(view, goal, new_per_session, plan["days_away"], domain, daily_goal, bool(minutes))
     catch_up = planned.pop("catch_up")
     plan.update(planned)
+    ahead = _go_on(view) if domain is None else None
+    if ahead and all(item["id"] != ahead["id"] for item in plan["queue"]):
+        plan["go_on"] = ahead
 
     limit = plan_ceilings(goal, bool(minutes))["limit"]
     mile = view.milestone()
@@ -1888,6 +1892,33 @@ def _new_candidates(view, domain):
                                      cur.domain(cid) == target and view.position(cid) < reached,
                                      cur.domain_rank(cur.domain(cid)), view.position(cid)))
     return candidates
+
+
+def go_on(state, cur, today):
+    """For a learner who had their last lesson in a later subject than the one the course order takes up next:
+    the topic that comes next there, {"subject", "id", "title", "say"}. None when the plan leads there by itself
+    (another route, or that subject's turn), or nothing is left there."""
+    return _go_on(_View(state, cur, today))
+
+
+def _go_on(view):
+    cur, state = view.cur, view.state
+    begun = [cid for cid in view.touched() if view.row(cid)["lesson_started"]]
+    planned = _new_candidates(view, None)
+    if not begun or not planned or _route(state, cur)[0] != C.ROUTE_DEFAULT:
+        return None
+    subject = cur.domain(max(begun, key=lambda cid: (view.row(cid)["lesson_started"], view.position(cid))))
+    if cur.domain_rank(subject) <= cur.domain_rank(cur.domain(planned[0])):
+        return None
+    jumping = dict(state, learner=dict(state.get("learner") or {}, target=subject),
+                   settings=dict(state.get("settings") or {}, route="jump"))
+    left = _new_candidates(_View(jumping, cur, view.today), subject)
+    if not left:
+        return None
+    title = _title(cur, left[0])
+    return {"subject": subject, "id": left[0], "title": title,
+            "say": "That is the course order. To go on in %s instead, %s is next there%s."
+                   % (_domain_label(subject), title, _rests_on(view, left[0]))}
 
 
 def _new_item(view, cid):

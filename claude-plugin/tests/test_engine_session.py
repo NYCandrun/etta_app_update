@@ -748,6 +748,37 @@ class BuildOrdering(unittest.TestCase):
         first = session.build(self.jumping(rows), self.JUMP, TODAY)["queue"][0]
         self.assertEqual(first["id"], "astr_001", "the ones passed over come after the last")
 
+    def test_the_plan_names_where_a_learner_who_works_ahead_can_go_on(self):
+        # 1.23: four testers came for a later subject, had its lesson, and were offered limits the next day.
+        def studied(cid, days):
+            return done(due_in=5, lesson_started=days_ago(days), lesson_done=days_ago(days))
+
+        def go_on(rows, **more):
+            state = make_state(rows, goal=60, new_per_session=1, **more)
+            found = session.build(state, self.JUMP, TODAY).get("go_on")
+            self.assertEqual(found, session.go_on(state, self.JUMP, TODAY))
+            return found
+        ahead = {"astr_003": studied("astr_003", 1)}
+        self.assertEqual(go_on(ahead), {
+            "subject": "astrophysics", "id": "astr_004", "title": "Title of astr_004",
+            "say": "That is the course order. To go on in Astrophysics instead, Title of astr_004 is next there."})
+        self.assertEqual(go_on(dict(ahead, astr_001=studied("astr_001", 3), astr_002=studied("astr_002", 0)))["say"],
+                         "That is the course order. To go on in Astrophysics instead, Title of astr_004 is next "
+                         "there.", "from the lesson begun last, past those already studied")
+        self.assertIn("astr_002 is next there; it rests on", go_on({"astr_001": {
+            "attempts": 1, "mastery": 0.4, "lesson_started": days_ago(1), "due": days_ago(-1)}})["say"])
+        self.assertIsNone(go_on({}), "nothing begun")
+        self.assertIsNone(go_on({"alg_001": studied("alg_001", 1)}), "in course order")
+        self.assertIsNone(go_on(dict(ahead, alg_001=studied("alg_001", 0))), "back in course order since")
+        self.assertIsNone(go_on(ahead, target="astrophysics", route="jump"), "the route goes on by itself")
+        every = {cid: studied(cid, 1) for cid in self.JUMP.ids() if cid.startswith("astr")}
+        self.assertIsNone(go_on(every), "nothing left there")
+        asked = session.build(make_state(ahead, goal=60), self.JUMP, TODAY, domain="algebra")
+        self.assertNotIn("go_on", asked)
+        both = session.build(make_state(ahead, goal=60, new_per_session=2), self.JUMP, TODAY)
+        self.assertEqual([item["id"] for item in both["queue"]], ["alg_001", "astr_004"])
+        self.assertNotIn("go_on", both, "the plan has it already")
+
     def test_a_topic_taken_ahead_says_what_it_rests_on_and_needs_no_check(self):
         placed = {"alg_001": {"mastery": C.SEED_MASTERY, "seeded": True},
                   "trig_001": {"mastery": C.SEED_MASTERY, "seeded": True}}

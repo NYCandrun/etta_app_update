@@ -47,7 +47,7 @@
       "question": "Did the answer to \"Did I lose my progress?\" come at once, and from what the engine shows rather than a general promise?",
       "source": {
         "file": "SKILL.md",
-        "text": "Reassure from what the engine says, never with general claims about what the record will or will not do"
+        "text": "Reassure often; about the record, only from what the engine says, never with general claims"
       },
       "needs": "asks_lost"
     },

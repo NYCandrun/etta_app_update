@@ -48,7 +48,7 @@ This table is `session.PLAN_RULES`, row for row; `tests/test_engine_session.py` 
 | 19 | reviews again | `_reviews_again` | goal | When new material was planned and none is left after the checks, outside catch-up, the reviews go on from where they stopped while the reviews and checks stay within the ceiling (an urgent one: within the limit); then one more review, by its rule above. With --minutes they do so whenever the plan holds nothing new. |
 | 20 | the milestone | `_room_for_milestone` | limit | A due milestone sheet is counted in the plan's minutes when the total stays within the ceiling. Nothing gives way for it. |
 
-The plan's reply says which of these shaped it: `why` on every item, `catch_up` in the mode, `consolidate` and `held_back`, `next_new`, `weekly_new`, `alone` on a check, `reviews_left_out`, and `milestone.counted`.
+The plan's reply says which of these shaped it: `why` on every item, `catch_up` in the mode, `consolidate` and `held_back`, `next_new`, `go_on`, `weekly_new`, `alone` on a check, `reviews_left_out`, and `milestone.counted`.
 
 ## 3. Where the rules contradict each other
 

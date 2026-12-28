@@ -316,6 +316,18 @@ class WhatALearnerAsksFor(unittest.TestCase):
                       reference_section("judging.md", "## What the result means"))
         self.assertIn("the jump route", reference_section("onboarding.md", "## 3. Welcome and four questions"))
 
+    def test_a_learner_who_works_ahead_is_offered_their_own_subject(self):
+        # Four testers named their subject, and nobody saved it: the next plan was limits.
+        self.assertIn("with `held_back.say`, `go_on` and `reviews_left_out` when present",
+                      skill_section("## First, every time"))
+        self.assertIn("Offer its topic in the same message, as theirs to choose", skill_section("## The sitting"))
+        self.assertIn("`next_up`, and `go_on` when present", reference_section("judging.md", "## Reviewing results"))
+
+    def test_what_a_learner_reads_in_a_report_is_written_to_them(self):
+        # The quiz report of a nervous beginner said "wrote idk; cause unclear".
+        self.assertIn("The learner reads both in the quiz report: write the note to them, kindly.",
+                      reference_section("judging.md", "## Verifying and judging"))
+
     def test_a_pass_that_does_not_complete_is_told_with_reassurance(self):
         # The line stood as a fact for the tutor, and two learners at 73% never heard it.
         self.assertIn("Then reassure them, in a sentence: a first pass that does not complete the topic is common "
@@ -330,6 +342,7 @@ class WhatALearnerAsksFor(unittest.TestCase):
                      "Never talk down", "An engine reply gives the facts: put them in this voice"):
             self.assertIn(told, voice)
         steps = reference_section("judging.md", "## Reviewing results")
+        self.assertIn('Say a non-pass in so many words, gently ("not a pass yet")', steps)
         self.assertLess(steps.index("What they did well, gladly"), steps.index("Go through the wrong answers"))
         self.assertIn("if right, say so gladly", reference_section("teaching.md", "## Lesson structure"))
 
@@ -1072,7 +1085,8 @@ class LearnersTheInstructionsHadNotMet(unittest.TestCase):
             self.assertIn(kept, welcome, kept)
 
     def test_an_upset_learner_is_answered_before_the_lesson(self):
-        self.assertIn("If they are upset, answer the person first; the lesson or quiz can wait.",
+        self.assertIn('If they are upset, or hard on themselves ("that was silly"), answer the person first; the '
+                      'lesson or quiz can wait.',
                       skill_section("## Voice"))
 
     def test_a_question_on_an_open_quizs_topic_waits_as_well(self):
@@ -1363,7 +1377,7 @@ class OneHomePerRule(unittest.TestCase):
         # rule is with the next step after a quiz, which every kind of quiz comes to.
         steps = self.files[self.JUDGING].split("## Reviewing results", 1)[1]
         step = steps.split(" 4. What the result means", 1)[1].split(" 5. ", 1)[0]
-        self.assertIn("the next step (`retry`, `next_up`). If `relocked` names an item on your queue, "
+        self.assertIn("the next step (`retry`, `next_up`, and `go_on` when present). If `relocked` names an item on your queue, "
                       "run `session` again before going on.", step)
         # The pointer to amending.md that closed the file made room for it (the reading budget
         # of WhatASittingReads); the file still opens with the same pointer.
@@ -1480,10 +1494,10 @@ class WhatASittingReads(unittest.TestCase):
     a learner would notice): how to teach a topic the learner took ahead of its prerequisites, and a
     gentler, warmer voice."""
 
-    SKILL_MD = 36500
-    FIRST_LESSON = 60500               # SKILL.md and teaching.md
+    SKILL_MD = 36750
+    FIRST_LESSON = 61000               # SKILL.md and teaching.md
     FIRST_QUIZ_WRITTEN = 58000         # SKILL.md and quizzes.md
-    FIRST_QUIZ_REVIEWED = 72000        # and judging.md, read when the answers are in
+    FIRST_QUIZ_REVIEWED = 72500        # and judging.md, read when the answers are in
     A_SHARED_RECORD_SITTING = 15000    # sync.md, on top of the rest
     ONE_REFERENCE = 30000              # characters: where a shell begins to cut what it prints
 

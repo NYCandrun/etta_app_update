@@ -17,7 +17,7 @@ from test_quizflow_support import (
     OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day, fib,
     free, judgments_for, later, mc, sheet, standard_quiz)
 from ettalib import constants as C
-from ettalib import brief, gamify, mastery, placement, quizflow, session, sm2, store
+from ettalib import brief, gamify, lessons, mastery, placement, quizflow, session, sm2, store
 
 REVIEW_KEYS = {"id", "prompt", "verdict", "your_answer", "correct_answer", "feedback", "pattern"}
 
@@ -400,6 +400,16 @@ class RecordRefusals(QuizCase):
         self.assertEqual(self.row()["attempts"], 1)
         self.assertEqual(self.xp(), C.QUIZ_XP + C.MASTERED_XP)
         self.assertEqual(len(self.events("quiz_record")), 1)
+
+
+class WorkAheadOfTheCourse(QuizCase):
+
+    def test_the_result_names_what_comes_next_in_the_learners_own_subject(self):
+        # 1.23: after a quiz in a later subject the reply named the next algebra topic alone.
+        lessons.start(self.home, self.state, CUR, "mech_001", START, skip_prerequisites=True)
+        reply = self.sit("mech_001")
+        self.assertTrue(reply["next_up"]["id"].startswith("alg_"))
+        self.assertEqual((reply["go_on"]["subject"], reply["go_on"]["id"]), ("classical_mechanics", "mech_002"))
 
 
 class PerfectStandardQuiz(QuizCase):
