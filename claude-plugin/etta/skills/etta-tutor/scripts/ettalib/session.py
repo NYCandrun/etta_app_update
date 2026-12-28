@@ -1690,10 +1690,11 @@ def _route_targets(view):
 def pace(state, cur):
     """How far the learner's route runs and what simulations of the engine say about the pace.
 
-    Returns {"route", "target", "to_target", "by_subject", "say"}. `to_target` counts the concepts on the way
-    to the end of the target: on the direct route the target's closure; on the full route every subject up
-    to and including the target (and anything the target rests on beyond them); with no target, the whole
-    curriculum."""
+    Returns {"route", "target", "to_target", "by_subject", "say", "how_long"}. `to_target` counts the concepts on
+    the way to the end of the target: on the direct route the target's closure; on the full route every subject
+    up to and including the target (and anything the target rests on beyond them); with no target, the whole
+    curriculum. The figures from the simulations stand apart from `say`, in `how_long`: they are for a learner
+    who asks, and told unasked they discourage a new one."""
     settings = state.get("settings") or {}
     route = settings.get("route") or C.ROUTE_DEFAULT
     target = (state.get("learner") or {}).get("target")
@@ -1735,7 +1736,7 @@ def pace(state, cur):
             "direct" if route == "direct" else "full", names(target), len(included), listed)
         first += "; the rest of the course comes afterward." if len(included) < len(cur.ids()) else "."
     return {"route": route, "target": target, "to_target": len(included), "by_subject": by_subject,
-            "say": first + " " + _simulated_pace_text(settings, whole_course=target is None)}
+            "say": first, "how_long": _simulated_pace_text(settings, whole_course=target is None)}
 
 
 def _simulated_pace_text(settings, whole_course):

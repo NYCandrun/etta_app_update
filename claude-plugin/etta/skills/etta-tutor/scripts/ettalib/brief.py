@@ -810,7 +810,9 @@ def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, sit
         if first:
             plan["check_first"] = first
             notes.append("Check %s first, before lesson start (%s questions, no teaching), as the plan "
-                         "would; if today's check is already used, give a quick spoken check instead."
+                         "would; if today's check is already used, give a quick spoken check instead. If they "
+                         "skip it, say that the topic stays unchecked and the lesson goes ahead, so a gap "
+                         "would show up there."
                          % (first["title"], session.NUMBER_WORDS[C.QUIZ_KINDS["check"][0]]))
     if situation["capstone"]:
         plan["capstone"] = True

@@ -2810,31 +2810,35 @@ class Pace(unittest.TestCase):
         for target in (None, "become an astronaut"):
             got = self.pace("direct", target)
             self.assertEqual((got["target"], got["to_target"]), (None, len(self.CUR.ids())))
-            self.assertIn("finished the whole course in just under 3 and a half years", got["say"])
+            self.assertIn("finished the whole course in just under 3 and a half years", got["how_long"])
+            # Told to a new learner who had not asked, the figures put her off: they stand apart from `say`.
+            self.assertEqual(got["say"], "The whole course is %d concepts in 12 subjects, from Algebra to "
+                                         "Astrophysics." % len(self.CUR.ids()))
 
     def test_the_figures_follow_the_learner_s_minutes_and_days(self):
         four_years, four = session.SIMULATED_PACE[30]["four_days"]
         every_years, every = session.SIMULATED_PACE[30]["every_day"]
-        say = self.pace(days=4)["say"]
-        self.assertIn("at 30 minutes four days a week", say)
+        how_long = self.pace(days=4)["how_long"]
+        self.assertIn("at 30 minutes four days a week", how_long)
         # The tutor relays this line, and never speaks of the engine to a learner.
         for days in (2, 4, 5, 7):
-            self.assertNotIn("engine", self.pace(days=days)["say"])
+            self.assertNotIn("engine", self.pace(days=days)["how_long"])
             self.assertIn("Those learners never forget between sittings; people do, and complete fewer",
-                          self.pace(days=days)["say"])
-        self.assertIn("completed about %d concepts in the first %d days" % (four, session.PACE_SIMULATED_DAYS), say)
-        self.assertIn("After two weeks of study I can project a finish date from your own pace.", say)
-        self.assertIn("completed about %d concepts" % every, self.pace(days=7)["say"])
-        self.assertIn("so five days a week falls between the two", self.pace(days=5)["say"])
-        self.assertNotIn("at least", self.pace(days=5)["say"])
-        self.assertIn("expect fewer than %d" % four, self.pace(days=2)["say"])
-        self.assertIn("at 15 minutes", self.pace(goal=15)["say"])
+                          self.pace(days=days)["how_long"])
+        self.assertIn("completed about %d concepts in the first %d days" % (four, session.PACE_SIMULATED_DAYS),
+                      how_long)
+        self.assertIn("After two weeks of study I can project a finish date from your own pace.", how_long)
+        self.assertIn("completed about %d concepts" % every, self.pace(days=7)["how_long"])
+        self.assertIn("so five days a week falls between the two", self.pace(days=5)["how_long"])
+        self.assertNotIn("at least", self.pace(days=5)["how_long"])
+        self.assertIn("expect fewer than %d" % four, self.pace(days=2)["how_long"])
+        self.assertIn("at 15 minutes", self.pace(goal=15)["how_long"])
 
     def test_the_shortest_goal_says_how_long_its_sittings_run(self):
         for days in range(1, 8):
             self.assertIn("(20 to 25 in practice, since a lesson alone takes 20)",
-                          self.pace(goal=15, days=days)["say"])
-        self.assertNotIn("in practice", self.pace(goal=30)["say"])
+                          self.pace(goal=15, days=days)["how_long"])
+        self.assertNotIn("in practice", self.pace(goal=30)["how_long"])
 
     def test_years_in_words(self):
         self.assertEqual(session._years_text(1.0), "about 1 year")

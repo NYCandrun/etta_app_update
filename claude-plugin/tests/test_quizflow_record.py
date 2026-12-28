@@ -807,9 +807,10 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["unlocked"], [])
         # nothing else is planned today, so next_up names the open retry (never null with work to do)
         self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), ("alg_001", "retry"))
-        why = ("Mastery is 73%, and 80% completes the topic: it counts your recent answers on it across "
-               "quizzes, and 8 of the last 10 were right; questions that use the idea in a new setting are "
-               "where it slips (1 of the last 2 right).")
+        # Three learners were told "80% passes", then "73%, and 80% completes it", and not why: the reason comes
+        # first, and the figures after it.
+        why = ("8 of your last 10 answers on it were right, but questions that use the idea in a new setting "
+               "count extra (1 of the last 2 right): mastery is 73%, and 80% completes the topic.")
         self.assertEqual(reply["gate"], {"cleared": False, "newly": False, "mastery": 0.73, "why": why})
         # Four right answers, one of them in a new setting, would complete it: 0.81.
         self.assertEqual(reply["retry"], {"available": True, "n": 4, "n_transfer": 1, "needs_transfer": True,
@@ -850,9 +851,8 @@ class OneUpdatePerQuiz(QuizCase):
                                        "Real Number System today: it would bring mastery to about 73%, so it "
                                        "would still need its next review. Real Number System also comes back "
                                        "for a short review tomorrow." + badges_said(reply))
-        self.assertEqual(reply["gate"]["why"], "Mastery is 63%, and 80% completes the topic: it counts your "
-                                               "recent answers on it across quizzes, and 5 of the last 10 were "
-                                               "right, and all 2 in a new setting.")
+        self.assertEqual(reply["gate"]["why"], "5 of your last 10 answers on it were right, and all 2 in a "
+                                               "new setting: mastery is 63%, and 80% completes the topic.")
         row = self.row()
         self.assertEqual(row["streak"], 0)
         self.assertIsNone(row["last_correct"])
@@ -1296,6 +1296,9 @@ class TestOut(QuizCase):
     def test_a_pass_under_the_gate_still_seeds_and_comes_back_tomorrow(self):
         reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 10, 2), wrong=("q1", "q10"))
         self.assertIs(reply["passed"], True)
+        # A learner was told that the topic they had just passed "is now open": the list is of what follows.
+        self.assertNotIn(self.TARGET, [item["id"] for item in reply["unlocked"]])
+        self.assertTrue(reply["unlocked"])
         self.assertEqual(reply["mastery"]["status_after"], "in_progress")
         self.assertEqual(reply["schedule"]["interval_days"], 1)
         self.assertEqual(reply["seeded"], 7)
@@ -1747,8 +1750,9 @@ class WhatMasteryNeeds(QuizCase):
          "6 of 8 right, under the 80% passing score for one quiz. Real Number System is now complete: its "
          "mastery is 81%, and 80% completes the topic. Real Number System comes back for review tomorrow."),
         (("q7",), 7, True, (False, False),
-         "7 of 8 right - a pass, but Real Number System is not complete yet. Mastery is 78%, and 80% completes "
-         "the topic:"),
+         "7 of 8 right - a pass, but Real Number System is not complete yet. 7 of your last 8 answers on it "
+         "were right, but questions that use the idea in a new setting count extra (1 of the last 2 right): "
+         "mastery is 78%, and 80% completes the topic."),
         (("q7", "q8"), 6, False, (False, False),
          "6 of 8 right, under the 80% passing score for one quiz. The topic completes when its mastery reaches "
          "80%; it is 56% now."),

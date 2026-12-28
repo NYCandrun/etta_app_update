@@ -682,7 +682,8 @@ class PlacedLearnerTests(HomeCase):
             # C086: the note now says the check comes before `lesson start`
             "notes": ["Check Multi-Step Equations first, before lesson start (six questions, no teaching), "
                       "as the plan would; if today's check is already used, give a quick spoken check "
-                      "instead."]})
+                      "instead. If they skip it, say that the topic stays unchecked and the lesson goes ahead, "
+                      "so a gap would show up there."]})
         self.assertEqual(self.build("alg_007", "explain")["plan"]["warm_start"], True)
 
     def test_the_check_notes_take_their_length_from_the_quiz_kinds(self):
@@ -1172,6 +1173,9 @@ class CheckFirstTests(PlacedLearnerTests):
     def test_a_lesson_resting_on_an_unchecked_placement_names_the_check(self):
         plan = self.build("alg_011", "lesson")["plan"]
         self.assertEqual(plan["check_first"], {"id": "alg_006", "title": "Multi-Step Equations"})
+        # A learner who skipped the check was not told what that does: it is said where the check is named.
+        self.assertIn("If they skip it, say that the topic stays unchecked and the lesson goes ahead, so a gap "
+                      "would show up there.", " ".join(plan["notes"]))
         self.assertNotIn("check_first", self.build("alg_011", "explain")["plan"])
 
     def test_no_check_first_once_a_prerequisite_was_checked(self):

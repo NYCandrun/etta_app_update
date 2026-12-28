@@ -296,8 +296,17 @@ class WhatALearnerAsksFor(unittest.TestCase):
         self.assertIn('"I want X now" in SKILL.md',
                       reference_section("onboarding.md", "## 5. Where to start"))
 
+    def test_a_new_goal_gets_a_new_plan(self):
+        # A learner took the direct route, and was then taught the old plan's topic, which is not on it.
+        self.assertIn("then run `session` again, since the plan changes with it", self.row("I'm aiming for X"))
+
+    def test_the_plan_is_told_as_the_preferences_ask(self):
+        self.assertIn("today's `session` plans, as their `preferences` ask", skill_section("## First, every time"))
+
     def test_a_learner_who_wants_no_quiz_still_gets_the_rest(self):
-        self.assertIn("give the refresher, lesson or go-over all the same", self.row("No quiz today"))
+        row = self.row("No quiz today")
+        self.assertIn("give the refresher, lesson or go-over all the same", row)
+        self.assertIn("say which topics wait for it", row)
 
     def test_a_yes_or_no_question_about_progress_is_answered_first(self):
         self.assertIn('("Am I behind?") gets yes or no first', self.row("How am I doing?"))
@@ -313,6 +322,15 @@ class WhatALearnerAsksFor(unittest.TestCase):
         self.assertIn("the topic stays unchecked and the lesson goes ahead", checks)
         self.assertIn("A skip covers this check only", checks)
         self.assertNotIn("before the lesson that builds on it goes ahead", checks)
+
+
+class FilesForTheEngine(unittest.TestCase):
+    def test_a_file_left_from_before_is_never_recorded(self):
+        # Three of six learners had an older note saved to their record: the write was refused because a file
+        # of that name was there, and the command ran on it.
+        running = skill_section("## Running the engine")
+        self.assertIn("Give each a new name", running)
+        self.assertIn("run the command only once the write has succeeded", running)
 
 
 class EvenMarks(unittest.TestCase):

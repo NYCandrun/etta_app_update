@@ -1845,7 +1845,7 @@ class PaceReplies(CliCase):
     def test_five_days_a_week_is_placed_between_the_two_schedules(self):
         self.placed()
         pace = self.pace("days_per_week", "5")
-        self.assertIn("so five days a week falls between the two", pace["say"])
+        self.assertIn("so five days a week falls between the two", pace["how_long"])
 
 
 class ReadOnlyCommands(CliCase):

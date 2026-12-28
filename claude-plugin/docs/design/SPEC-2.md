@@ -330,7 +330,8 @@ contradiction (section 3) and what each simulated learner pins (section 4).
 takes a completed concept away, and the second one in a row completes it (2.1): the 80%-right learner now
 completes 100, 58, 154, 87, 214, 126, 254 and 145 concepts in the order above. The table holds means over five
 seeds, rounded to 5. The range for learners who forget is no longer told: `pace()` says that people forget and
-complete fewer.
+complete fewer. (version 1.22) The simulated figures have a field of their own, `pace()["how_long"]`, for a
+learner who asks; `say` holds only what the route is.
 
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in

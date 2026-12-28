@@ -1986,7 +1986,7 @@ def _reply(home, state, cur, quiz: typed.QuizRecord, was, cids, counted, earned,
     snapshot `was` taken before it. Last comes "say", the sentences for the learner, which are
     written from the keys before it."""
     now_status = {key: info["status"] for key, info in session.statuses(state, cur, today).items()}
-    unlocked, relocked = _opened_and_closed(cur, was["statuses"], now_status)
+    unlocked, relocked = _opened_and_closed(cur, was["statuses"], now_status, cids)
     outcomes = [_outcome(state, cur, quiz, was, cid, now_status, counted, today) for cid in cids]
 
     reply = {"quiz_id": quiz["quiz_id"], "kind": quiz["kind"], "concept": _concept_ref(quiz),
@@ -2035,11 +2035,13 @@ def _reply(home, state, cur, quiz: typed.QuizRecord, was, cids, counted, earned,
     return reply
 
 
-def _opened_and_closed(cur, before, now_status):
+def _opened_and_closed(cur, before, now_status, quizzed):
     """(the concepts that were locked and can now be started, the concepts that were open and
-    are now locked), each in course order."""
+    are now locked), each in course order. A locked concept that was itself `quizzed` (a test-out) is not one
+    the quiz opened: the reply says how it stands."""
     unlocked = [cid for cid in cur.ids()
-                if before.get(cid) == "locked" and now_status[cid] in ("available", "in_progress")]
+                if before.get(cid) == "locked" and now_status[cid] in ("available", "in_progress")
+                and cid not in quizzed]
     relocked = [cid for cid in cur.ids()
                 if before.get(cid) not in (None, "locked") and now_status[cid] == "locked"]
     return unlocked, relocked
@@ -2180,24 +2182,24 @@ def _gate_why(row, counted, taken_back=False):
         return "With the correction the test-out is not a pass, so it is back where it was before the test-out."
     if not counted:
         return "The test-out was not passed, so nothing about it has changed."
-    return "Mastery is %d%%, and %d%% completes the topic: %s." % (
-        mastery.percent_shown(row["mastery"], False), _percent(C.GATE), _why_phrase(row))
+    return "%s: mastery is %d%%, and %d%% completes the topic." % (
+        _why_phrase(row), mastery.percent_shown(row["mastery"], False), _percent(C.GATE))
 
 
 def _why_phrase(row):
-    """What the concept's mastery rests on, for _gate_why. The answers in a new setting are said
-    first when they are what holds it back."""
+    """What the concept's mastery rests on, for _gate_why, which gives the reason before the figures: a learner
+    told only that 80% passes and that 80% completes cannot tell the two apart."""
     window = list(row["window"])[-C.WINDOW:]
     n = len(window)
     right = sum(1 for answer in window if answer & mastery.CORRECT_BIT)
     if n < C.MIN_EVIDENCE_ROWS:
-        return ("it rests on %d answers so far, and it takes %d before it can count as complete"
+        return ("There are %d answers on it so far, and it takes %d before it can count as complete"
                 % (n, C.MIN_EVIDENCE_ROWS))
     transfer = [answer for answer in window if answer & mastery.TRANSFER_BIT]
     transfer_right = sum(1 for answer in transfer if answer & mastery.CORRECT_BIT)
-    counts = "it counts your recent answers on it across quizzes, and %d of the last %d were right" % (right, n)
+    counts = "%d of your last %d answers on it were right" % (right, n)
     if n and len(transfer) >= C.MIN_TRANSFER_ROWS and transfer_right / len(transfer) < right / n:
-        return ("%s; questions that use the idea in a new setting are where it slips (%d of the last %d right)"
+        return ("%s, but questions that use the idea in a new setting count extra (%d of the last %d right)"
                 % (counts, transfer_right, len(transfer)))
     if len(transfer) == 1:
         counts += ", and the one in a new setting was %s" % ("right" if transfer_right else "missed")

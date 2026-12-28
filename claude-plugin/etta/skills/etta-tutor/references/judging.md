@@ -48,7 +48,7 @@ The record result carries `score`, `passed`, `review`, `undiagnosed` (only when 
 `score` counts answers right out of the total, the scale the pass uses; `score.partial_credit` lists written answers that earned partial credit without counting as right.
 
 - `gate.cleared` true: the concept is complete (`gate.newly` if this quiz did it).
-- `gate.cleared` false: not complete yet, and `gate.why` says why in one sentence. A first pass that does not complete is common and normal; the next pass completes it.
+- `gate.cleared` false: not complete yet, and `gate.why` says why in one sentence: give its reason, not only the percentages. A first pass that does not complete is common and normal; the next pass completes it.
 - `retry.available` true: offer the short retry now (`brief --for retry`, kind `retry`, `retry.n` questions, `retry.n_transfer` of them fresh transfer questions; if `retry.can_complete` is false, say it is practice that cannot complete the concept today); the concept also comes back for review later. Never say there is nothing to do, and never suggest the learner has to stop for the day. When `retry.available` is false, today's offered retry is taken or not needed; another quiz is still allowed, as often as the learner likes. After a second miss in a row on the same concept the same day, the result carries `missed_twice_today: true`: name the choices its `say` gives, as "Two misses on one day" in `teaching.md` says; the concept's next brief carries `plan.missed_twice_today` too.
 
 Values just after a first ten-question quiz with two transfer questions, for explaining a result, not predicting one (mastery to two places):
