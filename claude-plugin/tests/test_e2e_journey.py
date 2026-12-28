@@ -327,8 +327,8 @@ class Journey(unittest.TestCase):
         return self.clock.date().isoformat()
 
     def etta(self, *args, home=None, code=0, after=1, now=None, then=None, check=True):
-        """Run one command `after` minutes on (or at `now`, without moving the clock). `then` is called with the reply
-        before the folder is checked."""
+        """Run one command `after` minutes later (or at `now`, without moving the clock). `then` is called with the
+        reply before the folder is checked."""
         if now is None:
             self.clock += timedelta(minutes=after)
             now = self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1081,7 +1081,7 @@ class Journey(unittest.TestCase):
                           (55, "revise", "feedback-%s.md" % day(5))])
         self.assertEqual({entry["headline"] for entry in journal}, {"sets up the cost line"})
         self.assertEqual(self.state()["xp"]["projects"], [pid])
-        # A project changes only the patterns to watch.
+        # A project changes nothing in the concepts but their mistakes.
         after = self.state()["concepts"]
         mistakes = after["alg_026"].pop("mistakes")
         before_mistakes = concepts["alg_026"].pop("mistakes")

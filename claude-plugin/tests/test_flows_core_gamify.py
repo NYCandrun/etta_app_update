@@ -16,7 +16,7 @@ def blank_state(**settings):
 
 
 class StreakRustTests(unittest.TestCase):
-    """The streak tests of src-tauri/src/gamification.rs, same names and dates."""
+    """The desktop app's streak tests (src-tauri/src/gamification.rs), with the same names and dates."""
 
     def test_streak_advances_then_holds_same_day(self):
         state = blank_state()

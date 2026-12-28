@@ -29,7 +29,7 @@ def every_kind_of_judgment(t):
     answers = quizkit.answers_for(quiz, EVERY_MARK)
     t.ok("quiz", "submit", "--file", t.write(answers))
     t.ok("quiz", "status")
-    t.ok("quiz", "submit")                                   # the lists again, nothing changed
+    t.ok("quiz", "submit")                                   # prints the same lists, changes nothing
     judgments = quizkit.judgments_for(quiz, EVERY_MARK)
     record = t.ok("quiz", "record", "--file", t.write(judgments), "--felt", "hard")
     t.ok("quiz", "review", record.get("quiz_id", "none"))
@@ -47,14 +47,14 @@ def every_kind_of_judgment(t):
     t.ok("quiz", "status")
     t.wait(hours=5)
     t.ok("quiz", "status")
-    t.ok("quiz", "save", "--file", t.write({"Q3": answers["q3"], "4": answers["q4"]}))      # a bare object, other spellings
+    t.ok("quiz", "save", "--file", t.write({"Q3": answers["q3"], "4": answers["q4"]}))      # no "answers" key; odd ids
     t.refused("E_INCOMPLETE", "quiz", "submit", "--file", t.write({"answers": {"q1": answers["q1"]}}))
     t.ok("quiz", "submit", "--file", t.write({"answers": dict((qid, answers[qid]) for qid in ("q1", "q2", "q3", "q4"))}),
          "--blank-rest")
     t.ok("quiz", "record", "--file", t.write({"judgments": {"q4": {"set_aside": "repeat"}}, "felt": "ok"}))
     t.ok("status")
 
-    # A quiz recorded with no judgments file at all, and one with the bare form of the file.
+    # A quiz recorded with no judgments file, and one whose judgments file has no "judgments" key.
     t.day(2)
     quiz = choices(t.new_sheet(), 4, transfers=1)
     t.ok("quiz", "new", "alg_001", "--kind", "review", "--file", t.write(quiz))
@@ -403,7 +403,7 @@ def who_may_sit_which_kind(t):
     t.refused("E_ALREADY_ATTEMPTED", "next", "alg_004", "--testout")
     t.refused("E_NOT_PLACED", *new("check", "alg_004"))
     t.refused("E_NOT_PLACED", *new("check", "alg_010"))
-    # Faults in a quiz file that only a concept already quizzed, or one placed, can show.
+    # Quiz files that are faulty only for a concept already quizzed, or one placed.
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_004", "--kind", "review", "--file", t.write(standard(t.new_sheet())))
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_004", "--kind", "retry", "--file", t.write(standard(t.new_sheet())[:2]))
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "check",
@@ -444,7 +444,7 @@ def figures_in_questions(t):
     record = t.ok("quiz", "record", "--file", t.write(quizkit.judgments_for(quiz, marks)))
     t.ok("quiz", "review", record.get("quiz_id", "none"))
     t.ok("dashboard")
-    # The same figure over a new problem is a new question; a discarded quiz takes its figures with it.
+    # The same figure with a new problem is a new question. Discarding a quiz also deletes its figures.
     again = standard(t.new_sheet())
     again[0]["chart"] = quizkit.FIGURE
     t.ok("quiz", "new", "alg_001", "--kind", "retry", "--file", t.write(again[:4] + [mc(t.sheets, 5, transfer=True)]))

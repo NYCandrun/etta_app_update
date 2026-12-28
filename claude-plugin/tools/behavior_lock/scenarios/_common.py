@@ -1,4 +1,4 @@
-"""Pieces several scenario files share."""
+"""Helpers shared by several scenario files."""
 
 from lockkit.quizkit import Learner
 

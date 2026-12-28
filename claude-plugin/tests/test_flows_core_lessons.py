@@ -198,7 +198,7 @@ class RequestTests(HomeCase):
 
 
 class LessonNotesTests(HomeCase):
-    """`lesson notes` rewrites the page and records one event of its own: no lesson, streak or study time."""
+    """`lesson notes` rewrites the page and records one event. It counts no lesson, streak day or study time."""
 
     PAGE = "lessons/algebra/alg_001-real-numbers.md"
 
@@ -284,7 +284,7 @@ class LessonNotesTests(HomeCase):
                 shutil.rmtree(self.home)
 
     def test_a_page_that_cannot_be_read_is_not_replaced(self):
-        # It could not be put back if the save failed.
+        # Such a page could not be put back if the save failed.
         state = self.new_state()
         lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
         before = self.page_as_it_is()

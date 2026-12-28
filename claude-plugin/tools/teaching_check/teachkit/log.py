@@ -18,7 +18,7 @@ import shlex
 TWO_WORD = ("quiz", "lesson", "placement", "sync", "project")
 OPERATORS = set("|&;<>()")
 ENGINE_FILE = "etta.py"
-# A command that runs the engine, however it is dressed up; `ls .../etta.py` is not one.
+# A command that runs the engine, however it is quoted or prefixed; `ls .../etta.py` is not one.
 RUNS_ENGINE = re.compile(r"python[\d.]*[\"']?\s[^|;&]*etta\.py|(?:^|[;&|(\n])\s*[\"']?[^\s;&|]*etta\.py[\"']?(?:\s|$)")
 
 
@@ -303,12 +303,12 @@ def quizzes(events, calls, start_quiz=None):
 
 
 def plain(text):
-    """A text for comparing: white space, emphasis marks and curly quotes evened out."""
+    """The text made easy to compare: lower case, single spaces, straight quotes, no emphasis marks."""
     return " ".join(plain_lines(text).split())
 
 
 def plain_lines(text):
-    """The same with its lines and spaces kept."""
+    """Like `plain`, with line breaks and spaces kept."""
     for curly, straight in (("\u201c", '"'), ("\u201d", '"'), ("\u2018", "'"), ("\u2019", "'")):
         text = text.replace(curly, straight)
     return re.sub(r"[*_`>]", "", text).lower()

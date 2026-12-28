@@ -396,7 +396,7 @@ class Onboarding(unittest.TestCase):
 
 
     def test_what_ap_calculus_asks_for_waits_on_calculus_alone(self):
-        # What a requested topic needs is not brought in with it, so the list has to be complete in itself.
+        # A request does not bring in a topic's prerequisites, so the list has to name them all.
         from ettalib import constants, curriculum
         cur = curriculum.default()
         text = " ".join(read(os.path.join(SKILL_DIR, "references", "onboarding.md")).split())
@@ -404,7 +404,7 @@ class Onboarding(unittest.TestCase):
         named = list(dict.fromkeys(named))
         self.assertEqual(named, ["diffeq_001", "diffeq_002", "diffeq_004", "diffeq_005", "diffeq_008", "diffeq_010",
                                  "precalc_013", "precalc_014"])
-        asked = sorted(named, key=cur.position)       # the engine serves each once what it rests on is held
+        asked = sorted(named, key=cur.position)       # the engine serves each once its prerequisites are held
         self.assertGreaterEqual(constants.REQUESTS_KEPT - len(asked), 4)      # and leave room for the learner's own
         calculus = cur.domain_concepts("single_variable_calculus")
         route = set(calculus) | {need for cid in calculus for need in cur.ancestors(cid)}
@@ -1076,8 +1076,8 @@ def instruction_files():
 
 
 class OneHomePerRule(unittest.TestCase):
-    """HOMES has a phrase of each rule and the one file that states it. REPEATED has the few sentences kept in more
-    than one file on purpose."""
+    """HOMES has a phrase of each rule and the one file that states it. REPEATED has the few sentences meant
+    to stand in more than one file."""
 
     JUDGING, QUIZZES, KINDS = "references/judging.md", "references/quizzes.md", "references/quiz-kinds.md"
     AMENDING, TEACHING, ENGINE = "references/amending.md", "references/teaching.md", "references/engine.md"
@@ -1617,8 +1617,8 @@ class TheReviewersMap(unittest.TestCase):
 
 
 class PlainEnglish(unittest.TestCase):
-    """The curriculum content is left out because L1 to L5 there are the Lagrange points of physics, and the research
-    folder because L1, L3 and so on there are line numbers."""
+    """No review codes or shorthand in what people read. The curriculum is not scanned, because L1 to L5 there are the
+    Lagrange points of physics, nor the research folder, where L1, L3 and so on are line numbers."""
 
     PATTERNS = (
         (re.compile(r"\b(?:QZ|ENG|REC|INST)-[0-9]+\b"), "a review finding code"),

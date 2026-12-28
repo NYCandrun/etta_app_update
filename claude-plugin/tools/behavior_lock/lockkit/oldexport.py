@@ -78,7 +78,7 @@ def text(bundle):
 
 
 def sealed(bundle):
-    """The bundle with its checksums worked out again."""
+    """A copy of the bundle with its checksums recomputed."""
     bundle = dict(bundle)
     state = dict(bundle["state"])
     state.pop("checksum", None)

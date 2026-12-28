@@ -281,7 +281,7 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
 
     def test_the_marks_that_lower_a_result_are_the_two_a_judgment_may_give(self):
         self.assertDeclares(typed.LoweringMarks, (), ("set_aside", "not_transfer"))
-        # On Python 3.8 always() is None, so there this holds only that a Graded has both fields.
+        # On Python 3.8 always() is None, so there this checks only that Graded has both fields.
         self.assertLessEqual(fields(typed.LoweringMarks), fields(typed.Graded) - (always(typed.Graded) or set()))
 
 

@@ -72,7 +72,7 @@ class ReviewFilesOnTheCommandLine(CliCase):
 
     def test_dates_a_b_a_keep_three_pairs_of_files(self):
         self.open_project()
-        first = self.review("2026-01-02T00:30:00Z", 55)                 # January 2 where days are counted
+        first = self.review("2026-01-02T00:30:00Z", 55)                 # January 2 for the learner
         self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
         second = self.review("2026-01-02T01:00:00Z", 62)                # January 1 again, five hours behind
         third = self.review("2026-01-02T14:00:00Z", 81)                 # the morning of January 2
@@ -235,10 +235,10 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(fourth["attempts"], 4)
 
     def test_a_review_saved_under_an_earlier_date_than_the_newest_history_file_keeps_its_files(self):
-        """The review's files carry an earlier date than the newest history file, which is where its line goes all the
-        same (store._day_file) and where it is looked for."""
+        """The review's files carry an earlier date than the newest history file. Its history line is still written to
+        that newest file (store._day_file), and looked for there."""
         self.etta("project", "record", self.PID, "--file", self.write("first.json", dict(self.BODY, score=55)),
-                  now="2026-01-02T00:30:00Z")                           # January 2 where days are counted
+                  now="2026-01-02T00:30:00Z")                           # January 2 for the learner
         self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
         with self.refusing("_write_file", "state.json"):
             code, refused = self.record_here(now="2026-01-02T01:00:00Z")    # January 1 again, five hours behind
@@ -270,7 +270,7 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
         self.first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
 
     def working_copy(self, name, also=()):
-        """The copy kept of a folder the scripts cannot reach: marker, state, newest day of the history, and `also`."""
+        """The partial copy kept when scripts cannot reach the folder: marker, state, newest history day, and `also`."""
         copy = os.path.join(self.tmp, name, "Etta")
         newest = os.path.relpath(store.history_paths(self.home)[-1], self.home)
         for rel in ("etta.json", "state.json", newest) + tuple(also):

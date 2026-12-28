@@ -86,7 +86,7 @@ def standard(sheet):
 
 
 def choices(sheet, n, transfers=1, concept_ids=None):
-    """`n` multiple-choice questions, the second a fill-in instead, the last `transfers` of them transfer questions."""
+    """`n` questions: multiple choice, except a fill-in second. The last `transfers` are transfer questions."""
     quiz = []
     for k in range(1, n + 1):
         cid = concept_ids[(k - 1) % len(concept_ids)] if concept_ids else None
@@ -285,7 +285,7 @@ class Learner(object):
         return None
 
     def lesson(self, tutor):
-        """The options of Tutor.learn for how the lesson went."""
+        """Keyword arguments for Tutor.learn that say how the lesson went."""
         roll = tutor.pick(self.name, "lesson", tutor.sheets) % 4
         if roll == 0:
             return {}

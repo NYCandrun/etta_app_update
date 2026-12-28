@@ -21,7 +21,7 @@ import tempfile
 import time
 import zipfile
 
-# Under a name of its own because the project's Python 3.8 rule takes any ".readlink" for pathlib's, which needs 3.9.
+# Imported by name: the project's Python 3.8 check takes any ".readlink" for pathlib's, which needs 3.9.
 from os import readlink as _read_link
 
 from . import textdelta
@@ -33,7 +33,7 @@ ROOT_NAME_TOKEN = "<SANDBOX-NAME>"
 SKILL_TOKEN = "<SKILL>"
 TEXT_MAX_BYTES = 1024 * 1024        # the content of a text file up to this size is kept
 COMMAND_TIMEOUT_SECONDS = 180
-CLOCK_SLACK_NS = 100 * 1000 * 1000  # the same allowance as the pin's
+CLOCK_SLACK_NS = 100 * 1000 * 1000  # as in pin/sitecustomize.py
 QUIET_NS = 1000 * 1000 * 1000       # a file unchanged for this long when it was hashed is not hashed again
 LIVE = "live"                       # the recorded time of a file that must keep the real clock's time
 
@@ -55,7 +55,7 @@ class Sandbox(object):
 
     def __init__(self, name, scripts, tz, salt="", python=None, parent=None, keep=False):
         self.name = name
-        self.base_name = name.split("@")[0]     # the same scenario under a second time zone draws the same bytes
+        self.base_name = name.split("@")[0]     # a scenario gets the same random bytes in every time zone
         self.scripts = os.path.abspath(scripts)
         self.tz = tz
         self.salt = salt
@@ -116,7 +116,7 @@ class Sandbox(object):
     # --- what the scenario does itself ---------------------------------------------------------
 
     def touched(self, note, when=None):
-        """Record that the scenario changed files itself. They get its time `when` at the next listing."""
+        """Record that the scenario changed files itself. The next listing gives them the time `when`."""
         self._notes.append(note)
         self._changed = True
         if when is not None:
@@ -145,7 +145,7 @@ class Sandbox(object):
         now_ns = epoch_ns(now)
         self._flush_setup(now_ns)
         self.commands += 1
-        # Only the hash seed takes the salt: a recording must not depend on the order of a set.
+        # The salt changes only the hash seed, to show that the recording does not depend on the order of a set.
         seed = hashlib.sha256(("%s|%d" % (self.base_name, self.commands)).encode("utf-8")).hexdigest()
         salted = hashlib.sha256(("%s|%d|%s" % (self.base_name, self.commands, self.salt)).encode("utf-8")).hexdigest()
         scripts = scripts or self.scripts
@@ -291,8 +291,8 @@ class Sandbox(object):
         return entry, lines
 
     def _as_in_the_engine(self, full, rel):
-        """Whether `rel` lies in a copy a scenario made of the engine's skill folder and is the same as the original.
-        It is then the engine under test, not something the engine did, and is left out of the listing."""
+        """Whether `rel` is an unchanged file or folder in a scenario's copy of the engine's skill folder. It is then
+        the engine itself, not something the engine wrote, and is left out of the listing."""
         for folder, source in self.copies.items():
             if rel != folder and not rel.startswith(folder + "/"):
                 continue

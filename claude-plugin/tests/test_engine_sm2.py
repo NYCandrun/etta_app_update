@@ -19,7 +19,7 @@ def row(**fields):
 
 
 class RustSm2Fixtures(unittest.TestCase):
-    """The desktop app's tests of the same table (adaptive/sm2.rs)."""
+    """The same cases as the desktop app's own tests of this table (adaptive/sm2.rs)."""
 
     def test_sm2_failed_resets_and_drops_ease(self):
         ease, interval = sm2.apply("failed", 2.5, 30)
@@ -213,7 +213,7 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(quality, "good")
         self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)   # not 15
         self.assertEqual(fields["due"], "2027-01-19")
-        self.assertEqual(fields["ease"], 2.5)          # the ease is the table's, untouched
+        self.assertEqual(fields["ease"], 2.5)          # the expert rule leaves the ease alone
         fields, _ = self.update(before, 8, mastery_after=0.9499)
         self.assertEqual(fields["interval"], 15)
 

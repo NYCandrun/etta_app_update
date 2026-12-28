@@ -106,7 +106,7 @@ class EarlyPass(unittest.TestCase):
         self.assertEqual((fields["interval"], fields["due"]), (5, days_from_today(5)))
 
     def test_a_placed_concept_starts_at_the_first_interval(self):
-        # Placement gives a date about two months out that no quiz earned.
+        # Placement, not a quiz, set this due date about two months out.
         placed = held_row(1, 1, attempts=0, streak=0, seeded=True, last_attempt=None, last_correct=None,
                           lesson_done=None, due=days_from_today(C.SEED_REVIEW_DAYS - 1))
         fields = update(placed, n_correct=6, n_total=6)

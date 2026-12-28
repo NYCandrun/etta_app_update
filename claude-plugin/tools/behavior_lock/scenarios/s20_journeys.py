@@ -1,4 +1,4 @@
-"""Whole learners over many days: the long journeys."""
+"""Long scenarios that each follow one learner over many days."""
 
 from lockkit.play import scenario
 from lockkit.quizkit import choices, wrong

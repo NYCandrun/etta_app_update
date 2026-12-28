@@ -54,7 +54,7 @@ NOT_RECORDED = [
     "\"written_in_the_engine_folder\".",
 ]
 
-# A mask is a hole in the proof: a value that is not compared.
+# A masked value is not compared, so a change in it goes unnoticed.
 MASKS = [
     "the modification time of the stand-in lock file in the scenario 'damage: locks, leftovers and things in "
     "the way'. The scenario writes that file itself, to stand for another command that is still running. The "

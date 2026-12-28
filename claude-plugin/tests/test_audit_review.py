@@ -87,7 +87,7 @@ class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
             counts.append(len(temporary_files(self.home)))
         self.assertEqual(counts[2:], [counts[2]] * 6, "the same few leftovers after three saves and after eight")
         files = tree(self.home)
-        # The probe of the folder that `init` makes leaves its own few bytes.
+        # `init` tests the folder by writing a small .etta-probe file, which cannot be removed here.
         self.assertEqual([path for path in temporary_files(self.home)
                           if files[path] and not path.startswith(".etta-probe")], [],
                          "no leftover holds a copy of the learner's record")
@@ -98,7 +98,7 @@ class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
 class AFolderThatRemovesNothing(HomeCase):
 
     def refuse_removal(self, only=None):
-        """os.remove refused inside the learner's folder (for one file name, or for every file)."""
+        """Refuse os.remove inside the learner's folder, for one file name or for every file."""
         real = os.remove
 
         def refuse(path, *args, **kwargs):
@@ -290,8 +290,8 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
 
 
 class TwoCommandsAtTheSameMoment(ProjectCase):
-    """Each test runs one command in this process and, once it has read the record and before it writes, a second one
-    as a real process, to its end. The first holds the folder's lock, so the second is refused."""
+    """Each test starts one command in this process. After it has read the record and before it writes, a second
+    command runs to its end as a separate process. The first holds the folder's lock, so the second is refused."""
 
     def setUp(self):
         super().setUp()
@@ -309,7 +309,7 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
                 seen["before"] = tree(self.home)
                 try:
                     seen["reply"] = self.fails("E_BUSY", *second, now=now)
-                except AssertionError as failure:       # raised below, not taken for a bug of the first command
+                except AssertionError as failure:       # raised again below, outside the first command
                     seen["failure"] = failure
                 seen["after"] = tree(self.home)
             return state
@@ -641,7 +641,7 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
         self.assertHealthy()
 
     def test_a_replay_stopped_between_the_two_changes_still_ends_at_the_last(self):
-        """Planned afresh, the change already replayed is found by its time."""
+        """The second replay starts its plan again, and recognizes the change already made by its time."""
         self.other.set(replay_at(31), "daily_goal_minutes", 45)
         self.mine.set(replay_at(40), "daily_goal_minutes", 15)
         self.mine.set(replay_at(90), "daily_goal_minutes", 45)
@@ -729,8 +729,8 @@ def fill(prompt, key):
 
 
 class WholeNumbersAtTheEdgeOfAFloat(CliCase):
-    """Between about 4.5*10^15 and 9*10^15 every float is a whole number, so the rounding of
-    8.2*10^15 lands on a neighboring whole number of the one the key holds."""
+    """Between about 4.5*10^15 and 9*10^15 every float is a whole number, so 8.2*10^15 can be rounded to a whole
+    number next to the one in the key."""
 
     PAIRS = (("8.2*10^15", "82*10^14"), ("8.2*10^15", "8200000000000000"), ("8.7*10^15", "8700000000000000"),
              ("82*10^14", "8.2*10^15"), ("5.3*10^15", "5300000000000000"), ("6.02*10^15", "602*10^13"))
@@ -1029,7 +1029,7 @@ class ARelabelThenCorrections(CliCase):
         return seen(self.state()["concepts"][concept or self.CONCEPT].get("mistakes", []))
 
     def named(self, concept=None):
-        """[(pattern, quiz answer)] for every quiz answer the concept's kept mistakes count."""
+        """[(pattern, source)] for every quiz answer behind the concept's kept mistakes."""
         return [(mistake.get("pattern"), source)
                 for mistake in self.state()["concepts"][concept or self.CONCEPT].get("mistakes", [])
                 for source in store.mistake_sources(mistake)]

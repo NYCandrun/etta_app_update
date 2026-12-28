@@ -122,7 +122,7 @@ def started(state):
 
 
 def run(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
-    """simulate(), with each schedule run once for the whole module."""
+    """simulate(), with its results cached for the whole module."""
     key = (goal, tuple(weekdays), p_right, seed, max_days, placed)
     if key not in _RUNS:
         _RUNS[key] = simulate(cur, goal, weekdays, p_right, seed, max_days, placed)

@@ -67,7 +67,7 @@ class MilestoneUnderTheGate(SheetCase):
     # The two reviewed most recently stay off the sheet.
     DONE = {"alg_001": -20, "alg_002": -9, "alg_003": -8, "alg_004": -7, "alg_005": -6, "alg_006": -5,
             "alg_007": -4, "alg_008": -3, "alg_019": -2, "alg_020": -1, "trig_001": -25, "trig_002": -24}
-    WEAK = "alg_008"            # alg_010, not yet begun, rests on it
+    WEAK = "alg_008"            # alg_010, not yet begun, needs it
     WAITS = "alg_010"
 
     def setUp(self):
@@ -346,7 +346,7 @@ class ReplayedSheets(ReplayCase):
 # --- the check: a begun lesson that goes without it, and one check a day -------------------
 
 class CheckCase(QuizCase):
-    """alg_019 rests on alg_001, trig_001 on alg_002, and alg_004 on alg_003."""
+    """alg_019 needs alg_001, trig_001 needs alg_002, and alg_004 needs alg_003."""
 
     settings = {"daily_goal_minutes": 60}
 
@@ -401,7 +401,7 @@ class BegunLessonWithoutItsCheck(CheckCase):
 class OneCheckADay(CheckCase):
 
     def crowd_out(self, cid):
-        """`recent` keeps three quizzes, so three more push the check out of it."""
+        """Take three more quizzes on `cid`: `recent` keeps only three, so the check drops out of it."""
         for n, kind in enumerate(("review", "review", "review"), 1):
             self.sit(cid=cid, kind=kind, quiz=choice_quiz("V %d" % (120 + n), 5), now=later(minutes=10 * n))
         recent = self.row(cid)["recent"]
@@ -424,7 +424,7 @@ class OneCheckADay(CheckCase):
         self.assertEqual([kind for kind, _cid in self.kinds(days=1)].count("check"), 1, "tomorrow has its own")
 
     def test_the_brief_names_no_second_check_either(self):
-        # alg_005 rests on alg_002 and alg_003: once alg_002 is checked, the lesson comes.
+        # alg_005 needs alg_002 and alg_003. Once alg_002 is checked, the lesson comes.
         today = START.date()
         named = brief.build(self.state, CUR, "alg_005", "lesson", today, home=self.home)["plan"]
         self.assertEqual(named["check_first"]["id"], "alg_002")

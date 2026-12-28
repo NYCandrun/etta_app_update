@@ -54,7 +54,7 @@ class PageCheck(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag in VOID and (not self.open or self.open[-1] != tag):
-            return     # </circle> after a <circle> holding a <title>: opened as void above
+            return     # the </circle> of a <circle> that holds a <title>: never added to self.open
         if not self.open or self.open[-1] != tag:
             self.errors.append("</%s> closes %r" % (tag, self.open[-1:]))
         else:
@@ -716,8 +716,8 @@ class SubjectMapTest(SmallCase):
         place, width, height, layer, prereqs = dashboard._map_layout(view["domains"])
         self.assertEqual([layer[d] for d in ("algebra", "trigonometry", "precalculus", "single_variable_calculus",
                                              "multivariable_calculus", "linear_algebra")], [0, 1, 2, 3, 4, 4])
-        # Algebra > precalculus is implied by way of trigonometry, so it is not drawn. Given the full list, it skips a
-        # layer and is led round the box between.
+        # Algebra > precalculus is implied through trigonometry, so it is not drawn. Given the full list, its arrow
+        # skips a layer and goes around the box between.
         edges = dashboard._map_edges(place, width, layer, prereqs)
         skipping = [e for e in edges if e["lane"] is not None]
         self.assertEqual([(e["from"], e["to"]) for e in skipping], [("algebra", "precalculus")])
@@ -923,7 +923,7 @@ class ProgressSeriesTest(SmallCase):
         self.update_row("alg_003", attempts=0, mastery=0.0)
         out = self.series()
         self.assertEqual(out["weeks"][-1], "2026-12-14")
-        self.assertEqual(out["completed"][-1], 0)                     # this week is the state
+        self.assertEqual(out["completed"][-1], 0)                     # this week comes from the state
 
     def test_chart_table_and_markdown(self):
         self.three_weeks()
@@ -1346,7 +1346,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_a_check_that_confirms_a_placed_topic_is_not_progress(self):
-        # A placed topic is off the remaining count from the start, so passing its check is not pace.
+        # A placed topic was never counted as remaining, so passing its check is not progress.
         ids = self.path_ids(9)
         for cid in ids[:4]:
             self.complete(cid, on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3),

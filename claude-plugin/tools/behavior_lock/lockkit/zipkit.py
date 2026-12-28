@@ -34,7 +34,7 @@ def write(path, manifest, members, first=None, flags=None, methods=None, order=N
             info.compress_type = (methods or {}).get(name, zipfile.ZIP_DEFLATED)
             info.external_attr = 0o644 << 16
             with warnings.catch_warnings():
-                warnings.simplefilter("ignore")     # a member written twice on purpose draws a warning
+                warnings.simplefilter("ignore")     # writing a member twice draws a warning
                 archive.writestr(info, data)
         manifest_written = manifest is None
         for position, name in enumerate(names):

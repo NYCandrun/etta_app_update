@@ -93,7 +93,7 @@ def init_options_and_refusals(t):
         t.refused(code, "init", *options, home=folder())
     again = t.box.path("Homes", "h01", "Etta")
     t.refused("E_ALREADY_INITIALIZED", "init", home=again)
-    t.ok("init", home=t.box.path("Homes", "h01"))            # the folder above an Etta home is a folder like any other
+    t.ok("init", home=t.box.path("Homes", "h01"))            # allowed, though an Etta folder lies inside it
     t.ok("open", "--root", t.box.path("Homes", "h01"), home=False)
     t.put(t.box.path("Homes", "busy", "notes.txt"), "the learner's own file\n")
     t.ok("init", home=t.box.path("Homes", "busy"))

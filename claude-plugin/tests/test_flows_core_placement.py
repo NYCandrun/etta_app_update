@@ -79,7 +79,7 @@ class ProbeTests(HomeCase):
 
 
 def assert_session_offers_reachable_work(test, state, cur, seeds):
-    """No placed concept is offered as new work, and every new item rests on held prerequisites. A check of a placed
+    """No placed concept is offered as new work, and every new item has its prerequisites held. A check of a placed
     concept is allowed."""
     plan = session.build(state, cur, TODAY, minutes=60)
     test.assertEqual(plan["mode"], "normal")
@@ -137,7 +137,7 @@ class ApplyResultTests(HomeCase):
         correct = rung + sides_correct
         self.assertEqual((out["correct"], out["total"], out["rung"], out["seeded"]),
                          (correct, 6, rung, len(want)))
-        # A check of a placed concept that the start builds on comes before it.
+        # When the first new concept builds on a placed one, a check of the placed one comes first.
         queue = session.build(state, self.cur, TODAY)["queue"]
         self.assertEqual(out["start"], next(item for item in queue if item["kind"] != "check"))
         if queue[0]["kind"] == "check":
@@ -518,10 +518,10 @@ class CreditSubjectTests(HomeCase):
             row["mistakes"] = [{"date": "2026-12-20", "q": "x", "a": "7",
                                 "source": {"quiz": quiz, "q": "q1"}}]
             store.set_row(state, cid, row)
-        placement.mark(state, ["alg_001"], TODAY, "q-passed")       # by this an earlier pass is known
+        placement.mark(state, ["alg_001"], TODAY, "q-passed")       # shows that q-passed was a pass
         placement.credit_subject(state, self.cur, "trig_005", TODAY, by="q-now")
         placed = {cid for cid, row in state["concepts"].items() if row.get("seeded")}
-        # Missed on a pass: taught. Missed on a test-out that failed (alg_005): the pass since speaks for it.
+        # A topic missed on a test-out that passed is not placed. One missed on a failed test-out (alg_005) is.
         self.assertEqual(self.TRIG_CREDIT - placed, {"alg_003", "trig_002"})
 
     def test_a_school_subject_whose_own_test_out_was_not_passed_is_not_placed_whole(self):
@@ -607,7 +607,7 @@ class PlacementDataTests(HomeCase):
 
     def test_except_leaves_out_concepts_the_probe_gives_no_evidence_for(self):
         data = small_placement()
-        data["ladder"][3]["except"] = ["alg_010"]        # in Quadratics, but alg_009 does not rest on it
+        data["ladder"][3]["except"] = ["alg_010"]        # in Quadratics, but alg_009 does not need it
         cur = self.custom(data)
         state = self.new_state(placed=False)
         out = placement.apply_result(self.home, state, cur, results_for(4), NOW)
@@ -681,7 +681,7 @@ class ShippedPlacementTests(HomeCase):
             self.assertTrue(session.held(state, self.cur, pid, TODAY), pid)
 
     def vouched(self, probe):
-        """What one passed probe vouches for: its modules but its exceptions, the probe and everything it rests on."""
+        """What one passed probe vouches for: its modules minus the exceptions, the probe and all its prerequisites."""
         plan = placement._plan(self.cur)
         step = next(s for s in plan["ladder"] + plan["side"] if s["probe"] == probe)
         return placement._seeds_for(self.cur, step)

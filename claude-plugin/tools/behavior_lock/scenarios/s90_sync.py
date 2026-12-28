@@ -315,7 +315,7 @@ def things_go_wrong(t):
     desk.fault("clear_faults")
     desk.start()
 
-    # The sitting stops before the save is made; later commands say a check is owed.
+    # The sitting stops before the save is made; later commands ask for `sync next --check`.
     desk.fault("stop_after", 0)
     note(t, "A note written just before the sitting stopped.")
     t.ok("status")
@@ -448,7 +448,7 @@ def damaged_record(t):
     page.note({"head": head, "parts_in_use": parts, "parts_no_longer_named": old_parts})
     whole_part = copy.deepcopy(page.store.document(parts[0])["data"])
 
-    # A part is damaged in the store: a phone loads what passes; the computer repairs it.
+    # A part is damaged in the store: a phone loads the undamaged parts; the computer repairs the record.
     spoil(page, parts[0])
     phone = phone_for(t, page)
     phone.next()
@@ -634,7 +634,7 @@ def no_lzma_and_kept_changing(t):
     t.use("Small", device=None)
     t.ok("status", env=maker.env)
 
-    # Before each of the computer's reads the phone saves again, so what is read never agrees with the head it holds.
+    # The phone saves again before each of the computer's reads, so what is read never matches the head it holds.
     busy = page.device("busy-phone", kind="chat")
     busy.start(slug=page.slug, root=t.make_folder("busy-files"))
     saves = [0]

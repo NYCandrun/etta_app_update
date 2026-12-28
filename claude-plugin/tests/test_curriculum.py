@@ -813,7 +813,7 @@ class ShippedCurriculum(unittest.TestCase):
                     self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
     def test_every_capstone_rests_on_its_whole_subject(self):
-        # A concept opens on its own prerequisites, so the whole subject must lie behind the capstone.
+        # A concept opens once its own prerequisites are met, so the capstone must depend on the whole subject.
         for domain in constants.DOMAIN_ORDER:
             capstone = self.cur.capstone(domain)
             self.assertIsNotNone(capstone, domain)
@@ -957,7 +957,7 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertIn("Einstein's field equations", field_equations[0])
 
     def test_a_concept_rests_on_what_its_objectives_use(self):
-        # A learner on a direct route meets only what lies behind the target.
+        # A direct route teaches only what the target depends on, so a concept needed must be a listed prerequisite.
         for cid, needed, target in (
                 ("alg_053", "alg_015", "trigonometry"),
                 ("mech_010", "calc1_021", "classical_mechanics"),

@@ -374,7 +374,7 @@ class BuildFailures(TempDirCase):
 # --- the placement table rules, on a small graph ----------------------------------
 
 def placement_files():
-    """A small graph; "a -> b" means b rests on a, and brackets list other prerequisites.
+    """A small graph; "a -> b" means b needs a, and brackets list other prerequisites.
        algebra   alg_m01: alg_001 -> alg_002
                  alg_m02: alg_003 (alg_002) -> alg_004
                  alg_m03: alg_005 (alg_004), alg_006 (alg_001), alg_010 (alg_006)
@@ -648,7 +648,7 @@ class ShippedData(TempDirCase):
                          "version is raised only when the course changes")
 
     def test_the_course_hash_is_of_the_subject_files_and_the_placement_table(self):
-        # index.json is worked out from the subject files and carries the version, so the hash leaves it out.
+        # index.json is built from the subject files and carries the version, so the hash leaves it out.
         out = os.path.join(self.tmp, "data", "curriculum")
         shutil.copytree(SHIPPED_CURRICULUM, out)
         shutil.copy(os.path.join(_paths.DATA_DIR, "placement.json"), os.path.join(self.tmp, "data"))

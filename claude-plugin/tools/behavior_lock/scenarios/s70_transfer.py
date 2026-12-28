@@ -76,7 +76,7 @@ def export_and_import(t):
     t.ok("export")
     t.ok("import", carried)                                                 # now blocked: something was learned here
     t.refused("E_HOME_NOT_EMPTY", "import", carried, "--apply")
-    t.refused("E_BAD_IMPORT", "import", json3, "--apply")                   # refused for what it is, used folder or not
+    t.refused("E_BAD_IMPORT", "import", json3, "--apply")                   # refused for its format, not a used folder
     t.wait(days=1)
     t.ok("session")
     t.ok("set", "tz", "Europe/London")
@@ -85,7 +85,7 @@ def export_and_import(t):
     fresh(t, "Placing")
     probes = t.ok("placement", "probes")
     t.ok("import", carried)
-    t.ok("import", as_json, "--apply")                                      # told by its first bytes, not its name
+    t.ok("import", as_json, "--apply")                                      # known by its first bytes, not its name
     look(t)
 
     fresh(t, "In the way")
@@ -96,7 +96,7 @@ def export_and_import(t):
     t.refused("E_BAD_IMPORT", "import", json3, "--apply")
     t.ok("status")
 
-    # A refused import leaves a new folder as new as it was, so the zip still imports there.
+    # A refused import does not change a new folder, so the zip still imports there.
     fresh(t, "From version 3")
     t.refused("E_BAD_IMPORT", "import", json3)
     t.refused("E_BAD_IMPORT", "import", json3, "--apply")

@@ -641,7 +641,7 @@ class PartOneRecord(Scenario):
         return state
 
     def refused(self, profile):
-        """`profile` is the retired engine_profile setting a part 1 record carries."""
+        """Commands refuse a format 1 record and leave it as it was. `profile` is its retired engine_profile setting."""
         tutor = self.tutor("PartOne-" + profile)
         self.write_part_one_home(tutor.home, profile)
         first = CUR.ids()[0]

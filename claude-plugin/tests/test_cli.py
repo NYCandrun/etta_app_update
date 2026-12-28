@@ -137,7 +137,7 @@ class CliCase(unittest.TestCase):
         return store.load(home or self.home)
 
     def sit(self, concept, kind, quiz, minute, wrong=()):
-        """Returns the reply of `quiz record`."""
+        """Take a whole quiz. Returns the reply of `quiz record`."""
         quiz_file = self.write("quiz.json", quiz)
         self.etta("quiz", "new", "--accept-warnings", concept, "--kind", kind, "--file", quiz_file, now=at(minute))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
@@ -783,7 +783,7 @@ class Errors(CliCase):
         self.assertEqual([item["id"] for item in plan["queue"]][:1], [FIRST])
 
     def test_a_learner_goes_straight_through_a_subject(self):
-        # Two topics in a row of a subject in which nothing is open, by the plan alone.
+        # Two topics in a row of a subject that starts locked, following only the plan.
         self.placed()
         self.etta("set", "target", "electromagnetism")
         told = self.etta("set", "route", "jump", now=at(1))
@@ -836,7 +836,7 @@ class Errors(CliCase):
         broken = self.write("broken.json", '[{"type": "multiple_choice", "prompt": "unfinished')
         reply = self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", broken)
         self.assertIn("not valid JSON", reply["message"])
-        # Rewritten whole, because an edit of the file could show the learner the key.
+        # The fix asks for a whole new file, because an edit could show the learner the key.
         self.assertIn("the whole file again under a new name", reply["fix"])
         self.fails("E_BAD_FILE", "chart", "--file", missing)
         self.fails("E_BAD_FILE", "note", "--file", self.write("list.json", ["a", "b"]))
@@ -1662,7 +1662,7 @@ class Requests(CliCase):
         self.fails("E_ALREADY_ATTEMPTED", "next", FIRST, "--testout", now=at(21))
 
     def test_a_lesson_request_leaves_when_the_topic_is_passed_by_test_out(self):
-        # The failed test-out leaves its lesson still wanted.
+        # A failed test-out keeps the lesson request.
         self.placed()
         self.etta("next", "alg_010")
         self.etta("next", "alg_012")
@@ -1883,7 +1883,7 @@ class QuizFileIsRemoved(CliCase):
         self.assertEqual(len(reply["questions"]), len(standard_quiz()))
 
     def test_a_file_that_starts_with_empty_lines_is_sealed_and_removed(self):
-        # quizzes.md asks for them: a host that prints the first lines of a new file prints these.
+        # quizzes.md asks for the empty lines, so that a host that shows the start of a new file shows no question.
         self.placed()
         path = self.write("quiz.json", varied(standard_quiz()))
         with open(path, encoding="utf-8") as handle:
@@ -2094,7 +2094,7 @@ def every_command(parser, words=()):
 
 class ReplyContract(unittest.TestCase):
     """Runs every command once, in this process and one learner's folder, and checks the replies against the tables
-    of docs/design/REPLIES.md. An exception listed there that is gone fails too."""
+    of docs/design/REPLIES.md. It also fails when an exception listed there no longer applies."""
 
     @classmethod
     def setUpClass(cls):
@@ -2160,8 +2160,8 @@ class ReplyContract(unittest.TestCase):
         cls.call("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file",
                  cls.put(with_set(standard_quiz("B"), 2)))
         cls.call("quiz", "discard")
-        # Three reviews due today and the first project's concepts held, as no day of commands would leave them:
-        # a sheet can then be planned and a project reviewed.
+        # Three reviews due today and the first project's concepts held, written straight into the state,
+        # so that a sheet can be planned and a project reviewed.
         state = store.load(cls.home)
         for cid in list(CUR.projects()[project]["req"]) + AFTER_FIRST[:3]:
             store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=1.0, streak=1,
@@ -2193,7 +2193,7 @@ class ReplyContract(unittest.TestCase):
                      ("sync", "adopt"), ("sync", "verify"),
                      ("status", "--no-such-flag"), ("brief", "no such concept", "--for", "lesson")):
             cls.call(*args)
-        # A bug, before any save and after one: the two other shapes of a reply that did not work.
+        # An internal error before any save, and one after it: the two other kinds of failed reply.
         with mock.patch.object(cls.engine, "status_payload", side_effect=RuntimeError("no status")):
             cls.call("status")
         with mock.patch.object(cls.engine, "finish", side_effect=RuntimeError("no reply")):

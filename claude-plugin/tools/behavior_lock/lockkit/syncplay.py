@@ -13,7 +13,7 @@ from datetime import timedelta
 
 from . import sim_store
 
-MOST_STEPS = 400            # more than any sitting needs, so that a loop ends
+MOST_STEPS = 400            # more than any sitting needs; stops an endless loop
 PLACEHOLDER = re.compile(r'"?<([^<>]+)>"?')
 
 
@@ -54,7 +54,7 @@ class Device(object):
         self.env = None
         self.before_call = None         # a function given each read or write step just before it is made
 
-    # --- the ways in --------------------------------------------------------------------------
+    # --- running the sync commands --------------------------------------------------------------------------
 
     def start(self, slug=None, root=None, record=None):
         argv = ["sync", "next", "--start", "--surface", self.kind]
@@ -76,8 +76,8 @@ class Device(object):
         return self.next("--closing")
 
     def begin(self, reply):
-        """Follow the steps a sync command's own reply starts with, then those of the command it names for afterward
-        ("after_ready"), and answer when the engine asks which copy to keep."""
+        """Follow the steps in a sync command's reply, then run the command it names in "after_ready", if any.
+        Answer when the engine asks which copy to keep."""
         if reply.get("home"):
             self._moved(reply["home"])
         after = reply.get("after_ready")
@@ -87,7 +87,7 @@ class Device(object):
         return self.answer(last, after)
 
     def answer(self, last, command=None):
-        """Answer the question the last reply asks, if it asks one, with this device's `choice`, if it has one."""
+        """If the last reply asks a question and this device has a `choice`, answer with it."""
         asked = last if last.get("ask") and last.get("choices") else None
         for part in ("join", "adopt"):
             if asked is None and isinstance(last.get(part), dict) and last[part].get("ask"):
@@ -113,7 +113,7 @@ class Device(object):
         return None
 
     def call(self, argv):
-        """Run a command a step named, on this device's folder, or on none when the command carries --root."""
+        """Run a command that a step names, on this device's folder, or on no folder when it has --root."""
         home = False if "--root" in argv else (self.home or False)
         reply = self.tutor.run(*argv, home=home, carry=False, env=self.env)
         if reply.exit == 0 and reply.get("home"):

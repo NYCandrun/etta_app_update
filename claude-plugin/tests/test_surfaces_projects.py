@@ -46,7 +46,7 @@ class ListingTest(SmallHomeCase):
             self.assertGreaterEqual(item["n_missing"], len(item["missing"]))
 
     def test_to_learn_counts_the_prerequisites_still_ahead_as_well(self):
-        # Model a Line also rests on Order of Operations and Real Numbers.
+        # Model a Line also needs Order of Operations and Real Numbers.
         listed = projects.listing(self.state, self.cur, TODAY)
         for item in listed:
             self.assertGreaterEqual(item["n_to_learn"], item["n_missing"], item["id"])
@@ -339,7 +339,7 @@ class RecordTest(RecordCase):
         for key in ("next_step", "corections"):
             self.assertIn('unknown key "%s"' % key, caught.exception.message)
         self.assertNotIn(PID, self.state["projects"])
-        with store.replay_origin(NOW):   # from a newer Etta: what this one knows is kept
+        with store.replay_origin(NOW):   # a review from a newer Etta: the fields this one knows are kept
             self.assertTrue(self.record(next_step=["Redo step 2"])["passed"])
 
     def test_level_is_reported_only_when_it_changes(self):
@@ -486,7 +486,7 @@ class SubmissionsJournalTest(RecordCase):
         self.record(score=55)
         self.record(score=82, strengths=[])
         journal = self.state["projects"][PID]["submissions"]
-        # Each entry also keeps a digest of the review, by which the same review sent again is known.
+        # Each entry also keeps a digest of the review, to recognize the same review sent again.
         self.assertEqual([{key: value for key, value in entry.items() if key != "digest"} for entry in journal], [
             {"date": day(0), "score": 82, "status": "pass", "feedback": "feedback-%s-2.md" % day(0)},
             {"date": day(0), "score": 55, "status": "revise", "feedback": "feedback-%s.md" % day(0),

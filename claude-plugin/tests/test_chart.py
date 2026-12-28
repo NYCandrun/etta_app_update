@@ -957,7 +957,7 @@ class ValueTableTests(unittest.TestCase):
         self.assertIn("| 0 | undefined |", chart.value_table(spec))
 
     def test_the_table_has_no_rounding_residue_at_round_x(self):
-        # No float is exactly pi, and 3 * 0.2 is a hair above 0.6.
+        # No float is exactly pi, and 3 * 0.2 is slightly above 0.6.
         def column(expr, domain):
             lines = chart.value_table(chart.parse_spec({"domain": domain, "funcs": [{"expr": expr}]})).split("\n")
             return [line.strip("| ").split(" | ")[1] for line in lines[2:]]
@@ -979,7 +979,7 @@ class ValueTableTests(unittest.TestCase):
         self.assertEqual(column("x^2-2.3*x+0.6", [0, 4])[2], "0")
         self.assertEqual(column("-4.9*x^2+8.33*x+2.94", [0, 4])[2], "0")
         self.assertEqual(column("x/0.2-floor(x/0.2)", [0, 1]), ["0"] * 6)
-        # A start that is small beside the rest is kept.
+        # A first value that is small beside the rest is kept.
         self.assertEqual(column("floor(2^x)", [0, 40])[0], "1")
         self.assertEqual(column("300+1e8*x", [0, 1e10])[0], "300")
         # So is a value that is truly small.
@@ -1036,7 +1036,7 @@ class ValueTableTests(unittest.TestCase):
                          ["| 1.00001 | 1 |", "| 1.00002 | 2 |", "| 1.00003 | 3 |"])
         self.assertEqual(rows("bar", [[0, 0.12345678], [1, -2500000.5]], categories=["A", "B"]),
                          ["| A | 0.12345678 |", "| B | -2500000.5 |"])
-        # No float dust, no trailing zeros, never "-0".
+        # No rounding residue, no trailing zeros, never "-0".
         self.assertEqual(rows("line", [[0.1 + 0.2, 2.50], [1, -0.0], [2, 1.496e11], [3, 6.626e-34]]),
                          ["| 0.3 | 2.5 |", "| 1 | 0 |", "| 2 | 1.496e+11 |", "| 3 | 6.626e-34 |"])
 
@@ -1407,7 +1407,7 @@ PLANETS = "Mercury Venus Earth Mars Jupiter Saturn Uranus Neptune".split()
 
 
 class DrawnFaultTests(unittest.TestCase):
-    """A spec of sound form whose picture does not show what it asks for."""
+    """A valid spec whose picture does not show what it asks for."""
 
     def faults(self, raw, figure=False):
         spec, problems, _ = chart.check(raw)
@@ -1512,7 +1512,7 @@ class DrawnFaultTests(unittest.TestCase):
             self.assertEqual(self.faults(raw), ([], []))
 
     def test_a_curve_too_fast_for_its_samples_is_a_warning(self):
-        """These are drawn as clean waves of the wrong frequency or height."""
+        """Without the warning, each looks like a clean wave of the wrong frequency or height."""
         for raw in (function_plot("sin(60*x)"), function_plot("sin(100*x)"), function_plot("sin(20*x)"),
                     function_plot("sin(2*pi*440*x)", [0, 1]), function_plot("sin(2*pi*1000*x)", [0, 1]),
                     # A wave with a whole number of cycles between samples is sampled as zero everywhere.

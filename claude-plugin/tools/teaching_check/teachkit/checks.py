@@ -60,7 +60,7 @@ class Run(object):
         return os.path.realpath(os.path.join(self.cwd, text))
 
     def engine_path(self, call, text):
-        """The same for a path in an engine call, with the call's own variables filled in; None when one is unknown."""
+        """Like `path`, for a path in an engine call, with the call's variables filled in; None when one is unknown."""
         known = dict({"CLAUDE_PLUGIN_ROOT": os.path.join(self.skill_dir, "..", ".."), "HOME": self.user_home,
                       "PWD": self.cwd}, **call.given)
         folder = "." if call.folder is None else call.folder

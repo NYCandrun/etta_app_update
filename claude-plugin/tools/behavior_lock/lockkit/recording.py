@@ -227,7 +227,7 @@ def text_at(steps, index, path):
 
 
 def _pretty_lines(lines):
-    """JSON on one line spread over lines, so that a difference in it can be read; any other text as it is."""
+    """Spread one-line JSON over several lines, so that a difference is readable. Other text is unchanged."""
     text = "\n".join(lines)
     stripped = text.strip()
     if stripped[:1] in "{[" and len(lines) <= 2:

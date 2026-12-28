@@ -29,7 +29,7 @@ def copy_of(t, source, name):
 
 
 def look(t, change=True):
-    """What a tutor would run on a folder that may be damaged; then one saved change and a second look."""
+    """Run what a tutor would on a folder that may be damaged; then save one change and look again."""
     root = os.path.dirname(t.home)
     t.run("open", "--root", root, home=False)
     t.run("status")
@@ -102,7 +102,7 @@ def state_missing_or_damaged(t):
     for name in ("state.json", "state.json.bak", "backups", "history"):
         t.remove(t.inside(name))
     look(t)
-    t.run("init", "--utc-offset", 0)                                        # never over what is left of a record
+    t.run("init", "--utc-offset", 0)                                        # must not overwrite what's left of a record
     t.run("rebuild", "--apply")
     t.run("export")
 
@@ -351,7 +351,7 @@ def skill_copy(t, name):
     target = t.box.path("skills", name)
     shutil.copytree(skill, target, ignore=shutil.ignore_patterns("__pycache__"))
     for folder, folders, names in os.walk(target):
-        # The permissions of the engine's files belong to the checkout, not to the engine.
+        # The engine's files get their permissions from the checkout, so these are set to fixed values.
         os.chmod(folder, 0o755)
         for found in names:
             os.chmod(os.path.join(folder, found), 0o644)

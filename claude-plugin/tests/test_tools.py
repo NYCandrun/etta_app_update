@@ -672,7 +672,7 @@ class Release(unittest.TestCase):
                          sorted(there for there, _text in PAGES.values()))
 
     def test_the_read_back_does_not_take_a_link_for_a_page(self):
-        # Even when what the link leads to holds the right bytes.
+        # A link is refused even when its target holds the right bytes.
         tool = load(RELEASE, "etta_release_tool_pages")
         pages = {"CLAUDE.md": b"Start the tutor.\n", ".claude-plugin/marketplace.json": b"{}\n"}
         tool.write_pages(self.public, pages)

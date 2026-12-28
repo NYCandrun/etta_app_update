@@ -1,4 +1,4 @@
-"""The shared record, smallest whole story."""
+"""The shared record: the smallest complete scenario."""
 
 from lockkit.play import scenario
 from lockkit.syncplay import Page

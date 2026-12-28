@@ -276,7 +276,7 @@ class Outlook(unittest.TestCase):
         self.assertEqual(found["perfect_quizzes_needed"], 2)
 
     def test_a_review_that_completes_even_with_one_miss(self):
-        found = mastery.outlook([1, 1, 1], False)               # capped at 0.79 for want of evidence
+        found = mastery.outlook([1, 1, 1], False)               # capped at 0.79: too few answers
         self.assertEqual(found["review"]["completes_with"], "4 of 5 with the transfer question right")
         self.assertEqual(found["retry"]["n_transfer"], 0)
 

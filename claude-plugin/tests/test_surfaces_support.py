@@ -151,7 +151,7 @@ class HomeCase(unittest.TestCase):
         self.update_row(cid, **fields)
 
     def place(self, cid):
-        """A concept the placement check counted as known; never quizzed."""
+        """Mark a concept as the placement check does: known, but never quizzed."""
         self.update_row(cid, seeded=True, mastery=0.85, due=day(60), last_correct=day(0))
 
     def finish_onboarding(self):

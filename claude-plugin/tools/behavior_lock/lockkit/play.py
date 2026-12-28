@@ -1,6 +1,6 @@
-"""What a scenario is written with: a Tutor that stands where the real tutor (the language model) stands.
+"""What a scenario is written with: a Tutor that takes the place of the real tutor (the language model).
 
-It writes the files a tutor writes and runs the engine through its command line, on a clock of its own. `ok` and
+It writes the files a tutor writes and runs the engine through its command line, on its own clock. `ok` and
 `refused` say what a scenario expects; when the engine answers otherwise, a "surprise" step is recorded and the
 scenario goes on.
 """
@@ -411,7 +411,7 @@ class Tutor(object):
     # --- small helpers ------------------------------------------------------------------------------------
 
     def pick(self, *parts):
-        """A whole number that depends only on the parts given: the scenario's own dice."""
+        """A pseudo-random whole number that depends only on the parts given."""
         text = "|".join(str(part) for part in parts)
         return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
 

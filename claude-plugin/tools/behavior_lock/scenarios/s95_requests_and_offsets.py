@@ -1,5 +1,5 @@
-"""A request leaves the list in the save of the quiz that met it, and an offset is not stored where a time zone decides
-the local day: each in one folder, and through a replay on top of a newer record."""
+"""Two rules, each in one folder and in a replay on top of a newer record: the save of a quiz that meets a request also
+takes the request off the list, and a UTC offset is not stored while a time zone is set."""
 
 import json
 

@@ -47,7 +47,7 @@ def _install(seed):
     result_type = os.stat_result
 
     def pinned(result):
-        """`result`, with the scenario's modification time when its own lies inside this command's run."""
+        """`result`, with the scenario's modification time if the file was written during this command."""
         if not began_ns <= result.st_mtime_ns <= time.time_ns() + CLOCK_SLACK_NS:
             return result
         values, named = result.__reduce__()[1]
