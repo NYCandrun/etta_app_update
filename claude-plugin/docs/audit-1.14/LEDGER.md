@@ -51,7 +51,7 @@ Rows C456 to C614; two last readings of the finished revision found C589 to C594
 
 Rows C615 to C639. Sixteen sittings of 1.21.0 were played by simulated learners at eight levels, and nine more on the finished revision; `SITTINGS-1.22.md` has the findings and what became of each. The owner decided four things: a skipped check lets the lesson go ahead, and the tutor says what skipping does; on the direct route the target subject's topics come as soon as they are open, and a learner who wants a topic now may skip what it rests on; the 80% bar stays, with test-outs of ten questions. Left as it is:
 
-- **For the owner:** on the direct route, what comes while nothing in the target subject is open still follows course order. For a learner who holds algebra and trigonometry, the first astrophysics topic is one lesson away and comes after 78, and the first in electromagnetism is 37 away and comes after 117. Taking the shortest way to the next topic of the target would bring them sooner, at the price of a plan that moves between subjects. The same holds for a locked topic asked for with `next`: it waits, and the plan does not lead to it.
+- **Decided in 1.23:** on the direct route, what comes while nothing in the target subject is open still follows course order. For a learner who holds algebra and trigonometry, the first astrophysics topic is one lesson away and comes after 78, and the first in electromagnetism is 37 away and comes after 117. The owner's answer: a learner who does not want the course order may jump, and the plan goes on from there (C640, C641).
 - **The course's links on one star topic:** The Magnitude System rests on Properties of Electromagnetic Waves, and so on 136 topics, for the idea of light in different wavelengths. Kept: a learner may start it anyway.
 - **By design:** a check that was declined is offered again until the lesson that needs it has been quizzed; at most one check a day; `session --domain` limits new material, not reviews; a topic that missed 80% mastery comes back the next day even after a perfect retry; "Were any of your quiz answers a guess?" closes every quiz.
 - **Slips of the tutor, seen once or twice, with a rule already there:** a missing unit not mentioned in practice, a new idea squeezed in just before a quiz, a correction just above the sheet, a syllabus asked for again, a third-day plan that listed reviews a learner had asked not to hear about.
@@ -59,9 +59,17 @@ Rows C615 to C639. Sixteen sittings of 1.21.0 were played by simulated learners 
 - **No way to take back a note:** the engine keeps the newest few, and a wrong one is answered by a newer one.
 - **Not tested:** multivariable calculus and differential equations as the subject studied; a failed test-out; photo answers; how the pages look in the app; whether a skipped check or prerequisite leaves a gap weeks later; any real person.
 
+## Version 1.23: what was left, and why
+
+Rows C640 to C645. The owner decided that a learner may leave the course order: jump to any topic, go on to the next one, and make progress there; that the voice is gentle, kind, supportive and generous; and that the limits on what a sitting reads may be raised slightly where a learner would notice (by 500 to 1,500 characters: `WhatASittingReads` in `tests/test_instructions.py`). Course order stays the default. Left as it is:
+
+- **The direct route** still follows course order while nothing in the target subject is open. A learner who wants the subject sooner takes the jump route.
+- **What the voice does not change:** a wrong answer is told as wrong, the 80% bar and every mark stay, and nothing skipped is marked as known.
+- **On an engine before 1.23** a record on the jump route is planned as the full route, and a request's flag is ignored; nothing in the record is lost.
+
 ## Every issue
 
-Totals: fixed 428, not planned 36, partly 21, skipped 10, open 1
+Totals: fixed 434, not planned 36, partly 21, skipped 10, open 1
 
 | Issue | Bucket | Stage | Status | Title | Note |
 |---|---|---|---|---|---|
@@ -561,3 +569,9 @@ Totals: fixed 428, not planned 36, partly 21, skipped 10, open 1
 | C637 | easy/high | 1.22 | fixed | A learner takes the direct route and is then taught the old plan's topic, which is not on it | The tutor runs `session` again after a new target or route. |
 | C638 | easy/low | 1.22 | fixed | A learner skips a check and is not told what that does | The brief that names the check says it. |
 | C639 | easy/low | 1.22 | fixed | A learner who wants no quiz today is not told that a topic waits for it | The row for "No quiz today" says to name what waits. |
+| C640 | medium/high | 1.23 | fixed | A jump to a later subject lasts one topic: the plan then goes back to course order, and the next topic of the same subject is locked again | A third route, `jump`: the target subject's topics are all open, one after another, on from the one the learner jumped to. `lesson start` and `quiz new` agree with it, reviews go on as before, and the plan says what each topic rests on. |
+| C641 | easy/high | 1.23 | fixed | A locked topic a learner asked for "next time" never comes: the request waits until its prerequisites are held | `next <concept> --skip-prerequisites` for a learner who wants it all the same. |
+| C642 | easy/medium | 1.23 | fixed | On a day with reviews only, the learner is told a new topic may still be started, and not which | The plan names it (`next_new`), and the tutor offers it. |
+| C643 | easy/high | 1.23 | fixed | After a pass that does not complete a topic, the learner is offered a retry or a stop, not the next topic | The instructions offer the next topic as well; the topic passed comes back for review either way. |
+| C644 | easy/high | 1.23 | fixed | The tutor's voice is correct and flat: praise was to be brief, and nothing said that a first pass often does not complete a topic | The owner's decision: gentle, kind, supportive and generous in tone, never talking down. What was right comes before what was wrong, and marks stay exact. |
+| C645 | easy/high | 1.23 | fixed | A learner who names a goal is told, unasked, how few topics simulated learners finish (C636 again: `set` still gave the figures) | Only the reply of `progress` carries `pace.how_long`. |

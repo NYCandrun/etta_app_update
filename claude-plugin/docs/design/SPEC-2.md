@@ -330,8 +330,9 @@ contradiction (section 3) and what each simulated learner pins (section 4).
 takes a completed concept away, and the second one in a row completes it (2.1): the 80%-right learner now
 completes 100, 58, 154, 87, 214, 126, 254 and 145 concepts in the order above. The table holds means over five
 seeds, rounded to 5. The range for learners who forget is no longer told: `pace()` says that people forget and
-complete fewer. (version 1.22) The simulated figures have a field of their own, `pace()["how_long"]`, for a
-learner who asks; `say` holds only what the route is.
+complete fewer. (version 1.22) The simulated figures have a field of their own, `pace["how_long"]`, for a
+learner who asks; `say` holds only what the route is. (version 1.23) Only the reply of `progress` carries it
+(`how_long()`): `init` and `set` gave it too, and a learner who only named a goal was told it.
 
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
@@ -341,6 +342,18 @@ route the target subject's own open concepts come before the others, so a learne
 came for as soon as something in it is open; before, course order put a later subject's topics after
 every earlier subject's. An objective may therefore lean on nothing but its prerequisites, and ten links
 that course order had covered for were added (course version 7).
+
+(version 1.23, the owner's decision) Course order is the default, and a learner may leave it for good, not for one
+topic only. With `route == "jump"` the target subject's concepts are all open, in its own order, ahead of what
+they rest on: the plan goes on from the one whose lesson was begun last, and the ones passed over come after
+the last; what the subject rests on comes afterward. `next <concept> --skip-prerequisites` opens one locked
+concept in the same way for a coming sitting (`"skip_prerequisites": true` on the request). Both are
+`_View.wanted_now`, and `locked_by` reads it, so the plan, the brief, `lesson start` and `quiz new` agree. Such a
+concept needs no check first, its item's `why` names what is not held, `lesson start` still replies with
+`skipped_prerequisites`, and nothing skipped is marked as known. Reviews, catch-up and consolidation are as on
+the other routes; when they leave the plan with nothing new, `next_new` names the lesson that comes next, which
+the learner may start all the same. `path()` says which concepts count toward the target on each route: on the
+jump route, the subject's own.
 
 `build()` result additions: `"goal_minutes"`, `"over_goal_by"` (0 when it fits), items carry
 `"kind": "review"|"relearn"|"continue"|"new"` and reviews `"refresh": bool`;
@@ -819,7 +832,7 @@ pass or revise, headline). Still one self-contained file, no script, no network,
   records (so review and amend still work), lesson notes, project feedback and the history the dashboard
   reads. One file, bounded size, old bundles still import, import stays a dry run unless `--apply`.
 - Command line: `session --domain D`; `quiz plan --kind mixed|milestone`; `quiz new --kind mixed|milestone`;
-  `set route full|direct`; `badges`; ~~`import-etta`~~; `status` adds `resume`, `milestone`,
+  `set route full|direct` (from 1.23 also `jump`); `badges`; ~~`import-etta`~~; `status` adds `resume`, `milestone`,
   ~~`badges_new`~~ (removed: every result that earns a badge names it once, so the status does not
   repeat it; the status now carries `notes`, `preferences`, `next_review_due`, `done_today`, `first_quiz`
   and `requests` instead);
@@ -835,7 +848,8 @@ Greek names to letters) with a warning; a title with no usable characters is sav
 Reconcile every command, flag, payload field and number with the finished code (`engine.md` numbers are
 checked against `constants.py` by a test). Then add, briefly and in the right place:
 1. Finding the record: default order, "have you used Etta before?" before any init, never the sandbox home.
-2. Route choice at onboarding (whole curriculum in order, or the direct route to a target first).
+2. Route choice at onboarding (whole curriculum in order, or the direct route to a target first; from 1.23 the
+   jump route for a learner who wants the subject now).
 3. Starting above algebra: subject test-outs through capstones; a locked concept may be previewed on
    request, unrecorded, and the learner is told so.
 4. After a quiz: act on `gate`/`retry`; a pass that does not complete offers the retry now.

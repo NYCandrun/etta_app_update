@@ -716,6 +716,71 @@ class BuildOrdering(unittest.TestCase):
         begun = {"alg_001": {"lesson_started": days_ago(1)}}
         self.assertEqual(order("direct", begun)[:2], ["alg_001", "astr_001"])       # a begun lesson still leads
 
+    # The jump route (1.23, the owner's decision): a learner who does not want to follow the course order goes
+    # straight through their subject. A jump used to last one topic: after Coulomb's Law the plan went back to
+    # precalculus, and the next topic had to be asked for past its lock again.
+    JUMP = FakeCurriculum([
+        ("alg_001", "algebra", []), ("trig_001", "trigonometry", ["alg_001"]),
+        ("astr_001", "astrophysics", ["trig_001"]), ("astr_002", "astrophysics", ["astr_001"]),
+        ("astr_003", "astrophysics", ["trig_001"]), ("astr_004", "astrophysics", ["astr_003"]),
+    ])
+
+    def jumping(self, rows=None, target="astrophysics", new_per_session=1, **more):
+        return make_state(rows or {}, goal=60, target=target, route="jump", new_per_session=new_per_session, **more)
+
+    def test_the_jump_route_goes_straight_through_the_subject(self):
+        def order(rows=None):
+            return [item["id"] for item in session.build(self.jumping(rows, new_per_session=2), self.JUMP,
+                                                         TODAY)["queue"]]
+        self.assertEqual(order(), ["astr_001", "astr_002"])
+        passed = done(due_in=5)
+        self.assertEqual(order({"astr_001": passed}), ["astr_002", "astr_003"])
+        begun = {"astr_001": passed, "alg_001": {"lesson_started": days_ago(1)}}
+        self.assertEqual(order(begun), ["alg_001", "astr_002"], "a begun lesson still leads")
+        every = dict((cid, passed) for cid in self.JUMP.ids() if cid.startswith("astr"))
+        self.assertEqual(order(every), ["alg_001"], "then what the subject rests on, once it is open")
+
+    def test_the_jump_route_goes_on_from_the_topic_the_learner_jumped_to(self):
+        rows = {"astr_003": done(due_in=5, lesson_started=days_ago(2), lesson_done=days_ago(2))}
+        first = session.build(self.jumping(rows), self.JUMP, TODAY)["queue"][0]
+        self.assertEqual(first["id"], "astr_004")
+        rows["astr_004"] = done(due_in=6, lesson_started=days_ago(1), lesson_done=days_ago(1))
+        first = session.build(self.jumping(rows), self.JUMP, TODAY)["queue"][0]
+        self.assertEqual(first["id"], "astr_001", "the ones passed over come after the last")
+
+    def test_a_topic_taken_ahead_says_what_it_rests_on_and_needs_no_check(self):
+        placed = {"alg_001": {"mastery": C.SEED_MASTERY, "seeded": True},
+                  "trig_001": {"mastery": C.SEED_MASTERY, "seeded": True}}
+        plan = session.build(self.jumping(), self.JUMP, TODAY)
+        self.assertEqual(plan["queue"][0]["why"],
+                         "next in Astrophysics; it rests on Title of trig_001, not held yet")
+        ready = session.build(self.jumping(placed), self.JUMP, TODAY)
+        self.assertEqual([(item["id"], item["kind"], item["why"]) for item in ready["queue"]],
+                         [("astr_001", "new", "next in Astrophysics")])
+
+    def test_the_jump_lifts_the_lock_in_the_target_subject_only(self):
+        state = self.jumping()
+        statuses = session.statuses(state, self.JUMP, TODAY)
+        self.assertEqual([statuses[cid]["status"] for cid in self.JUMP.ids()],
+                         ["available", "locked", "available", "available", "available", "available"])
+        self.assertNotIn("domain_blocked", session.build(state, self.JUMP, TODAY, domain="astrophysics"))
+        self.assertEqual(session.build(state, self.JUMP, TODAY, domain="trigonometry")["domain_blocked"]["id"],
+                         "trig_001")
+        # without a subject to go through there is nothing to jump to
+        for target in (None, "become an astronaut"):
+            plan = session.build(self.jumping(target=target), self.JUMP, TODAY)
+            self.assertEqual([item["id"] for item in plan["queue"]], ["alg_001"])
+
+    def test_reviews_still_come_first_on_the_jump_route(self):
+        plan = session.build(self.jumping({"astr_001": done(due_in=0)}), self.JUMP, TODAY)
+        self.assertEqual(kinds(plan), [("astr_001", "review"), ("astr_002", "new")])
+
+    def test_a_topic_passed_and_not_complete_does_not_hold_the_next_one_back(self):
+        short = done(mastery=0.73, due_in=1, interval=1,
+                     recent=[{"date": TODAY.isoformat(), "kind": "standard", "percent": 80}])
+        plan = session.build(self.jumping({"astr_001": short}), self.JUMP, TODAY)
+        self.assertEqual(kinds(plan), [("astr_002", "new")])
+
     def test_a_target_that_is_not_a_domain_is_ignored(self):
         cur = FakeCurriculum([("alg_001", "algebra", []), ("trig_001", "trigonometry", [])])
         for target in (None, "", "become an astronaut"):
@@ -2272,6 +2337,17 @@ class Requests(unittest.TestCase):
         self.assertEqual(kinds(plan), [("alg_002", "new")])
         self.assertEqual([request["id"] for request in state["requests"]], ["alg_004", "alg_002"])
 
+    def test_a_locked_topic_wanted_all_the_same_is_served(self):
+        # 1.23: "next time I want X" was kept and passed over until everything X rests on was held.
+        state = self.state(("alg_004", "lesson"), ("alg_002", "lesson"))
+        state["requests"][0]["skip_prerequisites"] = True
+        plan = session.build(state, self.CUR, TODAY)
+        self.assertEqual(kinds(plan), [("alg_004", "new")])
+        self.assertEqual(plan["queue"][0]["why"], "you asked for this on Saturday, December 19; it rests on "
+                                                  "Title of alg_003, not held yet")
+        self.assertEqual(self.standing(state, "alg_004", "lesson"), ("open", []))
+        self.assertEqual(session.status(state, self.CUR, "trig_001", TODAY)["status"], "locked")
+
     def test_requests_wait_in_catch_up(self):
         rows = {"alg_001": done(due_in=-1), "alg_002": done(due_in=-1)}
         state = self.state(("alg_003", "lesson"), ("trig_cap", "testout"), rows=rows, goal=15,
@@ -2289,6 +2365,21 @@ class Requests(unittest.TestCase):
         plan = session.build(state, self.CUR, TODAY)
         self.assertTrue(plan["consolidate"])
         self.assertEqual(plan["queue"], [])
+
+    def test_a_plan_with_nothing_new_names_what_the_learner_may_start_all_the_same(self):
+        # 1.23: "they may still start one" named none, and nothing in the reply said which comes next.
+        weak = done(mastery=0.7, interval=1, due_in=1, streak=0,
+                    recent=[{"date": days_ago(1), "kind": "review", "percent": 50}])
+        settling = {"alg_001": weak, "alg_002": dict(weak)}
+        plan = session.build(self.state(rows=settling), self.CUR, TODAY)
+        self.assertEqual((plan["consolidate"], plan["next_new"]),
+                         (True, {"id": "alg_003", "title": "Title of alg_003"}))
+        state = self.state(("trig_cap", "testout"), rows=settling, target="trigonometry", route="jump")
+        self.assertEqual(session.build(state, self.CUR, TODAY)["next_new"]["id"], "trig_001")
+        behind = {"alg_001": done(due_in=-1), "alg_002": done(due_in=-1)}
+        plan = session.build(self.state(rows=behind, goal=15, last_active=days_ago(10)), self.CUR, TODAY)
+        self.assertEqual((plan["mode"], plan["next_new"]["id"]), ("catch_up", "alg_003"))
+        self.assertNotIn("next_new", session.build(self.state(), self.CUR, TODAY), "the plan offers it itself")
 
 
 class TimeBudget(unittest.TestCase):
@@ -2770,7 +2861,8 @@ class Pace(unittest.TestCase):
         settings = {"days_per_week": days}
         if route:
             settings["route"] = route
-        return session.pace(make_state(goal=goal, target=target, **settings), self.CUR)
+        state = make_state(goal=goal, target=target, **settings)
+        return dict(session.pace(state, self.CUR), how_long=session.how_long(state, self.CUR))
 
     def test_full_and_direct_route_to_calculus(self):
         cur = self.CUR
@@ -2790,8 +2882,17 @@ class Pace(unittest.TestCase):
                       direct["say"])
         self.assertIn(", then %s; the rest of the course comes afterward." % everything, full["say"])
 
+    def test_the_jump_route_is_the_subject_alone(self):
+        got = self.pace("jump", "electromagnetism")
+        n = len(self.CUR.domain_concepts("electromagnetism"))
+        self.assertEqual((got["route"], got["to_target"]), ("jump", n))
+        self.assertEqual(got["say"], "Straight through Electromagnetism: all %d of its concepts, one after another, "
+                                     "filling in what they rest on as it comes up; the rest of the course comes "
+                                     "afterward." % n)
+
     def test_by_subject_is_in_course_order_and_within_each_total(self):
         for route, target in (("full", "single_variable_calculus"), ("direct", "single_variable_calculus"),
+                              ("jump", "electromagnetism"),
                               ("direct", "electromagnetism"), ("full", None), ("direct", "astrophysics")):
             got = self.pace(route, target)
             ranks = [C.DOMAIN_ORDER.index(entry["domain"]) for entry in got["by_subject"]]

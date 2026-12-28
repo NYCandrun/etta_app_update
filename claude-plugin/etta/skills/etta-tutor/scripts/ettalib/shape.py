@@ -267,6 +267,7 @@ REQUEST = (
     Field("id", TEXT),
     Field("kind", TEXT),
     Field("date", DATE),
+    Field("skip_prerequisites", FLAG),
 )
 
 CURRICULUM = (

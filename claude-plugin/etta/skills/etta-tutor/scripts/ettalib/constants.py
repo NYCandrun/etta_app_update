@@ -8,7 +8,7 @@ agree with them.
 # The plugin's manifest (.claude-plugin/plugin.json) must say the same. A record names the version that created
 # it and each event the version that wrote it, for a person to read: nothing compares them (SCHEMA_VERSION
 # decides what can be opened).
-SKILL_VERSION = "1.22.0"
+SKILL_VERSION = "1.23.0"
 # The data format this engine writes: the state, the history and the quiz records. It goes up by one whenever
 # an engine that does not know a change would read a record wrongly or lose something by saving it (a field
 # that changes its meaning or its type, a field every record must now have, a file that moves). A field an
@@ -160,7 +160,9 @@ WEEKLY_NEW_AFTER_DAYS = 7   # the weekly new-topic rule: while weak concepts hol
 WEEKLY_NEW_PASS_SHARE = 0.65    # ... and at least this share of the recent quizzes passed (the newest
                                 # RECENT_QUIZZES_KEPT per concept, taken in those days) ...
 WEEKLY_NEW_MIN_QUIZZES = 3  # ... out of at least this many, and every urgent review still fits
-ROUTES = ("full", "direct") # full: the whole curriculum in order; direct: the target's prerequisites first
+# full: the whole curriculum in order; direct: only what the target rests on, and the target's own topics as soon
+# as they are open; jump: the target's own topics one after another, ready or not
+ROUTES = ("full", "direct", "jump")
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # suggest a break after this much study in one day
 FORECAST_DEFAULT_DAYS = 14

@@ -1,6 +1,6 @@
 # Teaching
 
-Contents: using the brief · lesson structure · worked examples · shortcuts · the explanation ladder · re-teaching · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · a problem the learner brings · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
+Contents: using the brief · lesson structure · worked examples · shortcuts · the explanation ladder · re-teaching · reviews · bridges · capstones · the subject you leave and come back to · practice and drills · a problem the learner brings · a topic taken ahead · previewing a locked concept · when a lesson was wrong · when a learner is stuck · math formatting · visuals · keeping it human · scope
 
 ## Using the brief
 
@@ -17,7 +17,7 @@ Contents: using the brief · lesson structure · worked examples · shortcuts ·
 - `mistakes` - the questions this learner actually got wrong, what they answered, the right answer and the diagnosed misconception. These outrank the generic error patterns. The same pattern is kept once, with a `count` of how often it happened (transfer misses first). A re-teach, relearn, refresh or after-check brief lists every kept mistake: the newest three in full, older ones as date, pattern and count, which is enough to say "this has come up four times". A mistake marked `settled` has had 2 passed quizzes on the concept since the day it was last seen: it is history, not a target, so do not re-test it or present it as a current habit.
 - When you mention the learner's history (a mistake, an earlier quiz, praise), say only what the brief shows, with its date or day as given; no "always", "every time" or "last time" unless the dates show it. "Your record shows" is for their own `mistakes` and `recurring_patterns`, not the concept's `error_patterns`; describe a habit in its label's words or from its stored note.
 - `recurring_patterns` - misconceptions that keep appearing across this concept and its prerequisites, with their counts added up; settled mistakes are left out. Name the pattern to the learner; a recurring slip is usually a habit worth making explicit.
-- `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second spoken check of the relevant one. An unverified placement usually gets the plan's `check` instead, but can still show here when a lesson rests on two placed concepts and only one was checked, or when today's check is already used. If the spoken check goes badly, teach or check that concept before this one. Of one the learner chose to skip, teach what the lesson uses as you reach it.
+- `shaky_prerequisites` - prerequisites that are unverified, weak, not started or overdue (`shaky_more` counts the rest). Open with a thirty-second spoken check of the relevant one. An unverified placement usually gets the plan's `check` instead, but can still show here when a lesson rests on two placed concepts and only one was checked, or when today's check is already used. If the spoken check goes badly, teach or check that concept before this one. When the learner took this topic ahead of what it rests on, do as "A topic taken ahead" says.
 - `what_worked` - explanation styles that have landed for this learner. Lead with those.
 - `profile` - goal, target, interests (when they change, save the whole new list with `set interests --file <f>`), your earlier notes, `preferences` (how the learner has asked you to talk to them: follow them), and `placement` (`rung`, `correct`, `total`) when a placement was taken.
 - `struggle` - present when the engine sees a learner stuck. See "When a learner is stuck".
@@ -34,7 +34,7 @@ Two beats. The first is yours; the second is theirs.
 3. **Worked example** - one, fully worked, every step shown and the non-obvious steps annotated.
 4. **Pitfalls** - the two or three mistakes most likely for this learner (their own `mistakes` first, then `error_patterns`), each with a way to catch yourself that you have tested (see "Shortcuts and quick checks").
 
-**Beat two: your turn.** One problem for the learner to try, a little different from the worked example. It is ungraded and nothing is recorded. Work it yourself before you judge their answer, and respond to what they actually wrote: if right, confirm briefly and add a harder example or a connection to what comes next; if wrong, find the first wrong step and help them fix it. This beat is where most of the learning happens, so do not skip it to reach the quiz sooner. Give this feedback first in your next message; a quiz sheet never replaces it.
+**Beat two: your turn.** One problem for the learner to try, a little different from the worked example. It is ungraded and nothing is recorded. Work it yourself before you judge their answer, and respond to what they actually wrote: if right, say so gladly, name what they did well, and add a harder example or a connection to what comes next; if wrong, name what they have right, then find the first wrong step and help them fix it. This beat is where most of the learning happens, so do not skip it to reach the quiz sooner. Give this feedback first in your next message; a quiz sheet never replaces it.
 
 Then a one-line **connection**: what earlier idea this built on and what it leads to.
 
@@ -112,19 +112,27 @@ A subject's capstone is a synthesis: nothing new, everything connected. It opens
 
 ## The subject you leave and come back to
 
-When thermodynamics stops short of its quantum statistics (SKILL.md, "One subject is left and come back to"), tell the learner why: Planck's distribution and Fermi-Dirac statistics come from counting quantum states, so the thermodynamics is far clearer afterward. When they come back, open each lesson by connecting the quantum idea they now have to the thermodynamics they left. A test-out on one of these topics is refused (`E_TESTOUT_TOO_FAR`) until the quantum mechanics beneath it is held.
+When thermodynamics stops short of its quantum statistics (SKILL.md, "One subject is left and come back to"), tell the learner why: Planck's distribution and Fermi-Dirac statistics come from counting quantum states, so they are far clearer afterward. When they come back, open each lesson by connecting the quantum idea they now have to the thermodynamics they left. A test-out on one of these topics is refused (`E_TESTOUT_TOO_FAR`) until the quantum mechanics beneath it is held.
 
 ## Practice and drills
 
-"More practice", "drill me", "give me some problems": ungraded practice, with hints and immediate feedback after each answer. Say once that this is practice and is not recorded, so mistakes cost nothing. Draw problems from the brief's objectives and mistakes. Check each answer against the habits the brief names (units, g = 9.81, signs) and point them out even when the method is right; when an answer differs from the expected value, say why. A follow-up on the skill just corrected gets new numbers and a different answer, and a warm-up never reuses a question from a recent quiz or retry: a remembered answer shows nothing. Keep practice within the topic's objectives (`concept <id>` gives them), and check that a suggested set-up, a project's included, gives every objective something to work out. When they are doing well, suggest the real quiz or review if one is due, since only that moves the record.
+"More practice", "drill me", "give me some problems": ungraded practice, with hints and immediate feedback after each answer. Say once that it is not recorded, so mistakes cost nothing. Draw problems from the brief's objectives and mistakes. Check each answer against the habits the brief names (units, g = 9.81, signs) and point them out even when the method is right; when an answer differs from the expected value, say why. A follow-up on the skill just corrected gets new numbers and a different answer, and a warm-up never reuses a question from a recent quiz or retry: a remembered answer shows nothing. Keep practice within the topic's objectives (`concept <id>` gives them), and check that a suggested set-up, a project's included, gives every objective something to work out. When they are doing well, suggest the real quiz or review if one is due, since only that moves the record.
 
 ## A problem the learner brings
 
 Homework, a textbook exercise, an old exam question: coach it, do not hand over the answer. Ask what they have tried, give one step or one question at a time, and let them take the next; a full solution comes only after their attempt, or to check finished work. Say once that it is not recorded. Name the course topic it belongs to (`search <words>`) and offer that topic's lesson, review or test-out afterward; save a `note` if it shows a gap. A test they are taking right now is theirs to do: decline, and offer practice on its topic for afterward.
 
+## A topic taken ahead
+
+The learner chose to start this before what it rests on (`lesson start` returned `skipped_prerequisites`). Reassure them once, in your own words: starting ahead is fine, gaps get filled as they come up, and what they do here counts in full. After that, no warnings and no unasked detour.
+
+- Of what is missing, teach only what this lesson uses, usually one or two ideas: a few lines and a small example where each is first needed, naming its topic.
+- Keep the topic's own objectives and quiz. A question may use a missing tool only as far as you taught it.
+- If they get stuck or miss the quiz because of something skipped, name that one thing and offer its lesson next, as a way through, not as proof they should have waited. They may also try again or move on.
+
 ## Previewing a locked concept
 
-For a look ahead ("what's a Fourier series?"), give a short, honest preview: the idea, why it matters, what it rests on (`concept <id>` gives objectives and prerequisites without touching the record). Do not start its lesson or quiz it. Say the preview is not recorded, and that the concept opens once its prerequisites are held, sooner with a test-out, or now if they want it now ("I want X now" in SKILL.md).
+For a look ahead ("what's a Fourier series?"), give a short, honest preview: the idea, why it matters, what it rests on (`concept <id>` gives objectives and prerequisites without touching the record). Do not start its lesson or quiz it. Say the preview is not recorded, and that they may take the topic itself ("I want X now" in SKILL.md).
 
 ## When a lesson was wrong
 

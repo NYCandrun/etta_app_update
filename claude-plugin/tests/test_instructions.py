@@ -284,12 +284,11 @@ class WhatALearnerAsksFor(unittest.TestCase):
 
     def test_a_goal_and_a_wish_for_today_are_two_things(self):
         # A goal kept as a note never reached the planner, so the plan went back to course order.
-        row = self.row("I'm aiming for X")
-        self.assertIn('"I want X now"', row)
-        for command in ("`ETTA set target <subject>`", "`set route direct`", "`session --domain <subject>`",
-                        "`ETTA lesson start <id> --skip-prerequisites`"):
-            self.assertIn(command, row)
-        self.assertIn("a test-out of it", row)
+        goal, now = self.row("I'm aiming for X"), self.row("I want X now")
+        self.assertIn("`ETTA set target <subject>`; offer `set route direct`", goal)
+        self.assertNotIn("--skip-prerequisites", goal)
+        self.assertIn("`ETTA lesson start <id> --skip-prerequisites`", now)
+        self.assertIn("a test-out of it", now)
         asked = skill_section("## Things learners ask for")
         self.assertNotIn("an agreed plan", asked)
         self.assertIn("A goal is `set target` and what comes next is `ETTA next`, not a note", asked)
@@ -298,7 +297,47 @@ class WhatALearnerAsksFor(unittest.TestCase):
 
     def test_a_new_goal_gets_a_new_plan(self):
         # A learner took the direct route, and was then taught the old plan's topic, which is not on it.
-        self.assertIn("then run `session` again, since the plan changes with it", self.row("I'm aiming for X"))
+        for asked in ("I'm aiming for X", "I want X now"):
+            self.assertRegex(self.row(asked), "[Rr]un `session` again")
+
+    def test_a_learner_may_leave_the_course_order_and_go_on_from_there(self):
+        # 1.23 (the owner's decision): a jump lasted one topic, and the plan then went back to course order.
+        row = self.row("I want X now")
+        self.assertIn('"skip ahead", "next topic"', row)
+        self.assertIn("Once they have chosen, now or at an earlier sitting, start it", row)
+        self.assertIn("whatever the course order, and go on from there", row)
+        self.assertIn("`set target <subject>` and `set route jump`", row)
+        self.assertIn("`full` or `direct` goes back", row)
+        self.assertIn("offer it, locked or not", skill_section("## First, every time"))
+        self.assertIn("`--skip-prerequisites` for a locked topic they want all the same",
+                      skill_section("## Wrapping up"))
+        self.assertIn("they may still start a new topic if they want one (`next_new`)", skill_section("## The sitting"))
+        self.assertIn("or the next topic, if they would rather go on",
+                      reference_section("judging.md", "## What the result means"))
+        self.assertIn("the jump route", reference_section("onboarding.md", "## 3. Welcome and four questions"))
+
+    def test_a_pass_that_does_not_complete_is_told_with_reassurance(self):
+        # The line stood as a fact for the tutor, and two learners at 73% never heard it.
+        self.assertIn("Then reassure them, in a sentence: a first pass that does not complete the topic is common "
+                      "and normal", reference_section("judging.md", "## What the result means"))
+
+    def test_the_voice_is_gentle_and_generous_and_the_marks_stay_exact(self):
+        # 1.23 (the owner's decision): gentle, kind, supportive and generous in tone, never talking down.
+        voice = skill_section("## Voice")
+        for told in ("Gentle, kind and openly on the learner's side", "Be generous with praise",
+                     "begin with what was right in it", "a mistake is part of learning, never a fault in them",
+                     "a wrong answer is still told as wrong, gently, and scores stay as they are",
+                     "Never talk down", "An engine reply gives the facts: put them in this voice"):
+            self.assertIn(told, voice)
+        steps = reference_section("judging.md", "## Reviewing results")
+        self.assertLess(steps.index("What they did well, gladly"), steps.index("Go through the wrong answers"))
+        self.assertIn("if right, say so gladly", reference_section("teaching.md", "## Lesson structure"))
+
+    def test_a_topic_taken_ahead_is_taught_without_a_detour(self):
+        ahead = reference_section("teaching.md", "## A topic taken ahead")
+        self.assertIn("Reassure them once, in your own words: starting ahead is fine", ahead)
+        self.assertIn("only what this lesson uses", ahead)
+        self.assertIn("not as proof they should have waited", ahead)
 
     def test_the_plan_is_told_as_the_preferences_ask(self):
         self.assertIn("today's `session` plans, as their `preferences` ask", skill_section("## First, every time"))
@@ -1437,12 +1476,14 @@ class WhatASittingReads(unittest.TestCase):
     60,469; SKILL.md and quizzes.md (46,289), read before a first quiz, 84,286; sync.md 25,009.
     SKILL.md and quizzes.md were also long enough for a shell to cut them to a short preview.
     The limits below are budgets with a little room, under those figures; raise one only as
-    a decision, not to fit a sentence in."""
+    a decision, not to fit a sentence in. Raised once, in 1.23 (the owner's decision: slightly, for what
+    a learner would notice): how to teach a topic the learner took ahead of its prerequisites, and a
+    gentler, warmer voice."""
 
-    SKILL_MD = 36000
-    FIRST_LESSON = 59000               # SKILL.md and teaching.md
-    FIRST_QUIZ_WRITTEN = 57000         # SKILL.md and quizzes.md
-    FIRST_QUIZ_REVIEWED = 71000        # and judging.md, read when the answers are in
+    SKILL_MD = 36500
+    FIRST_LESSON = 60500               # SKILL.md and teaching.md
+    FIRST_QUIZ_WRITTEN = 58000         # SKILL.md and quizzes.md
+    FIRST_QUIZ_REVIEWED = 72000        # and judging.md, read when the answers are in
     A_SHARED_RECORD_SITTING = 15000    # sync.md, on top of the rest
     ONE_REFERENCE = 30000              # characters: where a shell begins to cut what it prints
 

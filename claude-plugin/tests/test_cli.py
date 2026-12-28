@@ -819,6 +819,28 @@ class Errors(CliCase):
         plan = self.etta("session", now=at(30))
         self.assertEqual([item["id"] for item in plan["queue"]][:1], [FIRST])
 
+    def test_a_learner_goes_straight_through_a_subject(self):
+        # 1.23: two topics running of a subject nothing of which is open, by the plan alone.
+        self.placed()
+        self.etta("set", "target", "electromagnetism")
+        told = self.etta("set", "route", "jump", now=at(1))
+        self.assertIn("Straight through Electromagnetism", told["pace"]["say"])
+        subject = [cid for cid in CUR.ids() if CUR.domain(cid) == "electromagnetism"]
+        for number, wanted in enumerate(subject[:2]):
+            minute = 5 + 40 * number
+            item = self.etta("session", now=at(minute))["queue"][0]
+            self.assertEqual((item["id"], item["kind"]), (wanted, "new"))
+            brief = self.etta("brief", wanted, "--for", "lesson", now=at(minute + 1))
+            self.assertFalse([note for note in brief["plan"].get("notes", []) if note.startswith("Locked")])
+            self.assertTrue(brief["shaky_prerequisites"])
+            self.assertTrue(self.etta("lesson", "start", wanted, now=at(minute + 2))["skipped_prerequisites"])
+            self.etta("lesson", "done", wanted, now=at(minute + 10))
+            passed = self.sit(wanted, "standard", standard_quiz(), minute + 12)
+            self.assertEqual(passed["mastery"]["status_after"], "completed")
+            self.assertEqual(passed["next_up"]["id"], subject[number + 1])
+        target = self.etta("progress", now=at(100))["target"]
+        self.assertEqual((target["completed"], target["total"]), (2, len(subject)))
+
     def test_the_progress_pages_are_up_to_date_after_every_quiz(self):
         # 1.22: a learner who left without a goodbye found the pages of the day before.
         self.placed()
@@ -1672,6 +1694,18 @@ class Requests(CliCase):
         self.etta("lesson", "start", FIRST, now=at(1))
         self.assertEqual([item["id"] for item in self.etta("next", now=at(2))["requests"]], [locked])
 
+    def test_a_locked_topic_can_be_asked_for_all_the_same(self):
+        self.placed()
+        locked = AFTER_FIRST[0]
+        self.etta("next", locked)
+        added = self.etta("next", locked, "--skip-prerequisites", now=at(1))
+        self.assertIs(added["added"], True, "the last word counts")
+        self.assertEqual([(item["id"], item["standing"]) for item in added["requests"]], [(locked, "open")])
+        self.assertEqual(self.etta("session", now=at(2))["queue"][0]["id"], locked)
+        self.assertIs(self.etta("next", locked, "--skip-prerequisites", now=at(3))["added"], False)
+        self.fails("E_USAGE", "next", locked, "--testout", "--skip-prerequisites")
+        self.fails("E_USAGE", "next", "--skip-prerequisites")
+
     def test_a_testout_request_leaves_once_the_testout_is_recorded(self):
         self.placed()
         self.etta("next", "alg_010", "--testout")
@@ -1844,8 +1878,15 @@ class PaceReplies(CliCase):
 
     def test_five_days_a_week_is_placed_between_the_two_schedules(self):
         self.placed()
-        pace = self.pace("days_per_week", "5")
-        self.assertIn("so five days a week falls between the two", pace["how_long"])
+        self.pace("days_per_week", "5")
+        self.assertIn("so five days a week falls between the two", self.etta("progress")["pace"]["how_long"])
+
+    def test_the_simulated_figures_are_only_for_a_learner_who_asks(self):
+        # A learner who said "my goal is astrophysics" was told, unasked, how few concepts simulated learners finish.
+        created = self.etta("init", "--goal-minutes", "30", "--days-per-week", "4", "--utc-offset", "0")
+        self.assertNotIn("how_long", created["pace"])
+        self.assertNotIn("how_long", self.pace("target", "astrophysics"))
+        self.assertIn("simulations", self.etta("progress")["pace"]["how_long"])
 
 
 class ReadOnlyCommands(CliCase):

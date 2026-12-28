@@ -477,7 +477,7 @@ def cmd_search(call):
 def cmd_progress(call):
     from ettalib import dashboard
     out = dashboard.progress_summary(call.state, call.cur, call.today, home=call.home)
-    out["pace"] = session.pace(call.state, call.cur)
+    out["pace"] = dict(session.pace(call.state, call.cur), how_long=session.how_long(call.state, call.cur))
     return out
 
 
@@ -583,20 +583,24 @@ def cmd_note(call):
 
 def cmd_next(call):
     """What the learner agreed to do next: `next <concept>` asks for its lesson (`--testout`:
-    a test-out on it), `next` alone lists what is asked for, `next <concept> --clear` takes one concept off
-    the list and `next --clear` empties it."""
+    a test-out on it; `--skip-prerequisites`: the lesson even while it is locked), `next` alone lists what is
+    asked for, `next <concept> --clear` takes one concept off the list and `next --clear` empties it."""
     from ettalib import requestlist
     args = call.args
     state, cur, today = call.state, call.cur, call.today
     if args.testout and not args.concept:
         raise usage_error("next --testout needs a concept", "next <concept> --testout")
+    if args.skip_prerequisites and (args.testout or args.clear or not args.concept):
+        raise usage_error("next --skip-prerequisites is for the lesson of one concept",
+                          "next <concept> --skip-prerequisites")
     if args.clear:
         cid = call.concept(args.concept) if args.concept else None
         return with_sync(call, requestlist.clear(call.home, state, cur, today, call.now, cid))
     if not args.concept:
         return {"requests": requestlist.entries(state, cur, today)}
     kind = "testout" if args.testout else "lesson"
-    out = requestlist.add(call.home, state, cur, call.concept(args.concept), kind, today, call.now)
+    out = requestlist.add(call.home, state, cur, call.concept(args.concept), kind, today, call.now,
+                          skip_prerequisites=args.skip_prerequisites)
     return with_sync(call, out) if out["added"] else out
 
 
@@ -1180,6 +1184,8 @@ def build_parser():
     sub = add(commands, "next", cmd_next, "what the learner agreed to do next")
     sub.add_argument("concept", nargs="*")
     sub.add_argument("--testout", action="store_true", help="a test-out on the concept, not its lesson")
+    sub.add_argument("--skip-prerequisites", action="store_true",
+                     help="the learner wants the lesson even while it is locked")
     sub.add_argument("--clear", action="store_true", help="take the concept off the list, or empty it")
     sub = add(commands, "mistakes", cmd_mistakes, "every kept mistake, newest first")
     sub.add_argument("--concept")

@@ -76,6 +76,26 @@ class LessonStartTests(HomeCase):
         first = session.build(state, self.cur, TODAY)["queue"][0]
         self.assertEqual((first["id"], first["why"]), (LOCKED, "lesson done; the quiz is next"))
 
+    def test_a_choice_to_jump_needs_no_second_word_at_the_lesson(self):
+        # 1.23: on the jump route, and for a topic asked for so with `next`, the plan offers the topic, and its
+        # lesson starts like any other. What it rests on is still named.
+        fresh = self.new_state()
+        for chosen in ("route", "request"):
+            state = copy.deepcopy(fresh)
+            shutil.rmtree(self.home)
+            store.init_home(self.home, {}, {}, NOW)
+            if chosen == "route":
+                state["learner"]["target"] = self.cur.domain(LOCKED)
+                state["settings"]["route"] = "jump"
+            else:
+                requestlist.add(self.home, state, self.cur, LOCKED, "lesson", TODAY, NOW, skip_prerequisites=True)
+            self.assertEqual(session.status(state, self.cur, LOCKED, TODAY)["status"], "available", chosen)
+            out = lessons.start(self.home, state, self.cur, LOCKED, NOW)
+            self.assertEqual(out["skipped_prerequisites"], [{"id": OPEN, "title": "Real Numbers"}], chosen)
+            self.assertEqual(self.events()[-1]["payload"], {"concept": LOCKED, "skipped_prerequisites": [OPEN]})
+            self.assertEqual(state.get("requests") or [], [], chosen)
+            self.assertEqual(session.status(state, self.cur, LOCKED, TODAY)["status"], "in_progress", chosen)
+
     def test_skipping_says_nothing_when_there_is_nothing_to_skip(self):
         state = self.new_state()
         out = lessons.start(self.home, state, self.cur, OPEN, NOW, skip_prerequisites=True)

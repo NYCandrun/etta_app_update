@@ -357,28 +357,25 @@ def _summary(state, cur, today, statuses):
 def _target(state, cur, today, statuses):
     """Progress along the path to the learner's target domain (or the whole curriculum).
 
-    On the direct route the path is the target and everything it builds on; on the full route,
-    every subject up to and including the target, in course order, and anything the target rests on
-    beyond them. session.pace counts the path the same way."""
+    session.path says which concepts are on it, for this and for session.pace."""
     domain = _as_dict(state.get("learner")).get("target")
     names = _domain_names(cur)
     route = _as_dict(state.get("settings")).get("route") or C.ROUTE_DEFAULT
+    on_path = session.path(state, cur)
+    ids = [cid for cid in cur.ids() if cid in on_path]
     if isinstance(domain, str) and domain in names:
         name = names[domain]
-        if route == "direct":
-            on_path = cur.closure(domain)
-            ids = [cid for cid in cur.ids() if cid in on_path]
+        if route == "jump":
+            description = "%s alone, whatever it builds on" % name
+        elif route == "direct":
             earlier = len(ids) - len(cur.domain_concepts(domain))
             description = "%s and the %s it builds on" % (name, _count(earlier, "earlier concept"))
             if earlier <= 0:
                 description = "%s on its own: it builds on nothing earlier" % name
         else:
-            rank = cur.domain_rank(domain)
-            on_path = set(cur.closure(domain))
-            ids = [cid for cid in cur.ids() if cur.domain_rank(cur.domain(cid)) <= rank or cid in on_path]
             description = "every subject up to and including %s" % name
     else:
-        domain, ids, name = None, cur.ids(), "the whole curriculum"
+        domain, name = None, "the whole curriculum"
         description = "the whole curriculum"
     completed = _n_completed(ids, statuses)
     finish, note = _projection(state, ids, statuses, completed, today)

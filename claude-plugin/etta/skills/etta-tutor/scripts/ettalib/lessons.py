@@ -33,13 +33,14 @@ def start(home, state, cur, cid, now, skip_prerequisites=False):
     """Mark a lesson as begun. "first_lesson" is true while no concept has a finished lesson, so the tutor knows
     to explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list.
 
-    `skip_prerequisites` begins a locked concept because the learner asked for it now. The reply and the event
-    then name the prerequisites not held ("skipped_prerequisites"); none of them is marked as known."""
+    `skip_prerequisites` begins a locked concept because the learner asked for it now. A choice to jump made
+    before (session._View.wanted_now) needs no such word. Either way the reply and the event name the
+    prerequisites not held ("skipped_prerequisites"); none of them is marked as known."""
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
-    skipped = _missing(state, cur, cid, today)
-    if skipped and not skip_prerequisites:
+    if not skip_prerequisites:
         _refuse_if_locked(state, cur, meta, today)
+    skipped = session.skipped(state, cur, cid, today)
     first = not any(isinstance(row, dict) and row.get("lesson_done")
                     for row in (state.get("concepts") or {}).values())
     row = store.row(state, cid)
@@ -311,14 +312,8 @@ def _xp_total(state):
     return (state.get("xp") or {}).get("total") or 0
 
 
-def _missing(state, cur, cid, today):
-    """The prerequisites that keep this concept locked; none when it is open."""
-    info = session.status(state, cur, cid, today)
-    return info["blocked_by"] if info["status"] == "locked" else []
-
-
 def _refuse_if_locked(state, cur, meta, today):
-    missing = _missing(state, cur, meta["id"], today)
+    missing = session.status(state, cur, meta["id"], today)["blocked_by"]
     if not missing:
         return
     needs = ", ".join(cur.meta(pid)["title"] for pid in missing)

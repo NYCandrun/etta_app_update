@@ -116,7 +116,8 @@ SETTING_WORDS = {"daily_goal_minutes": "daily study goal", "new_concepts_per_ses
                  "target": "target subject", "interests": "list of interests"}
 VALUE_WORDS = {("quiz_style", "sheet"): "all questions at once", ("quiz_style", "one"): "one question at a time",
                ("math_style", "latex"): "typeset math", ("math_style", "plain"): "plain-text math",
-               ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target"}
+               ("route", "full"): "the whole course in order", ("route", "direct"): "straight toward the target",
+               ("route", "jump"): "straight through the target subject"}
 
 _QUIZ_ID = partkeys.QUIZ_ID
 

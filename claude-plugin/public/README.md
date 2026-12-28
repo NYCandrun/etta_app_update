@@ -6,7 +6,7 @@ This repository holds the finished Etta plugin for Claude, the tutor skill insid
 
 ## What Etta does
 
-- **A full course.** 550 concepts in twelve subjects, from algebra to astrophysics, with 43 projects. Each concept unlocks when the ones it rests on are held, and a learner who wants a locked one now can start it anyway. The whole course is laid out under [The curriculum](#the-curriculum) below.
+- **A full course.** 550 concepts in twelve subjects, from algebra to astrophysics, with 43 projects. Each concept unlocks when the ones it rests on are held, and a learner who would rather not follow the course order can jump to any concept, or go straight through a subject, and make progress from there. The whole course is laid out under [The curriculum](#the-curriculum) below.
 - **Placement.** A short check finds where to start, and a learner can test out of a topic or a whole subject at any time.
 - **Lessons pitched to the learner.** Claude teaches each concept from the learner's goal, interests and recorded mistakes. "I don't get it" gets a different explanation, not the same one again.
 - **Honest quizzes.** Claude writes fresh questions each time. Nothing is marked until every answer is in, and no hints are given during a quiz, so the record shows what the learner knew on their own.
@@ -70,7 +70,7 @@ flowchart TD
     S3 --> S4
 ```
 
-Unlocking is decided concept by concept, not subject by subject: a concept opens as soon as the particular concepts it rests on are held. A learner who asks for a locked concept is told what it rests on and may start it all the same, filling the gaps as they come up. A learner who already knows a subject can test out of it through its capstone.
+Unlocking is decided concept by concept, not subject by subject: a concept opens as soon as the particular concepts it rests on are held. That is the default order, not a rule: a learner may jump to any concept, or take a whole subject one concept after another, and fill the gaps as they come up. Everything they do there counts. A learner who already knows a subject can test out of it through its capstone.
 
 One exception to the order shown: the five quantum-statistics concepts of thermodynamics, and so its capstone, rest on quantum mechanics, which comes after it. They stay locked while the course moves on into quantum mechanics and open once what they rest on there is held; until then a thermodynamics test-out covers only the rest of the subject.
 

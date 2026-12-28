@@ -42,13 +42,13 @@ A first lesson on a block sliding down a frictionless incline, standard depth. I
 >
 > Your turn: a ramp at $20°$. Find the block's acceleration, and tell me which of the three checks you used.
 
-**The learner answers "9.8 cos 20 = 9.2 m/s²".** Find the first wrong step, and let them make the fix:
+**The learner answers "9.8 cos 20 = 9.2 m/s²".** Name what is right, find the first wrong step, and let them make the fix:
 
-> Your arithmetic is right, and the unit is right. Try the limit check on your formula: what does $g\cos\theta$ give for a flat ramp?
+> You're close, and the big idea is there: only part of gravity acts along the ramp. Your arithmetic and your unit are right too. Let's try the limit check on your formula together: what does $g\cos\theta$ give for a flat ramp?
 
-**After they correct it to $3.4\ \text{m/s}^2$,** confirm in a line. The first try went wrong, so a second worked example is owed, at quiz difficulty and with a twist of its own; then the connection:
+**After they correct it to $3.4\ \text{m/s}^2$,** be glad with them, in a line. The first try went wrong, so a second worked example is owed, at quiz difficulty and with a twist of its own; then the connection:
 
-> That's it: $9.8 \times \sin 20° \approx 3.4\ \text{m/s}^2$. One more, worked, before the quiz. A frictionless chute makes $25°$ with the *vertical*. The angle now sits between the chute and gravity's arrow, so the part along the chute is $mg\cos 25°$ and $a = 9.8 \times \cos 25° \approx 8.9\ \text{m/s}^2$. The limits agree: $0°$ is a vertical drop, $a = g$; $90°$ is level, $a = 0$. So it is not "always sine": see where the angle is measured from, and let a limit decide.
+> Yes, that's it: $9.8 \times \sin 20° \approx 3.4\ \text{m/s}^2$, and you caught it yourself from the limit, which is how physicists catch it too. One more, worked, before the quiz. A frictionless chute makes $25°$ with the *vertical*. The angle now sits between the chute and gravity's arrow, so the part along the chute is $mg\cos 25°$ and $a = 9.8 \times \cos 25° \approx 8.9\ \text{m/s}^2$. The limits agree: $0°$ is a vertical drop, $a = g$; $90°$ is level, $a = 0$. So it is not "always sine": see where the angle is measured from, and let a limit decide.
 >
 > This rests on splitting a vector into components; next it takes friction, which adds one more force along the ramp.
 

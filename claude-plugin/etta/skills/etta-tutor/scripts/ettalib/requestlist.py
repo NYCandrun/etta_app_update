@@ -1,6 +1,8 @@
 """What the learner asked to do next: the short list the `next` command keeps.
 
-The list is state["requests"]: [{"id", "kind": "lesson" or "testout", "date"}], in the order asked.
+The list is state["requests"]: [{"id", "kind": "lesson" or "testout", "date"}], in the order asked. A lesson
+the learner wants whether or not they hold what it rests on also has "skip_prerequisites": true, and is then
+open to them (session._View.wanted_now).
 session.py serves it before course order; this module owns what goes on it and what takes a request
 off.
 
@@ -71,13 +73,14 @@ def _waiting(state):
             if isinstance(item, dict) and not spent(state, item)]
 
 
-def add(home, state, cur, cid, kind, today, now):
+def add(home, state, cur, cid, kind, today, now, skip_prerequisites=False):
     """`next <concept>`: put a request on the list and save it as one "request" event. One asked for
     already saves nothing, and a test-out takes the place of a lesson on the same concept, or a lesson of a
     test-out: the last word counts. Refused: a test-out on a concept already quizzed (E_ALREADY_ATTEMPTED),
     and one more than constants.REQUESTS_KEPT (E_USAGE)."""
     requests = _waiting(state)
-    if any(item.get("id") == cid and item.get("kind") == kind for item in requests):
+    if any(item.get("id") == cid and item.get("kind") == kind
+           and bool(item.get("skip_prerequisites")) == skip_prerequisites for item in requests):
         return {"added": False, "requests": entries(state, cur, today)}
     if kind == "testout" and store.row(state, cid)["attempts"] > 0:
         raise EttaError("E_ALREADY_ATTEMPTED",
@@ -90,6 +93,8 @@ def add(home, state, cur, cid, kind, today, now):
                         "Take one of them first, or take one off with next <concept> --clear. "
                         "Nothing was changed.")
     entry = {"id": cid, "kind": kind, "date": today.isoformat()}
+    if skip_prerequisites:
+        entry["skip_prerequisites"] = True
     state["requests"] = requests + [entry]
     saved = store.commit(home, state, "request", dict(entry), now)
     return {"added": True, "requests": entries(state, cur, today),

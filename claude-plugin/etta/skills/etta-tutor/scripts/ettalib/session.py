@@ -14,7 +14,7 @@ What must always hold:
   - in a plan's queue the reviews come before the new material, and are never filtered by subject;
   - a lesson not yet begun is never planned without the check it needs, and at most
     CHECKS_PER_SESSION checks are planned for a day, counting those already taken;
-  - requests change the order of new material only, never catch-up or consolidation;
+  - requests and the route decide which new material comes, never catch-up or consolidation;
   - a concept the learner has begun never shows as locked, whatever prerequisites a newer
     curriculum adds.
 
@@ -121,8 +121,8 @@ PLAN_RULES = (
      "half, or more than half of it after CATCHUP_AWAY_DAYS days away. Nothing new is then "
      "offered beyond the begun lesson, which still gets its check."),
     ("requests", "_with_requests", "none",
-     "What the learner asked for comes first among the new material, after a begun lesson. A "
-     "request changes the order only, never catch-up or consolidation."),
+     "What the learner asked for comes first among the new material, after a begun lesson; a locked "
+     "topic too, when they want it all the same. A request never changes catch-up or consolidation."),
     ("the begun lesson", "_new_material", "none",
      "The first lesson begun and not yet quizzed keeps its slot in every mode, a finished one before "
      "one that is not. Its minutes are set aside before any review is chosen."),
@@ -161,10 +161,10 @@ PLAN_RULES = (
      "With no begun lesson and no room for a new concept, one comes anyway while the reviews "
      "and checks stay within the ceiling."),
     ("the check before a new concept", "_new_with_checks", "goal",
-     "A new concept that builds on a placed concept never quizzed comes with that concept's "
-     "check, counted with the reviews, when it still fits by the two rules above once the check "
-     "is paid for. When it does not, the check comes alone and the concept waits; when today's "
-     "check is used, the concept waits."),
+     "A new concept that builds on a placed concept never quizzed, unless the learner takes it "
+     "ready or not, comes with that concept's check, counted with the reviews, when it still "
+     "fits by the two rules above once the check is paid for. When it does not, the check comes "
+     "alone and the concept waits; when today's check is used, the concept waits."),
     ("the next candidate", "_stand_in", "stretch",
      "When a concept waits for its check, the next candidate in order that needs no check "
      "takes the free slot when everything chosen and it stay within the ceiling (or, with "
@@ -265,6 +265,13 @@ def status(state, cur, cid, today):
     return _View(state, cur, today).status(cid)
 
 
+def skipped(state, cur, cid, today):
+    """The prerequisites the learner does not hold of a concept they are about to begin, locked or not; none once
+    it is begun."""
+    view = _View(state, cur, today)
+    return [] if view.begun(cid) else view.blocked_by(cid)
+
+
 def statuses(state, cur, today, ids=None):
     """status() for many concepts at once ({id: status}), much cheaper than one call for each."""
     view = _View(state, cur, today)
@@ -311,6 +318,8 @@ def build(state, cur, today, minutes=None, domain=None):
       "consolidate"       weak concepts hold new lessons back
       "held_back"         why nothing new is in the plan: those concepts (_held_back), or the reviews
       "weekly_new"        the concept the weekly rule let in all the same (_weekly_new)
+      "next_new"          the lesson that comes next, when the plan holds nothing new: the learner may start it
+                          all the same
       "reviews_left_out"  the first few due reviews that did not fit
       "domain", "domain_blocked"   the subject asked for, and what its next concept waits for"""
     view = _View(state, cur, today)
@@ -844,6 +853,7 @@ class _View:
         self._held = {}
         self._positions = None
         self._known = None
+        self._wanted_now = None
         self.last_sitting = _last_sitting(state, self.today)
 
     @property
@@ -996,9 +1006,7 @@ class _View:
         attempted = row["attempts"] > 0
         unverified = bool(row["seeded"]) and not attempted
         begun = self.begun(cid)
-        # Begun work never locks, whatever a newer curriculum (or a failed check of a prerequisite)
-        # requires first: abandoning half-taught work costs the learner more than it protects.
-        blocked = [] if begun else self.blocked_by(cid)
+        blocked = self.locked_by(cid)
         if attempted:
             name = "completed" if self.completed_quizzed(cid) else "in_progress"
         elif unverified:
@@ -1020,10 +1028,29 @@ class _View:
             return False
         return all(self.status(cid)["status"] == "completed" for cid in self.cur.ids())
 
+    def locked_by(self, cid):
+        """The prerequisites that keep the learner from starting this concept: none once it is begun, or when they
+        have chosen it ahead of what it rests on. The lock keeps the course's order, which is theirs to leave.
+
+        Begun work never locks, whatever a newer curriculum (or a failed check of a prerequisite) requires
+        first: abandoning half-taught work costs the learner more than it protects."""
+        return [] if self.begun(cid) or self.wanted_now(cid) else self.blocked_by(cid)
+
+    def wanted_now(self, cid):
+        """Whether the learner has chosen to take this concept whether or not they hold what it rests on: on the
+        jump route every one of the target subject, and any asked for so (`next --skip-prerequisites`)."""
+        if self._wanted_now is None:
+            raw = self.state.get("requests")
+            self._wanted_now = set(request.get("id") for request in (raw if isinstance(raw, list) else [])
+                                   if isinstance(request, dict) and request.get("skip_prerequisites"))
+            route, target = _route(self.state, self.cur)
+            if route == "jump":
+                self._wanted_now.update(cid for cid in self.known if self.cur.domain(cid) == target)
+        return cid in self._wanted_now
+
     def is_new_candidate(self, cid):
         row = self.row(cid)
-        return (row["attempts"] == 0 and not row["seeded"]
-                and (self.begun(cid) or not self.blocked_by(cid)))
+        return row["attempts"] == 0 and not row["seeded"] and not self.locked_by(cid)
 
     def checked_today(self):
         day = self.today.isoformat()
@@ -1040,7 +1067,8 @@ class _View:
         return sorted(out, key=self.position)
 
     def check_before(self, cid):
-        if any(self.row(pid).get("checked_on") for pid in self.cur.prereqs(cid)):
+        """The placed prerequisites to check before this concept. None for one the learner takes ready or not."""
+        if self.wanted_now(cid) or any(self.row(pid).get("checked_on") for pid in self.cur.prereqs(cid)):
             return []
         return self.unchecked_prerequisites(cid)
 
@@ -1146,7 +1174,7 @@ class _View:
             row = self.row(cid)
             if row["seeded"] or self.begun(cid):
                 continue
-            needs = self.blocked_by(cid)
+            needs = self.locked_by(cid)
             if not needs:
                 return None
             return {"id": cid, "title": _title(self.cur, cid),
@@ -1189,15 +1217,16 @@ class _PlanFacts:
             return _testout_item(self.view, cid, self.testouts[cid])
         item = _new_item(self.view, cid)
         if cid in self.lessons_asked and item["kind"] == "new":
-            item["why"] = _asked_why(self.view, self.lessons_asked[cid])
+            item["why"] = _asked_why(self.view, self.lessons_asked[cid]) + _rests_on(self.view, cid)
         return item
 
 
 # What _new_material hands on. `kept` is the lesson that always keeps its slot (the first one begun, or
 # the weekly new concept), or None; `kept_minutes` its minutes, with its check's when the weekly new
 # concept needs one; `others` the remaining candidates in the order they are offered; `consolidate`
-# whether weak concepts hold new lessons back; `weekly_new` the id the weekly rule let in, or None.
-_NewMaterial = collections.namedtuple("_NewMaterial", "kept kept_minutes others consolidate weekly_new")
+# whether weak concepts hold new lessons back; `weekly_new` the id the weekly rule let in, or None; `first` the
+# first lesson in that order whatever holds it back, or None.
+_NewMaterial = collections.namedtuple("_NewMaterial", "kept kept_minutes others consolidate weekly_new first")
 # What _new_with_checks hands on. `planned` is the new material that fit before any check was priced;
 # `new_ids` what is offered in the end; `checks` {new id: the prerequisite to check before it}; `alone`
 # the ids whose check comes without them; `waiting` the ids that wait for a later sitting (those, and any
@@ -1258,6 +1287,7 @@ def _new_material(facts, domain, daily_half):
     begun = [cid for cid in candidates if _lesson_begun(view, cid)]
     kept = begun[0] if begun else None
     kept_minutes = _new_item(view, kept)["est_minutes"] if kept else 0
+    first = next((cid for cid in candidates if cid not in facts.testouts), None)
     if facts.catch_up:
         candidates = []
     consolidate = bool(candidates) and view.shaky_load() > daily_half
@@ -1274,7 +1304,7 @@ def _new_material(facts, domain, daily_half):
                             + (C.REVIEW_MINUTES if facts.needs_check(kept) else 0))
             candidates = [kept]
     others = [cid for cid in candidates if cid != kept]
-    return _NewMaterial(kept, kept_minutes, others, consolidate, weekly_new)
+    return _NewMaterial(kept, kept_minutes, others, consolidate, weekly_new, first)
 
 
 def _reviews_that_fit(facts, offer):
@@ -1449,6 +1479,8 @@ def _plan_result(facts, offer, chosen, queue):
     elif (offer.kept or offer.others) and queue and all(item["kind"] in ("review", "relearn") for item in queue):
         out["held_back"] = {"say": REVIEWS_BEFORE_THE_LESSON % _title(view.cur, offer.kept) if offer.kept
                             else REVIEWS_FIRST}
+    if offer.first and not any(item["kind"] in NEW_KINDS for item in queue):
+        out["next_new"] = {"id": offer.first, "title": _title(view.cur, offer.first)}
     for item in queue:
         if item["id"] == offer.weekly_new and item["kind"] in NEW_KINDS:
             out["weekly_new"] = offer.weekly_new
@@ -1676,39 +1708,39 @@ def _review_item(view, cid, kind_minutes):
     return item
 
 
-def _route_targets(view):
-    """(the concepts on the direct route to the learner's target subject, or None for the full route;
-    the target)."""
-    settings = view.state.get("settings") or {}
-    route = settings.get("route") or C.ROUTE_DEFAULT
-    target = (view.state.get("learner") or {}).get("target")
-    if route != "direct" or not target or view.cur.domain_rank(target) <= 0:
-        return None, target
-    return set(view.cur.closure(target)), target
+def _route(state, cur):
+    """(the learner's route, their target subject). A route needs a subject to lead to: without one it is the
+    full route."""
+    route = (state.get("settings") or {}).get("route") or C.ROUTE_DEFAULT
+    target = (state.get("learner") or {}).get("target")
+    if not target or not cur.closure(target):
+        return C.ROUTE_DEFAULT, None
+    return route if route in C.ROUTES else C.ROUTE_DEFAULT, target
+
+
+def path(state, cur):
+    """The concepts on the way to the end of the learner's target subject, by their route: every subject up to and
+    including it, with anything it rests on beyond them (full); only what it rests on, and its own (direct);
+    or its own alone (jump). With no target, the whole curriculum."""
+    route, target = _route(state, cur)
+    if target is None:
+        return set(cur.ids())
+    if route == "jump":
+        return set(cid for cid in cur.ids() if cur.domain(cid) == target)
+    on_path = set(cur.closure(target))
+    if route != "direct":
+        rank = cur.domain_rank(target)
+        on_path.update(cid for cid in cur.ids() if cur.domain_rank(cur.domain(cid)) <= rank)
+    return on_path
 
 
 def pace(state, cur):
-    """How far the learner's route runs and what simulations of the engine say about the pace.
-
-    Returns {"route", "target", "to_target", "by_subject", "say", "how_long"}. `to_target` counts the concepts on
-    the way to the end of the target: on the direct route the target's closure; on the full route every subject
-    up to and including the target (and anything the target rests on beyond them); with no target, the whole
-    curriculum. The figures from the simulations stand apart from `say`, in `how_long`: they are for a learner
-    who asks, and told unasked they discourage a new one."""
+    """How far the learner's route runs: {"route", "target", "to_target", "by_subject", "say"}. `to_target`
+    counts the concepts on the way to the end of the target (path)."""
     settings = state.get("settings") or {}
-    route = settings.get("route") or C.ROUTE_DEFAULT
-    target = (state.get("learner") or {}).get("target")
+    route, target = settings.get("route") or C.ROUTE_DEFAULT, _route(state, cur)[1]
     subjects, totals = _subjects(cur)
-    if target not in totals:
-        target = None
-    if target is None:
-        included = set(cur.ids())
-    elif route == "direct":
-        included = set(cur.closure(target))
-    else:
-        rank = cur.domain_rank(target)
-        included = set(cid for cid in cur.ids() if cur.domain_rank(cur.domain(cid)) <= rank)
-        included.update(cur.closure(target))
+    included = path(state, cur)
     counts = {}
     for cid in included:
         counts[cur.domain(cid)] = counts.get(cur.domain(cid), 0) + 1
@@ -1718,6 +1750,9 @@ def pace(state, cur):
     if target is None:
         first = "The whole course is %d concepts in %d subjects, from %s to %s." % (
             len(included), len(subjects), names(subjects[0]), names(subjects[-1]))
+    elif route == "jump":
+        first = ("Straight through %s: all %d of its concepts, one after another, filling in what they rest on as "
+                 "it comes up; the rest of the course comes afterward." % (names(target), len(included)))
     else:
         parts = []
         for entry in by_subject:
@@ -1736,7 +1771,13 @@ def pace(state, cur):
             "direct" if route == "direct" else "full", names(target), len(included), listed)
         first += "; the rest of the course comes afterward." if len(included) < len(cur.ids()) else "."
     return {"route": route, "target": target, "to_target": len(included), "by_subject": by_subject,
-            "say": first, "how_long": _simulated_pace_text(settings, whole_course=target is None)}
+            "say": first}
+
+
+def how_long(state, cur):
+    """What simulations of the engine say about the pace. Apart from `pace`, and only in the reply of
+    `progress`: the figures are for a learner who asks, and told unasked they discourage."""
+    return _simulated_pace_text(state.get("settings") or {}, whole_course=_route(state, cur)[1] is None)
 
 
 def _simulated_pace_text(settings, whole_course):
@@ -1828,14 +1869,23 @@ def _years_text(years):
 def _new_candidates(view, domain):
     """The new material open now, in the order it is offered: begun lessons first (a finished one before one that
     is not), then course order. On the direct route the target subject's own topics come before that, as soon
-    as they are open, then the other topics on the way to it."""
+    as they are open, then the other topics on the way to it. On the jump route the target's topics are all
+    open, and go on from the one whose lesson was begun last; the ones passed over come after the last."""
     cur = view.cur
-    on_path, target = _route_targets(view)
+    route, target = _route(view.state, cur)
+    toward = set(cur.closure(target)) if route != C.ROUTE_DEFAULT else None
+    reached = -1
+    if route == "jump":
+        begun = [cid for cid in view.touched() if cur.domain(cid) == target and view.row(cid)["lesson_started"]]
+        if begun:
+            last = max(begun, key=lambda cid: (view.row(cid)["lesson_started"], view.position(cid)))
+            reached = view.position(last)
     candidates = [cid for cid in cur.ids()
                   if (domain is None or cur.domain(cid) == domain) and view.is_new_candidate(cid)]
     candidates.sort(key=lambda cid: (not _lesson_begun(view, cid), not view.row(cid)["lesson_done"],
-                                     on_path is not None and cur.domain(cid) != target,
-                                     on_path is not None and cid not in on_path,
+                                     toward is not None and cur.domain(cid) != target,
+                                     toward is not None and cid not in toward,
+                                     cur.domain(cid) == target and view.position(cid) < reached,
                                      cur.domain_rank(cur.domain(cid)), view.position(cid)))
     return candidates
 
@@ -1848,10 +1898,18 @@ def _new_item(view, cid):
     if row["lesson_started"]:
         return _item(cur, cid, "continue", C.NEW_MINUTES, "lesson already started")
     why = "next in " + _domain_label(cur.domain(cid))
-    on_path, target = _route_targets(view)
-    if on_path is not None and cid in on_path and cur.domain(cid) != target:
+    route, target = _route(view.state, cur)
+    if route != C.ROUTE_DEFAULT and cur.domain(cid) != target and cid in cur.closure(target):
         why += ", needed for " + _domain_label(target)
-    return _item(cur, cid, "new", C.NEW_MINUTES, why)
+    return _item(cur, cid, "new", C.NEW_MINUTES, why + _rests_on(view, cid))
+
+
+def _rests_on(view, cid):
+    """The end of a plan item's `why` for a concept taken ahead of what it rests on, which it names."""
+    missing = view.blocked_by(cid)
+    if not missing:
+        return ""
+    return "; it rests on %s, not held yet" % names_of([_title(view.cur, pid) for pid in missing], NAMES_SAID_MAX)
 
 
 # --- small helpers ---------------------------------------------------------------------
