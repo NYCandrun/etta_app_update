@@ -598,7 +598,6 @@ class TheRefusedLineIsPastedInSingleQuotes(ReviewTest):
             sync.next_step(home=self.home, refused="   ", now=self.at(2), cur=D.CUR)
         self.assertEqual(caught.exception.code, "E_USAGE")
         self.assertIn("in single quotes", caught.exception.message)
-        self.assertIn("sync next --refused '<first line>'", sync.__doc__)
         with open(os.path.join(SKILL_DIR, "references", "sync.md"), encoding="utf-8") as handle:
             notes = handle.read()
         self.assertIn("leave out any single quote in it", notes)

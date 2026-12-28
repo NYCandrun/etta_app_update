@@ -2638,11 +2638,7 @@ class ATimeNamedForToday(unittest.TestCase):
         self.assertIs(self.plan(20, rows, cur, goal=15)["milestone"]["counted"], True)
 
 
-class ThePlanAsOneTable(unittest.TestCase):
-    """C345: the plan's rules are written down once, in session.PLAN_RULES, in the order they
-    are applied, each with the function that applies it and the ceiling it answers to."""
-
-    DOCUMENT = os.path.join(_paths.DESIGN_DIR, "PLAN.md")
+class PlanCeilings(unittest.TestCase):
 
     def test_the_four_ceilings(self):
         for goal in C.GOAL_CHOICES + (5, 7):
@@ -2654,29 +2650,7 @@ class ThePlanAsOneTable(unittest.TestCase):
                              "a time the learner named: %d" % goal)
         self.assertEqual(list(session.plan_ceilings(30)), ["half", "goal", "stretch", "limit"])
 
-    def test_every_row_names_a_function_and_a_ceiling_that_exist(self):
-        ceilings = tuple(session.plan_ceilings(30)) + ("daily goal", "none")
-        self.assertEqual(len(set(rule for rule, _, _, _ in session.PLAN_RULES)), len(session.PLAN_RULES))
-        for rule, function, ceiling, claim in session.PLAN_RULES:
-            found = session
-            for part in function.split("."):
-                found = getattr(found, part, None)
-            self.assertTrue(callable(found), "%s: session has no %s" % (rule, function))
-            self.assertIn(ceiling, ceilings, rule)
-            self.assertTrue(claim.endswith("."), rule)
-
-    def test_the_rows_are_in_the_order_the_plan_applies_them(self):
-        # The order of the functions in the table is the order _plan (and then build) reaches them.
-        order = ["_View.due_in_order", "_catch_up", "_with_requests", "_new_material", "_weekly_new",
-                 "_reviews_that_fit", "_one_more_review", "_quiz_comes_first", "_new_with_checks",
-                 "_funded_new", "_new_slots", "_stand_in", "_within_named_time", "_reviews_again", "_room_for_milestone"]
-        seen = []
-        for _, function, _, _ in session.PLAN_RULES:
-            if function not in seen:
-                seen.append(function)
-        self.assertEqual(seen, order)
-
-    def test_the_steps_read_their_ceilings_from_the_table(self):
+    def test_the_steps_read_their_ceilings_from_plan_ceilings(self):
         # A ceiling moved in plan_ceilings moves the plan. Two refreshes due and nothing new: the
         # second is over the goal, and one more review needs the first within half the goal.
         cur, concepts = pool(2, n_new=0, row=lambda: done(due_in=0, streak=0))
@@ -2688,14 +2662,6 @@ class ThePlanAsOneTable(unittest.TestCase):
         tighter = dict(session.plan_ceilings(15), half=C.REFRESH_MINUTES, stretch=15)
         with mock.patch.object(session, "plan_ceilings", return_value=tighter):
             self.assertEqual(len(session.build(state, cur, TODAY)["queue"]), 1)
-
-    def test_the_design_document_shows_the_same_table(self):
-        with open(self.DOCUMENT, encoding="utf-8") as handle:
-            text = handle.read()
-        rows = ["| %d | %s | `%s` | %s | %s |" % (number, rule, function, ceiling, claim)
-                for number, (rule, function, ceiling, claim) in enumerate(session.PLAN_RULES, 1)]
-        self.assertIn("\n".join(rows) + "\n", text,
-                      "docs/design/PLAN.md, section 2, is not session.PLAN_RULES row for row")
 
     def test_claims_with_no_ceiling_can_take_a_short_plan_past_the_limit(self):
         # Found while writing the table, and reported to the owner, who has not decided which

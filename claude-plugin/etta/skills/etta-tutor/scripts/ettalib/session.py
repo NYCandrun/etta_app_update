@@ -18,8 +18,7 @@ What must always hold:
   - a concept the learner has begun never shows as locked, whatever prerequisites a newer
     curriculum adds.
 
-Read PLAN_RULES first (the plan's rules as one table), then `_View` (one day's standings), then `build`,
-`_plan` and the steps below it.
+Read `_View` (one day's standings) first, then `build`, `_plan` and the steps below it.
 """
 
 import collections
@@ -96,92 +95,13 @@ WEEKLY_NEW_QUIZ_KINDS = ("standard", "review", "mixed", "retry", "check")
 def plan_ceilings(goal, named=False):
     """The four time ceilings of a plan sized for `goal` minutes (the daily goal, or today's --minutes).
     "half" is the reviews' share while new material is on offer. "limit" is the furthest a rule may run a
-    plan on purpose; a claim that answers to no ceiling can still pass it (see PLAN_RULES). A time the
+    plan on purpose; a claim that answers to no ceiling can still pass it. A time the
     learner `named` for today is all there is: no rule runs more than NAMED_TIME_SLACK past it."""
     if named:
         most = goal + NAMED_TIME_SLACK
         return {"half": goal // 2, "goal": most, "stretch": most, "limit": most}
     return {"half": goal // 2, "goal": goal, "stretch": goal + C.REVIEW_MINUTES,
             "limit": goal + C.NEW_MINUTES}
-
-
-# The rules of the daily plan, in the order they are applied: (the rule, the function that applies it, the
-# ceiling it answers to, what it claims). A ceiling is a name from plan_ceilings; "daily goal" for a rule
-# judged against the learner's setting whatever time today has; or "none" for a claim made whatever it
-# costs. Three claims are made at any cost (the begun lesson, the first review and the begun lesson's
-# check), and a check that comes alone is not counted against a ceiling either, so together they can take
-# a short plan past the limit.
-PLAN_RULES = (
-    ("the order of the reviews", "_View.due_in_order", "none",
-     "Every due review, in the order it is served: the urgent ones first (already due at the "
-     "learner's last sitting, or AGED_REVIEW_DAYS overdue), the longest waiting first; then those "
-     "that hold back work not yet started, then the most faded, then course order."),
-    ("catch-up", "_catch_up", "daily goal",
-     "A catch-up day: something is due and the due reviews take more than the daily goal and a "
-     "half, or more than half of it after CATCHUP_AWAY_DAYS days away. Nothing new is then "
-     "offered beyond the begun lesson, which still gets its check."),
-    ("requests", "_with_requests", "none",
-     "What the learner asked for comes first among the new material, after a begun lesson; a locked "
-     "topic too, when they want it all the same. A request never changes catch-up or consolidation."),
-    ("the begun lesson", "_new_material", "none",
-     "The first lesson begun and not yet quizzed keeps its slot in every mode, a finished one before "
-     "one that is not. Its minutes are set aside before any review is chosen."),
-    ("consolidation", "_new_material", "daily goal",
-     "While the weak concepts bring more than half the daily goal of review to an average "
-     "sitting, no lesson is started and no requested test-out is offered. A lesson already "
-     "begun still comes."),
-    ("the weekly new concept", "_weekly_new", "limit",
-     "During consolidation with no lesson begun, one new concept takes the begun lesson's slot "
-     "when nothing new came for WEEKLY_NEW_AFTER_DAYS days, the recent quizzes mostly pass, and "
-     "the urgent reviews, the concept and its check together stay within the ceiling."),
-    ("the first review", "_reviews_that_fit", "none",
-     "When any review is due, the first in order is served."),
-    ("urgent reviews, and every review of a catch-up day", "_reviews_that_fit", "limit",
-     "Each one after the first is served while the reviews and the begun lesson (or the weekly "
-     "new concept with its check) together stay within the ceiling."),
-    ("the other reviews, with new material on offer", "_reviews_that_fit", "half",
-     "Each one after the first is served while the reviews stay within the ceiling."),
-    ("the other reviews, with nothing new on offer", "_reviews_that_fit", "goal",
-     "Each one after the first is served while the reviews stay within the ceiling."),
-    ("one more review", "_one_more_review", "stretch",
-     "With nothing new on offer and the reviews and checks within half the goal, the next due "
-     "review comes too while the reviews and checks stay within the ceiling."),
-    ("a waiting quiz in a short time", "_quiz_comes_first", "limit",
-     "With --minutes, the quiz of a finished lesson comes before the reviews when it stays within the "
-     "ceiling alone and not beside them; the reviews that still fit beside it come too."),
-    ("the begun lesson's check", "_new_with_checks", "none",
-     "A begun lesson (or the weekly new concept) that builds on a placed concept never quizzed "
-     "gets that concept's check just before it, while a check is left today "
-     "(CHECKS_PER_SESSION)."),
-    ("new material", "_funded_new", "goal",
-     "After the begun lesson, each further new concept needs NEW_MINUTES of what the ceiling "
-     "leaves after the reviews, the checks and the begun lesson: new_concepts_per_session at "
-     "most, the begun lesson included."),
-    ("one new concept anyway", "_new_slots", "half",
-     "With no begun lesson and no room for a new concept, one comes anyway while the reviews "
-     "and checks stay within the ceiling."),
-    ("the check before a new concept", "_new_with_checks", "goal",
-     "A new concept that builds on a placed concept never quizzed, unless the learner takes it "
-     "ready or not, comes with that concept's check, counted with the reviews, when it still "
-     "fits by the two rules above once the check is paid for. When it does not, the check comes "
-     "alone and the concept waits; when today's check is used, the concept waits."),
-    ("the next candidate", "_stand_in", "stretch",
-     "When a concept waits for its check, the next candidate in order that needs no check "
-     "takes the free slot when everything chosen and it stay within the ceiling (or, with "
-     "nothing else new chosen, while everything chosen stays within half the goal)."),
-    ("a time named for today", "_within_named_time", "limit",
-     "With --minutes, goal, stretch and limit are all the time named plus NAMED_TIME_SLACK. A lesson that "
-     "would run past it leaves its quiz for the next sitting; what still does not fit waits, and the reviews "
-     "go on by the next rule. The first item always stays."),
-    ("reviews again", "_reviews_again", "goal",
-     "When new material was planned and none is left after the checks, outside catch-up, the "
-     "reviews go on from where they stopped while the reviews and checks stay within the "
-     "ceiling (an urgent one: within the limit); then one more review, by its rule above. "
-     "With --minutes they do so whenever the plan holds nothing new."),
-    ("the milestone", "_room_for_milestone", "limit",
-     "A due milestone sheet is counted in the plan's minutes when the total stays within the "
-     "ceiling. Nothing gives way for it."),
-)
 
 
 def learner_row(state, cid):
@@ -1240,7 +1160,7 @@ _Picks = collections.namedtuple("_Picks", "planned new_ids checks alone waiting 
 
 
 def _plan(view, goal, new_per_session, days_away, domain, daily_goal=None, named=False):
-    """The queue and the facts that explain it, by the rules of PLAN_RULES.
+    """The queue and the facts that explain it, one rule at a time.
 
     Why it is shaped this way: a review that has already waited a sitting may use the time a new concept
     would have used, so no due review waits more than two sittings; new material is started only while

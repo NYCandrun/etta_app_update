@@ -324,7 +324,7 @@ their runs; the range itself is unchanged. The same audit added a learner who st
 placed (class `PlacedLearner`), the only kind of learner the rules about checks apply to. That learner
 showed that property (d) does not always hold: at a 15-minute goal a plan that holds a check can be up
 to `REVIEW_MINUTES` longer than goal + `NEW_MINUTES`. Which rule gives way is not decided, and nothing
-was changed. `docs/design/PLAN.md` has the plan's rules as one table (it is `session.PLAN_RULES`), that
+was changed. `docs/design/PLAN.md` has that
 contradiction (section 3) and what each simulated learner pins (section 4).
 (version 1.20) `session.SIMULATED_PACE` was read again on the finished engine, since a passed quiz no longer
 takes a completed concept away, and the second one in a row completes it (2.1): the 80%-right learner now

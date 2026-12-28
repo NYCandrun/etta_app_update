@@ -41,8 +41,6 @@ Two more kinds of learner, added with the audit of 1.14:
       concept, the check that comes alone, the next candidate that takes the free slot, the
       reviews that fill the goal when the new concept waits). The promises are checked for
       them too, and PLACED_LESSONS pins how many lessons each takes in MIN_DAYS days.
-      session.PLAN_RULES is the table of those rules; docs/design/PLAN.md says what these
-      runs found.
   forgetting (ForgettingLearners, C353): the two learners above answer as well after a month
       as after a day. A forgetting learner's chance of a right answer falls with the time
       since the concept was last quizzed (`chance`; the model and its three numbers are

@@ -734,21 +734,10 @@ class EveryCommandDecides(unittest.TestCase):
                 self.assertIn(name, OFFERED,
                               "`%s` is a new command: decide whether it records a change (with_sync), is a step "
                               "toward one (with_sync, recorded=False) or changes nothing the shared record "
-                              "carries, then list it in OFFERED here and at the top of etta.py" % name)
+                              "carries, then list it in OFFERED" % name)
                 expected = [] if OFFERED[name] in (NOTHING, OWN_STEPS) else [OFFERED[name]]
                 self.assertEqual(asked_of_the_shared_record(handler), expected, name)
         self.assertEqual(sorted(set(OFFERED) - set(name for name, _ in commands)), [], "commands that are gone")
-
-    def test_the_list_at_the_top_of_etta_py_names_the_same_commands(self):
-        text = " ".join(etta.__doc__.split())
-        recorded = text[text.index("a command that records a change ("):text.index("a step toward a recorded change")]
-        later = text[text.index("a step toward a recorded change ("):text.index("while an earlier save's outcome")]
-        for name, offered in sorted(OFFERED.items()):
-            with self.subTest(command=name):
-                if name != "open" and offered in (RECORDED, LATER):
-                    self.assertIn(name, recorded if offered == RECORDED else later)
-                    self.assertNotIn(name + ",", later if offered == RECORDED else recorded)
-        self.assertIn("open when it records a curriculum upgrade", recorded)
 
     def test_the_reading_of_a_handler_tells_the_three_apart(self):
         def recorded(call):

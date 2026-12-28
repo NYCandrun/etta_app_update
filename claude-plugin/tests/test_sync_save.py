@@ -1792,15 +1792,6 @@ class EveryStateByEveryReply(SaveTest):
 
     # --- the tables and the fields, as the module declares them -------------------------------------
 
-    def test_the_module_shows_the_same_tables(self):
-        shown = [line.strip() for line in syncsave.__doc__.splitlines()]
-        for table in (REPLY_TABLE, HEAD_TABLE, AFTER_TABLE):
-            lines = [line.strip() for line in table.strip().splitlines()]
-            self.assertIn(lines[0], shown, "the module's description lacks a table")
-            start = shown.index(lines[0])
-            self.assertEqual(shown[start:start + len(lines)], lines)
-            self.assertEqual(shown[start + len(lines)], "", "the module's table has a row more than this one")
-
     def test_the_tables_cover_every_kind_the_engine_knows(self):
         self.assertEqual(sorted(REFUSAL_LINES), sorted(syncsteps.REFUSAL_KINDS))
         self.assertEqual(set(syncsave.WHYS), set([syncsave.WHY_CHECK, syncsave.WHY_LOST, syncsave.WHY_MISMATCH])
