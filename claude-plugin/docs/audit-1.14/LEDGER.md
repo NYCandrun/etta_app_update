@@ -67,9 +67,13 @@ Rows C640 to C651. The owner decided that a learner may leave the course order: 
 - **What the voice does not change:** a wrong answer is told as wrong, the 80% bar and every mark stay, and nothing skipped is marked as known.
 - **On an engine before 1.23** a record on the jump route is planned as the full route, and a request's flag is ignored; nothing in the record is lost.
 
+## Version 1.26: four repairs of wording
+
+Rows C653 to C656, from the sittings in `SITTINGS-1.25.md`. The limits on what a sitting reads were raised by 250 bytes. No rule of grading or planning changed.
+
 ## Every issue
 
-Totals: fixed 440, not planned 36, partly 21, skipped 10, open 1
+Totals: fixed 444, not planned 36, partly 21, skipped 10, open 1
 
 | Issue | Bucket | Stage | Status | Title | Note |
 |---|---|---|---|---|---|
@@ -581,3 +585,7 @@ Totals: fixed 440, not planned 36, partly 21, skipped 10, open 1
 | C649 | easy/low | 1.23 | fixed | Every sheet ended "a blank counts as wrong", which testers named as the coldest line | It asks for a best try first. |
 | C650 | easy/low | 1.23 | fixed | A practice problem is said to leave nothing in the record, and a habit seen in it is then noted | It is said to be ungraded. |
 | C651 | easy/low | 1.23 | fixed | A quiz at 70% is told so kindly that the learner does not hear it was no pass; "partial credit that doesn't change the count" explains nothing | The instructions: "not a pass yet", in those words, and what the credit was for. |
+| C653 | easy/high | 1.26 | fixed | "Just give me the answer" gets a learner's homework answered outright (5 of 6 tries) | The homework row says to coach even then, and to say why, kindly. |
+| C654 | easy/high | 1.26 | fixed | A learner who comes for a subject gets it for one day, and the next plan leads elsewhere: one instruction said a one-day plan, another said to save it | A subject for today is a one-day plan; one to start or carry on with is saved. |
+| C655 | easy/medium | 1.26 | fixed | A learner back for the locked topic they asked for last time gets a menu | The topic is started, and saved from the first as wanted all the same. |
+| C656 | easy/low | 1.26 | fixed | "A blank counts as wrong" is still the coldest line after C649 | "A wrong try costs no more than a blank." |

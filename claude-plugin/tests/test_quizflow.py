@@ -307,7 +307,7 @@ class HowToAnswer(QuizCase):
                          "Answer all of them in one reply, numbered to match the questions: the letter for a "
                          "multiple-choice question, a number for a fill-in, your work for a written answer. "
                          "Work on paper is welcome, and a photo of it is fine. If you're unsure, give "
-                         "it your best try: a blank counts as wrong.")
+                         "it your best try: a wrong try costs no more than a blank.")
         self.assertNotEqual(with_free, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
         self.assertEqual(self.new()["say"], with_free)
 

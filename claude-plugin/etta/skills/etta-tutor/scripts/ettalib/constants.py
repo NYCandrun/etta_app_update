@@ -4,7 +4,7 @@ references/engine.md explains these values to the tutor and must agree with them
 """
 
 # Must match .claude-plugin/plugin.json.
-SKILL_VERSION = "1.25.0"
+SKILL_VERSION = "1.26.0"
 # The format of the state, the history and the quiz records. Raise it when an engine that does not know a change
 # would misread a record or lose something by saving it, and add the step to store.UPGRADES.
 SCHEMA_VERSION = 2

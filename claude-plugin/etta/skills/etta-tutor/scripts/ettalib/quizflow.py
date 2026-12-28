@@ -334,7 +334,7 @@ def how_to_answer(types, quiz_style=None):
     else:
         start = "Answer all of them in one reply, numbered to match the questions"
     return ("%s: %s. Work on paper is welcome, and a photo of it is fine. If you're unsure, give "
-            "it your best try: a blank counts as wrong." % (start, forms))
+            "it your best try: a wrong try costs no more than a blank." % (start, forms))
 
 
 def _coverage_warnings(state, cur, capstone, questions: List[typed.Question]):

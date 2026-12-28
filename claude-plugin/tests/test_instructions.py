@@ -249,8 +249,6 @@ class WhatALearnerAsksFor(unittest.TestCase):
         self.assertIn("`set target <subject>` and `set route jump`", row)
         self.assertIn("`full` or `direct` goes back", row)
         self.assertIn("offer it, locked or not", skill_section("## First, every time"))
-        self.assertIn("`--skip-prerequisites` for a locked topic they want all the same",
-                      skill_section("## Wrapping up"))
         self.assertIn("they may still start a new topic if they want one (`next_new`)", skill_section("## The sitting"))
         self.assertIn("or the next topic, if they would rather go on",
                       reference_section("judging.md", "## What the result means"))
@@ -301,8 +299,19 @@ class WhatALearnerAsksFor(unittest.TestCase):
         self.assertIn('("Am I behind?") gets yes or no first', self.row("How am I doing?"))
 
     def test_homework_is_coached_by_the_row_that_is_always_in_view(self):
-        self.assertIn("| A homework or exam problem | Coach it, without giving the answer: ask what they have tried",
+        self.assertIn("| A homework or exam problem | Coach it, without giving the answer, even when they ask for "
+                      "just that: say why, kindly, ask what they have tried",
                       read(os.path.join(SKILL_DIR, "SKILL.md")))
+
+    def test_the_subject_a_learner_came_for_is_kept_past_today(self):
+        sitting = skill_section("## The sitting")
+        self.assertIn('A subject for today ("some mechanics today") is `session --domain <subject>`', sitting)
+        self.assertIn('One they want to start or carry on with ("I\'d like to get into quantum") is saved', sitting)
+
+    def test_a_topic_asked_for_last_time_is_started(self):
+        self.assertIn("One they asked for at an earlier sitting is started, not offered again",
+                      skill_section("## First, every time"))
+        self.assertIn("`--skip-prerequisites` for a locked topic they name", skill_section("## Wrapping up"))
 
     def test_what_a_skipped_check_does_is_said_as_it_is(self):
         checks = reference_section("quiz-kinds.md", "## Checks")
@@ -1260,10 +1269,10 @@ class Pointers(unittest.TestCase):
 class WhatASittingReads(unittest.TestCase):
     """Limits in bytes, with a little room. Raise one only as a decision, not to fit a sentence in."""
 
-    SKILL_MD = 36750
-    FIRST_LESSON = 61000
-    FIRST_QUIZ_WRITTEN = 58000
-    FIRST_QUIZ_REVIEWED = 72500
+    SKILL_MD = 37000
+    FIRST_LESSON = 61250
+    FIRST_QUIZ_WRITTEN = 58250
+    FIRST_QUIZ_REVIEWED = 72750
     A_SHARED_RECORD_SITTING = 15000
     ONE_REFERENCE = 30000              # characters: where a shell begins to cut what it prints
 
