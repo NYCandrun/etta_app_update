@@ -25,7 +25,7 @@ ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 SETTINGS = {"utc_offset_minutes": -300, "daily_goal_minutes": 45}
 LEARNER = {"name": "Ada", "goal": "physics", "target": "astrophysics"}
 START = "2026-12-20T15:00:00Z"
-# A modification time with every nanosecond digit in use: 2026-12-20, 15:00:00.123456789 UTC.
+# A modification time with every nanosecond digit in use: 2026-12-20, 17:00:00.123456789 UTC.
 EXACT_NS = 1797786000123456789
 CURRENT = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}
 NEWER = {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION + 1}
@@ -200,7 +200,7 @@ class WriteRawTest(FolderCase):
         self.assertFalse(os.path.exists(self.path("a.txt")))
 
     def test_a_whole_record_copied_with_the_raw_writer_is_identical_and_loads(self):
-        """As applying a load does: every file copied in, bytes and times exact."""
+        """Applying a load copies every file in this way, with exact bytes and times."""
         self.init()
         for minute in range(1, 6):
             self.commit_row("2026-12-20T15:%02d:00Z" % minute, attempts=minute, mastery=0.1 * minute)
@@ -566,7 +566,7 @@ class EvaluationFileTest(SmallHomeCase):
         self.assertFalse(os.path.exists(self.path("projects", PID)))
 
     def test_recording_the_kept_result_again_gives_the_same_record(self):
-        """What a replay does."""
+        """A replay records a kept result this way."""
         other_home = os.path.join(self.tmp, "Other")
         shutil.copytree(self.home, other_home)
         other_state = store.load(other_home)

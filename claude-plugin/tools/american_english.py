@@ -37,7 +37,7 @@ def text_files(root):
 
 
 def names_under(root):
-    """Every file and folder name under `root` (and `root` itself), whatever kind of file it is."""
+    """The path of every file and folder under `root`, and of `root` itself, whatever kind of file it is."""
     paths = [root]
     if os.path.isdir(root):
         for folder, folders, names in os.walk(root):

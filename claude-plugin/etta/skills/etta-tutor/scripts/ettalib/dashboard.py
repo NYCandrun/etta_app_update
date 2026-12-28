@@ -1,6 +1,6 @@
-"""The learner's progress pages: dashboard.html and its text twin PROGRESS.md, drawn from one `view` (_gather).
+"""The learner's progress pages: dashboard.html and PROGRESS.md, a text version. Both show what _gather returns.
 
-Nothing here decides a status, a score or a schedule: session, mastery and gamify do. dashboard.html is one
+No status, score or schedule is decided here: session, mastery and gamify do that. dashboard.html is one
 self-contained file: inline CSS and SVG, no script, nothing fetched. Text from the learner, the tutor or the
 curriculum goes through _e (HTML) or _m (Markdown). A status is shown as a mark and a word, never by color alone.
 """
@@ -33,7 +33,7 @@ MD_BADGES_NEXT = 3
 BADGES_NEXT = 6             # locked badges on the page before the fold
 DAYS_IN_WEEK = 7
 
-# "placed": counted as known by the placement check, never quizzed
+# "placed": counted as known after the placement check or a test-out, never quizzed itself
 STATUS_MARKS = {
     "completed": ("✓", "Completed"),
     "placed": ("✓", "Placed (unverified)"),
@@ -228,8 +228,8 @@ def generate(home, state, cur, today, now=None):
 
 
 def mastery_percent(value):
-    """A mastery score as a whole-number percentage, rounded half up, except that a score under the gate never
-    shows as the gate's percentage (79.96% is shown as 79%)."""
+    """A mastery score as a whole-number percentage, rounded half up. A score under the gate (C.GATE) never shows as
+    the gate's percentage: 79.96% is shown as 79%."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     held = mastery_calc.round_mastery(max(0.0, min(1.0, float(value))))
@@ -365,7 +365,8 @@ def _path_sentence(target):
 
 def _projection(state, ids, statuses, completed, today):
     """(finish date or None, a sentence about it), from the path concepts completed in the last C.PACE_WINDOW_DAYS
-    days. One without a `completed_on` date counts only when it was also started in them, so the date errs late."""
+    days. One without a `completed_on` date counts only when it was also started in them, so the finish date is
+    more likely too late than too early."""
     remaining = len(ids) - completed
     if remaining <= 0:
         return None, "Every concept on this path is completed."
@@ -917,8 +918,9 @@ def _html_subjects(view):
 
 
 def _map_layout(domains):
-    """(each subject's box corner, width, height, each subject's layer, what each builds on). A subject sits one
-    layer below the deepest subject it builds on; a layer is ordered by where the prerequisites sit."""
+    """({subject: (x, y) of its box}, map width, map height, {subject: its layer}, {subject: those it builds on}).
+    A subject sits one layer below the deepest subject it builds on. Within a layer, subjects are ordered by the
+    average position of the subjects they build on."""
     order = [d["domain"] for d in domains]
     prereqs = {d["domain"]: [p for p in d["builds_on"] if p in order and p != d["domain"]] for d in domains}
     layer = {}
@@ -959,8 +961,8 @@ def _map_layout(domains):
 
 
 def _direct_steps(prereqs, layer):
-    """{subject: the subjects an arrow is drawn from}: `prereqs` without each subject that another of the listed
-    ones already builds on. Only steps to a higher row are followed, so a cycle in the data cannot loop here."""
+    """{subject: the subjects it gets an arrow from}. A prerequisite is left out when another prerequisite of the same
+    subject builds on it. Only steps to a layer above are followed, so a cycle in the data cannot loop here."""
     above = {}
 
     def reach(name):
@@ -1063,7 +1065,7 @@ def _map_edge(edge, place):
         bend = (y0 + tip) / 2.0
         path = "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" % (x0, y0, x0, bend, x1, bend, x1, tip)
     else:
-        # Sideways to the lane in the gap below its own layer, straight down, then in to the target.
+        # Sideways to the lane just below the source box, straight down, then across to the target.
         lane = edge["lane"]
         down, up = y0 + MAP_GAP_Y, y1 - MAP_GAP_Y
         bend_out, bend_in = (y0 + down) / 2.0, (up + tip) / 2.0
@@ -1772,7 +1774,7 @@ def _monday(day):
 
 
 def _wrap(text, width, lines):
-    """Split a name into at most `lines` lines of about `width` characters; the last ends in … if cut."""
+    """Split a name into at most `lines` lines of at most `width` characters. A longer line is cut and ends in …"""
     out, line = [], ""
     for word in str(text).split():
         if line and len(line) + 1 + len(word) > width:
@@ -1808,12 +1810,12 @@ def _completed_words(domain):
 
 
 def _n_completed(ids, statuses):
-    """Placed concepts included."""
+    """How many are completed, placed concepts included."""
     return sum(1 for cid in ids if statuses[cid]["status"] == "completed")
 
 
 def _n_placed(ids, statuses):
-    """Completed by placement only: no quiz has checked them yet."""
+    """How many are completed only by placement or a test-out: no quiz has checked them yet."""
     return sum(1 for cid in ids if statuses[cid]["status"] == "completed" and statuses[cid]["unverified"])
 
 

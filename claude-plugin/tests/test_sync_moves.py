@@ -1,8 +1,8 @@
 """Tests of the sync commands other than `sync next` (synccmds.py), and of every move between the ways of
 keeping a record.
 
-Each move is played end to end: the command, then every step it prints, carried out by the tutor of
-tests/sync_driver.py against the stand-in store of tests/sync_fake_store.py.
+Each move is played end to end: the command, then every step it prints, carried out by sync_driver.Tutor
+against the stand-in store.
 """
 
 import copy
@@ -55,9 +55,9 @@ class Tutor(D.Tutor):
 
 
 class Careless(Tutor):
-    """A tutor that slips once during a save. `skip` is the number of the write step, counted from 1,
-    that it reports as made without making it. `repeat` is the number of the write step it makes and
-    then reports twice, so that the step printed in between is never carried out."""
+    """A tutor that slips once during a save, at a write step counted from 1. It reports step `skip` as made
+    without making it. It makes step `repeat` but reports it twice, so that the step printed in between is
+    never carried out."""
 
     def __init__(self, *args, **kwargs):
         self.skip = kwargs.pop("skip", None)
@@ -117,7 +117,7 @@ def exports(home, prefix):
 
 
 def rewrite_history(home):
-    """Write every history line again with other spacing: the same events, but no line the record holds."""
+    """Write every history line again with other spacing: the same events, but no line matches the record's."""
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
             events = [json.loads(raw.decode("utf-8")) for raw in handle if raw.strip()]
@@ -181,7 +181,7 @@ class MovesTest(unittest.TestCase):
         return reader
 
     def link_record(self, tutor, choose=None, expect_ask=None):
-        """`sync link --record`: the load to "ready", then the command again (with the learner's choice
+        """Run `sync link --record`, follow its load to "ready", then run it again (with the learner's choice
         when asked). Returns (the comparison, the last step)."""
         first = synccmds.link(tutor.home, self.fake.slug, record=self.rec, surface="code", now=tutor.now)
         self.assertEqual(first["after_ready"], "sync link --slug %s --record %s" % (self.fake.slug, self.rec))
@@ -522,7 +522,7 @@ class CopyOnComputer(MovesTest):
 class Unlinking(MovesTest):
 
     def unlink_all(self, tutor, keep):
-        """`sync unlink`: the save to "ready" if one is printed, then the command again."""
+        """Run `sync unlink`. If it prints a save, follow that to "ready" and run the command again."""
         out = synccmds.unlink(tutor.home, keep=keep, now=tutor.now)
         if "step" in out:
             self.assertEqual(out["after_ready"], "sync unlink --keep %s" % keep)
@@ -595,7 +595,7 @@ class Unlinking(MovesTest):
         self.assertNotIn("only_here", out)
 
     def assertKeepTheFolder(self, out):
-        """The words of an unlink that could not vouch for the shared record."""
+        """Check the reply of an unlink that could not confirm what the shared record holds."""
         self.assertIsNone(out["lacking"])
         self.assertNotIn("holds everything", out["say"])
         self.assertNotIn("or delete", out["say"])
@@ -756,7 +756,7 @@ class BringingBack(MovesTest):
         self.note_and_save(self.computer, "Only in the record.", self.at(5))
         zip_path = os.path.join(self.tmp, "ada-export.zip")
         transfer.export_zip(twin, zip_path, now=self.at(6))
-        # An import counts as no study.
+        # An import does not count as study.
         fresh = D.new_learner(os.path.join(self.tmp, "Imported"), "Ada", self.at(7))
         imported = transfer.import_zip(fresh, zip_path, now=self.at(7), cur=D.CUR)
         D.stamp(fresh, imported["dirty"][-2:], self.at(7))
@@ -868,7 +868,7 @@ class BringingBack(MovesTest):
         return home, tutor
 
     def sitting_file_of(self, home, text, when):
-        """A note the folder's shared record lacks, in a sitting file kept outside the folder."""
+        """Record a note that the shared record lacks. Returns a sitting file with it, kept outside the folder."""
         D.note(home, text, when)
         out = synccmds.sitting_file(home, now=when + timedelta(minutes=1))
         self.assertEqual(out["kind"], "sitting")
@@ -1127,8 +1127,8 @@ class Verifying(MovesTest):
 # --- work recorded into a part this device does not hold ---------------------------------------------------
 
 class HistoryNotUploaded(MovesTest):
-    """A history week that fails its check on load is marked not held, and saves leave that part of the
-    record as it is, so what this device records into that week reaches no other device."""
+    """A history week that fails its check on load is marked not held. Saves then leave that part of the
+    record as it is, so what this device records in that week reaches no other device."""
 
     def week(self):
         """(key, store path, document) of the newest history week of Ada's record."""
@@ -1483,7 +1483,7 @@ class SeveralCalls(MovesTest):
         return Careless(self.fake, self.fake.default, home=self.home, now=self.at(4), **slips)
 
     def save_then_check(self, tutor, name):
-        """The save to "ready", then the check the ready step asks for."""
+        """Follow a save to "ready", then run the check it asks for. Returns the check's last step."""
         last = tutor.next()
         self.assertEqual(last["step"], "ready", tutor.steps[-3:])
         self.assertGreater(tutor.printed, 3)

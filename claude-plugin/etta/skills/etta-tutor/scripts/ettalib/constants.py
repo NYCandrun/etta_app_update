@@ -81,13 +81,13 @@ QUIZ_MIX = {
     "testout": {"at_level": 4, "above": 3, "below": 1, "transfer": 2},
     "check": {"at_level": 4, "below": 1, "transfer": CHECK_TRANSFER_MAX},
 }
-REVIEW_TRANSFER = 1         # questions in a new setting
-PRACTICE_TRANSFER = 1       # the same, in a retry that cannot complete the concept
+REVIEW_TRANSFER = 1         # transfer questions (a new setting) in a review
+PRACTICE_TRANSFER = 1       # the same, in a retry that cannot complete the concept (the most where any pass does)
 QUIZ_IDS_KEPT = 6           # per concept, for the fresh-questions check
 RECENT_TRANSFER_QUIZZES = 3     # quizzes a brief reads for recent transfer settings, besides the last test-out
 CAPSTONE_TESTOUT_MODULE_SHARE = 0.5     # below this share of the modules in reach, a capstone's test-out warns
 WARM_START_TESTOUT_SHARE = 0.6  # a failed test-out with this share right starts the concept at the middle band
-HARD_EASE = 2.0             # under this ease, reviews pitch one band down
+HARD_EASE = 2.0             # under this ease, review and retry questions are one band easier
 CHECKS_PER_SESSION = 1      # placed prerequisites checked per local day
 MIXED_MIN_DUE = 3
 MIXED_MAX_CONCEPTS = 4
@@ -121,7 +121,7 @@ NEW_PER_SESSION_RANGE = (1, 10)
 DAYS_PER_WEEK_DEFAULT = 4
 DAYS_PER_WEEK_RANGE = (1, 7)
 UTC_OFFSET_RANGE = (-720, 840)      # minutes east of UTC
-# what the plan counts for each kind of item
+# minutes the plan counts for each kind of item
 REVIEW_MINUTES = 6
 REFRESH_MINUTES = 10        # a review whose last quiz was not a pass
 RELEARN_MINUTES = 15        # mastery below BAND_LOW
@@ -130,12 +130,12 @@ QUIZ_MINUTES = 10           # the lesson is done, only the quiz remains
 TESTOUT_MINUTES = {"capstone": 15, "concept": 10}
 CATCHUP_AWAY_DAYS = 10      # over a week, so that a weekly learner a day or two late is not in catch-up
 THROTTLE_HELD_MASTERY = 0.75    # a concept last passed at this mastery does not hold back new material
-# Although weak concepts hold new material back, one new concept is offered when no lesson was started or
-# finished in WEEKLY_NEW_AFTER_DAYS days and enough of the quizzes taken in them were passed.
+# Weak concepts hold new material back. One new concept is still offered when no lesson was started or finished in
+# the last WEEKLY_NEW_AFTER_DAYS days and enough of the quizzes taken in those days were passed.
 WEEKLY_NEW_AFTER_DAYS = 7
 WEEKLY_NEW_PASS_SHARE = 0.65
 WEEKLY_NEW_MIN_QUIZZES = 3
-# full: the whole curriculum; direct: only what the target rests on; jump: the target's own topics, ready or not
+# full: the whole curriculum; direct: only what the target needs; jump: the target's own topics, ready or not
 ROUTES = ("full", "direct", "jump")
 ROUTE_DEFAULT = "full"
 BREAK_AFTER_MINUTES = 60    # study in one day
@@ -218,8 +218,8 @@ DOMAIN_ORDER = (
 )
 
 # --- the shared learner record and the export ----------------------------------
-SYNC_FORMAT = 1                     # of every head and slot; a reader refuses a higher one
-PACKED_HEAD_FORMAT = 2              # of a head too long for one document, stored with its "parts" packed
+SYNC_FORMAT = 1                     # format number of slots and unpacked heads; a reader refuses unknown numbers
+PACKED_HEAD_FORMAT = 2              # that of a head too long for one document, stored with its "parts" packed
 SLICE_MAX_BYTES = 250000            # one slot document, as it is sent
 # the store's own limits, for one document, one write call and one artifact
 STORE_DOCUMENT_MAX_BYTES = 262144
@@ -231,7 +231,7 @@ CALL_BUDGET_DOCUMENTS = 49          # the most the engine puts in one write call
 CALL_BUDGET_BYTES = 900 * 1024
 STORE_IN_FILTER_MAX_VALUES = 30     # the store's limit for one "in" filter
 HEAD_CHAIN_LENGTH = 30              # earlier heads the head lists, so a device can find the newest one it shares
-KEPT_CORES = 7                      # recent study days whose core the head keeps; a fresh copy's backups/
+KEPT_CORES = 7                      # earlier study days whose core the head keeps; a whole load puts them in backups/
 HEAD_WARN_BYTES = 160000            # `sync status` warns from these sizes on
 STORE_WARN_BYTES = 80000000
 STORE_WARN_DOCUMENTS = 20000
@@ -249,6 +249,6 @@ EXPORT_WARN_BYTES = 25000000        # above this the reply says the export may n
 CHAT_ATTACHMENT_MAX_BYTES = 30000000
 IMPORT_FILE_MAX_BYTES = 64000000
 IMPORT_TOTAL_MAX_BYTES = 2000000000
-SYNC_SAVE_ATTEMPTS = 3              # on one base head; refusals for size do not count
+SYNC_SAVE_ATTEMPTS = 3              # tries at a save on one base head; refusals for size do not count
 ASIDE_CLOCK_ALLOWANCE_SECONDS = 600     # clock difference allowed between two devices when files are set aside
 WHOLE_EXPORT_OFFER_DAYS = 30        # `sync status` offers a download of the whole record this often

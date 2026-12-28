@@ -124,7 +124,7 @@ class SetAsideCase(unittest.TestCase):
         return os.path.lexists(os.path.join(self.home, syncids.SYNC_DIR))
 
     def unlink_to_the_end(self, minutes=4):
-        """`sync unlink --keep folder` as the tutor runs it. The store refuses the save it begins, the steps
+        """Run `sync unlink --keep folder` as the tutor does: the store refuses the save it begins, the steps
         are followed to "ready", and the command is run again."""
         out = synccmds.unlink(self.home, keep=synccmds.KEEP_FOLDER, now=at(minutes))
         for _ in range(6):
@@ -434,7 +434,7 @@ class NeverLinked(unittest.TestCase):
         self.assertEqual(snapshot(self.home), before)
 
     def test_sync_state_that_holds_no_work_is_removed_with_the_same_reply(self):
-        """Here an empty aside/ and a step note."""
+        """The sync state here is an empty aside/ and a step.json."""
         os.makedirs(syncstate.aside_root(self.home))
         with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.STEP_FILE), "w") as handle:
             handle.write("{}")

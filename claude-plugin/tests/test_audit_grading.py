@@ -398,7 +398,7 @@ class UndefinedArithmetic(unittest.TestCase):
         self.assertEqual(compare("1/0", "0"), "uncertain")
 
     def test_the_port_of_the_app_still_follows_floating_point(self):
-        # `evaluate` follows floating point unless it is asked for finite steps, which is what grading reads.
+        # `evaluate` follows floating point by default. Grading asks it for finite steps.
         self.assertEqual(mathq.evaluate("1/(1/0)"), 0.0)
         self.assertIsNone(mathq.evaluate("1/(1/0)", finite_steps=True))
         self.assertEqual(mathq.evaluate("1/(1/2)", finite_steps=True), 2.0)
@@ -663,7 +663,7 @@ class OneEntryPerQuestion(SheetCase):
                                   '{"q8": {"basis": "regrade", "score": 0.3}, "q8": {"basis": "regrade", "score": 1}}',
                                   first["quiz_id"])
         self.assertIn('the key "q8" more than once', reply["message"])
-        # A quiz file, at any depth, and a file of the learner's words.
+        # The same goes for a quiz file, at any depth, and for a file of the learner's words.
         quiz = json.dumps(standard_quiz("B")).replace('"difficulty": 2', '"difficulty": 2, "difficulty": 5', 1)
         reply = self.refused("E_BAD_FILE", "quiz", "new", FIRST, "--kind", "review", "--file",
                              self.write("quiz.json", quiz), now=at(9))
@@ -784,8 +784,8 @@ def record_of(question, answer, verdict, overridden=False, pattern=None, sent=No
 
 
 class Replay(SheetCase):
-    """quizlog.first_judgments gives the judgments the tutor sent, from the record's log, if they give the record's
-    first results again under the current checker. Otherwise it gives None, and the quiz is not carried."""
+    """quizlog.first_judgments returns the judgments from the record's log if grading with them under the current
+    checker gives the record's first results again. Otherwise it returns None, and the quiz is not carried."""
 
     def assertCarried(self, record, expected):
         rebuilt = quizlog.first_judgments(record)
@@ -856,7 +856,7 @@ class Replay(SheetCase):
         # The key marked it wrong then, and the checker now leaves it to the tutor: nobody sent a verdict.
         self.assertNotCarried(record_of(typed_back, "(3*4+2^3)", "incorrect"))
         self.assertNotCarried(record_of(fill("30 plus 4?", "34"), "3 4", "incorrect"))
-        # A written answer is never the key's to credit, and a blank is nobody's.
+        # The key never credits a written answer, and nothing credits a blank.
         self.assertNotCarried(record_of(written("Explain why 3*4+2^3 is 20."), "Powers come first.", "correct"))
         self.assertNotCarried(record_of(typed_back, "", "correct"))
         # The tutor credited it then, and the checker now marks it wrong: the verdict that was sent is no override.

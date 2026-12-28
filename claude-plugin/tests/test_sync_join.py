@@ -1,5 +1,5 @@
-"""Joining a folder that has history to a shared record that has history (syncjoin.py), tested on folders
-without a store.
+"""Tests for syncjoin.py, on folders without a store: joining a folder that has history to a shared record
+that has history.
 
 Two copies of one learner's folder stand for a computer and the shared record. Every file a command writes is
 given the command's time, so modification times agree with the history.
@@ -787,7 +787,7 @@ class JoinTest(JoinCase):
     def test_a_file_the_copy_cannot_hold_is_kept_and_named(self):
         self.study_on_computer()
         self.study_on_record()
-        # An export leaves out a learner's file named like its own list of contents, so it cannot be copied first.
+        # An export leaves out a file named like its own manifest, so no copy of this one can be made first.
         self.computer.write(transfer.MANIFEST_NAME, "{}\n", at(85))
         self.stage()
         out = self.join(syncjoin.KEEP_SHARED)
@@ -1001,8 +1001,8 @@ def history_line(home, seq):
 
 
 def rewrite_history(home):
-    """Write every history line again with other spacing: the same events, but no line the other copy
-    holds."""
+    """Write every history line again with other spacing: the same events, but no line matches the other
+    copy's."""
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
             events = [json.loads(raw.decode("utf-8")) for raw in handle if raw.strip()]

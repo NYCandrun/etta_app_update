@@ -1,7 +1,7 @@
 """An in-process stand-in for the artifact database, for the shared-record tests.
 
-It imports nothing from Etta: the engine is tested against it, so it must not borrow the engine's idea of
-the store. Its limits are the real store's, written out here.
+It imports nothing from Etta, so that a mistake in the engine cannot hide in the store it is tested against.
+Its limits are the real store's, written out here.
 
     store = FakeStore()                                  one artifact; store.default is a computer's tools
     phone = store.surface("phone", call_documents=10)    another device on the same documents
@@ -100,8 +100,8 @@ WRITE_TOOLS = ("db_write_files", "db_write")
 
 
 class StoreRefused(Exception):
-    """The store answered with an error. Nothing of the call was written, except on a surface
-    whose calls are not whole, where `written` lists what was."""
+    """The store answered with an error. Nothing was written, unless the surface has whole_call=False:
+    then `written` lists what was."""
 
     def __init__(self, kind, message, written=()):
         Exception.__init__(self, message)
@@ -375,7 +375,7 @@ class FakeStore(object):
         return {"version": doc.version, "updatedAt": doc.updated, "data": json.loads(doc.text)}
 
     def put_document(self, path, data, version=None):
-        """Write a document past every check, to seed a store or to damage one."""
+        """Write a document without the checks a tool call meets, to seed a store or to damage one."""
         _check_document_path(path)
         old = self._docs.get(path)
         if version is None:
@@ -560,7 +560,7 @@ class Surface(object):
         self._faults = [fault for fault in self._faults if fault["kind"] != "stop"]
 
     def lose_reply(self, on="write", after=0, applied=True):
-        """The matching call is made (applied=False: it never arrives), and its reply is lost."""
+        """Lose the reply to the matching call. The store still makes the call, unless applied=False."""
         self._faults.append({"kind": "lose", "on": on, "after": after, "times": 1, "applied": applied})
 
     def stale_reads(self, reads=1, writes_behind=1, after=0):
@@ -609,8 +609,8 @@ class Surface(object):
     # --- the tools -----------------------------------------------------------------------------
 
     def call(self, tool, args):
-        """A tool called with its arguments exactly as printed: unknown arguments, missing ones and
-        nulls are refused, as the tool's schema would."""
+        """Call a tool with a printed step's arguments. Unknown, missing and null arguments are refused, as
+        the tool's schema does."""
         name = tool_name(tool)
         try:
             if name not in TOOL_ARGUMENTS:
@@ -956,8 +956,8 @@ class Surface(object):
         return data
 
     def _write(self, tool, fired, requests, key, level):
-        """A write call, in the order a real one meets its checks: the tool's own checks before it
-        sends anything, then the store's rate limit, the retry key, and the store's own checks."""
+        """Make a write call, with the checks in the real order: the tool's own before anything is sent,
+        then the store's rate limit, the retry key, and the store's other checks."""
         paths = [path for _, path, _, _ in requests]
         store = self.store
         ignored = None
@@ -1022,8 +1022,8 @@ class Surface(object):
         return self._finish(tool, fired, paths, reply, key=key, ignored=ignored)
 
     def _apply(self, requests, level):
-        """Make a call's writes: all of them or none, or, on a surface whose calls are not whole,
-        one at a time up to the first that is refused (the refusal then lists what was written)."""
+        """Make all of a call's writes or none. With whole_call=False, make them one at a time up to the
+        first refused; the refusal then lists what was written."""
         if self.whole_call or len(requests) == 1:
             return self._apply_together(requests, level)
         written = []
@@ -1121,7 +1121,7 @@ class Surface(object):
                 raise StoreRefused(fault["refusal"], INJECTED_MESSAGES[fault["refusal"]])
 
     def _lost_on_the_way(self, tool, fired, paths):
-        """A read injected with lose_reply(applied=False): it never reaches the store."""
+        """Raise ReplyLost for a read injected with lose_reply(applied=False): it never reaches the store."""
         for fault in fired:
             if fault["kind"] == "lose" and not fault["applied"]:
                 self._log(tool, "lost before arriving", paths, None)

@@ -1,4 +1,7 @@
-"""Identifiers of the shared learner record, and the names of its paths and of the files in .etta-sync/.
+"""The ids of the shared learner record, its paths in the store, and the names of the files in .etta-sync/.
+
+The record is a set of parts (groups of files, each under a part key), each stored in one or more slots (documents),
+and a head, the document that lists the parts and their slots.
 
 Check text read from the store or from a file with is_record_id, is_slot_id or part_id_key before using it.
 """
@@ -35,7 +38,7 @@ LARGEST_EXACT_INTEGER = 2 ** 53
 # --- record ids -------------------------------------------------------------------------------
 
 def record_id(created_at):
-    """Made from the state's created_at alone, so every device of one learner aims at the same record."""
+    """A learner's record id, made only from the state's created_at, so that all their devices get the same one."""
     if not isinstance(created_at, str) or not created_at:
         raise ValueError("a record id is made from the state's created_at text, not %r" % (created_at,))
     digest = hashlib.sha256(created_at.encode("utf-8")).digest()
@@ -87,7 +90,7 @@ def part_id_key(part_id):
 # --- the head's tip and checksum --------------------------------------------------------------
 
 def tip_hash(line):
-    """The SHA-256 (hex) of one history line, with or without its line ending."""
+    """The SHA-256 (hex) of one history line, leaving out its line ending if it has one."""
     if isinstance(line, str):
         data = line.encode("utf-8")
     elif isinstance(line, (bytes, bytearray)):
@@ -105,8 +108,8 @@ HEAD_CHECKSUM_FIELD = "checksum"
 
 
 def canonical_json(value):
-    """The text a head's checksum is taken over. A whole number the store gives back as 3.0 is written as 3; a
-    fraction, or a number too large for a double, raises ValueError."""
+    """The JSON text a head's checksum is computed from. A whole number the store gives back as 3.0 is written as 3.
+    A fraction, or a number too large for the store to hold exactly, raises ValueError."""
     return json.dumps(_canonical(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                       allow_nan=False)
 
@@ -144,7 +147,7 @@ def _canonical(value):
 
 # --- the store's paths ----------------------------------------------------------------------------
 
-STORE_ROOT = "etta"             # its documents are the learners' directory entries
+STORE_ROOT = "etta"             # holds each learner's directory entry
 PARTS_COLLECTION = "p"          # etta/<record id>/p holds the head and the slots
 HEAD_NAME = "head"
 
@@ -175,16 +178,16 @@ def _checked_record_id(rec):
 
 # --- the names inside .etta-sync/ -----------------------------------------------------------------
 
-SYNC_DIR = partkeys.SYNC_DIR    # never carried or exported
-LINK_FILE = "link.json"         # the artifact, record, learner and device, and learned limits
-BASE_FILE = "base.json"         # the head this folder last loaded or confirmed, and what it does not hold
-INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each carried file at the base
-STEP_FILE = "step.json"         # where `sync next` is
+SYNC_DIR = partkeys.SYNC_DIR    # never saved to the shared record or exported
+LINK_FILE = "link.json"         # the artifact, record, learner and device, and the call limit learned from refusals
+BASE_FILE = "base.json"         # the head this folder last loaded or saved (its "base"), and the parts it does not hold
+INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each file of the record, as of the base
+STEP_FILE = "step.json"         # the progress of `sync next`
 OUT_DIR = "out"                 # the documents of the pending save
 PLAN_FILE = "plan.json"         # in out/
 RECORD_PAGE_FILE = "record-page.html"   # in out/
 INCOMING_DIR = "incoming"       # a loaded record not yet moved into place
-ASIDE_DIR = "aside"             # aside/<time>/: a sitting set aside for replay
+ASIDE_DIR = "aside"             # aside/<time>/: a sitting's work, set aside to be replayed on a newer record
 REPLAY_FILE = "replay.json"     # in aside/<time>/: the replay's progress
 
 LINK_PATH = SYNC_DIR + "/" + LINK_FILE

@@ -135,8 +135,8 @@ class MarksAtFirstGradingTest(ReplayedResultCase):
         self.assertEqual(unmarked.get("attempts"), 0, "the other device never took this quiz")
 
     def test_marks_from_the_first_grading_and_from_a_later_amendment_are_each_put_back_once(self):
-        # q9 is left out at first grading and marked as no new setting later, q10 the other way round, and q2 is
-        # raised by a correction.
+        # The first grading leaves out q9 as a repeat and marks q10 "not_transfer". The amendment gives each of them
+        # the other mark, and corrects q2.
         quiz_id = self.sit(at(40), STANDARD, "standard", wrong=("q2",),
                            marks={"q9": {"set_aside": "repeat"}, "q10": {"not_transfer": True}})
         self.mine.amend(at(45), quiz_id, {"q9": {"basis": "not_transfer"}, "q10": {"basis": "repeat"},

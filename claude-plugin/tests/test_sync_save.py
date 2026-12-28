@@ -1,7 +1,7 @@
 """Tests for saving a linked folder to the shared learner record (syncsave.py).
 
-Real Etta folders are saved to the stand-in store of tests/sync_fake_store.py: each step printed is
-carried out exactly as printed, and its reply goes back to syncsave.
+Real Etta folders are saved to the stand-in store. Each step is carried out exactly as printed, and its
+reply goes back to syncsave.
 """
 
 import copy
@@ -798,7 +798,7 @@ class Refusals(SaveTest):
     def test_in_a_chat_a_save_that_cannot_be_made_offers_the_sitting_file(self):
         sandbox = os.path.join(self.tmp, "sandbox")
         os.makedirs(syncstate.records_root(sandbox))
-        copy = syncstate.working_copy(sandbox, self.rec)
+        copy = os.path.join(syncstate.records_root(sandbox), self.rec)
         shutil.copytree(self.home, copy)
         self.link(copy, "phone chat")
         self.surface.refuse("quota")
@@ -1168,9 +1168,9 @@ class Words(SaveTest):
 
 # --- every state by every reply ----------------------------------------------------------------------------
 
-# In each table the first row whose cells all fit decides. "any" fits everything, and the name of a group
-# (REPLY_GROUPS, HEAD_GROUPS) fits each of its members. The tests go through every combination of the
-# columns' values, and one that no row fits fails.
+# In each table, the first row whose cells all match gives the answer. "any" matches everything, and the name
+# of a group (REPLY_GROUPS, HEAD_GROUPS) matches each of its members. The tests try every combination of the
+# columns' values, and fail on one that no row matches.
 
 REPLY_TABLE = """
   the save in out/            first save  the reply                      what follows
@@ -1351,8 +1351,8 @@ class EveryStateByEveryReply(SaveTest):
         return self.states[key][0]
 
     def planned(self, first, documents=None):
-        """Plan this sitting's save: a record's first or a later one, split `documents` a call when given.
-        Returns plan.json."""
+        """Plan this sitting's save, the record's first (`first`) or a later one, with at most `documents`
+        documents a call when given. Returns plan.json."""
         self.put_back(self.kept[first])
         if documents is not None:
             syncstate.set_call_limit(self.home, {"documents": documents})
@@ -1616,8 +1616,9 @@ class EveryStateByEveryReply(SaveTest):
         return self.state_now(HEAD_STATES) == state
 
     def bring_for_head(self, state, why, first, tries):
-        """Bring the folder to where a read of the head is awaited for `why`; with TRIES_USED_UP, after as
-        many unmoved heads as leave no try. False when the state never has its head read for that reason."""
+        """Bring the folder to where it waits for a read of the head for `why`. With TRIES_USED_UP, the head has
+        been read unmoved so often that no try is left. False when the state never has its head read for that
+        reason."""
         self.planned(first, 1)
         if state in (NO_SAVE, UNREADABLE):
             return True
@@ -1636,7 +1637,7 @@ class EveryStateByEveryReply(SaveTest):
         for state, why, first, head, tries in itertools.product(HEAD_STATES, syncsave.WHYS, FIRST_SAVE, HEADS, TRIES):
             key = (state, why, first, head, tries)
             follows = self.row(rows, key, HEAD_GROUPS)
-            # Without a readable plan there is no reason and no count of tries: one settling stands for all.
+            # Without a readable plan there is no reason and no count of tries, so settling once covers them all.
             once = (state, first, head) if state in (NO_SAVE, UNREADABLE) else key
             if once not in decided:
                 decided[once] = self.decide(*key)

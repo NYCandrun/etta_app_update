@@ -20,7 +20,7 @@ class AmendCase(QuizCase):
 
 
 class KeyError_(AmendCase):
-    """Eight of ten, one of the misses a transfer question: 0.725, under the gate."""
+    """The quiz is 8 of 10 with one transfer question missed: mastery 0.725, under the gate."""
 
     def setUp(self):
         super().setUp()
@@ -511,7 +511,7 @@ class AmendWrittenAnswers(AmendCase):
 class AmendLowering(AmendCase):
 
     def test_a_repeat_is_left_out_and_mastery_is_worked_out_again(self):
-        first = self.sit(wrong=("q1", "q10"))                              # 0.725
+        first = self.sit(wrong=("q1", "q10"))                              # mastery 0.725
         reply = self.amend(first["quiz_id"], {"q3": {"basis": "repeat"}})
         self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
         self.assertIs(reply["passed"], False)
@@ -532,7 +532,7 @@ class AmendLowering(AmendCase):
         self.assertEqual(self.saved(), before)
 
     def test_a_wrong_key_that_credited_a_wrong_answer_is_left_out_afterward(self):
-        first = self.sit(wrong=("q1", "q10"))                              # 0.725
+        first = self.sit(wrong=("q1", "q10"))                              # mastery 0.725
         before_xp = self.xp()
         reply = self.amend(first["quiz_id"], {"q3": {"basis": "invalid",
                                                      "feedback": "My key was wrong: the answer is 11."}})
@@ -698,7 +698,7 @@ class AmendLowering(AmendCase):
                                                   "so mastery fell from 93% to 90%.")
 
     def test_not_in_a_new_setting_is_worked_out_again_from_before_the_quiz(self):
-        first = self.sit(wrong=("q1",))                                    # 0.925
+        first = self.sit(wrong=("q1",))                                    # mastery 0.925
         self.assertEqual(self.row()["window"], [0] + [1] * 7 + [3, 3])
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
         row = self.row()

@@ -54,7 +54,7 @@ def _trig(fn):
 
     def settled(v):
         y, dust = safe(v), TRIG_DUST * abs(v)
-        if dust > 1:    # all rounding: the wave is far too fast to draw, and chart._too_fast must see it
+        if dust > 1:    # all rounding: left as it is, so that chart._too_fast sees a wave too fast to draw
             return y
         return 0.0 if abs(y) < dust else INF if abs(y) * dust > 1 else y
     return settled
@@ -200,7 +200,7 @@ def _number_end(src, start):
             i += 1
         else:
             break
-    # With no digits after the "e", it is read next as the constant e.
+    # An exponent (1e5). An "e" with no digits after it is left to be read as the constant e.
     if i < n and src[i] in "eE":
         j = i + 1
         if j < n and src[j] in "+-":
@@ -307,7 +307,7 @@ class _Parser:
         return left
 
     def take_signs(self):
-        """Read a run of leading signs; True when they come to a minus (---x is -x)."""
+        """Read a run of leading signs. True when together they make a minus (---x is -x)."""
         negative = False
         while self.peek() in _SIGNS:
             if self.take()[1] == "-":

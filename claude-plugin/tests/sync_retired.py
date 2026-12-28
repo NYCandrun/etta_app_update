@@ -1,7 +1,7 @@
 """Test helpers on top of the sync engine: split documents into calls, unpack a whole packed record, list
 adoptable strays.
 
-The order plan_calls puts documents in is this file's own; the engine's is syncpack.plan_save's.
+plan_calls orders the documents in its own way; the engine's order is in syncpack.plan_save.
 """
 
 import sys

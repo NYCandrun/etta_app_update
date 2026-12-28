@@ -78,8 +78,8 @@ class AuditCase(QuizCase):
 # --- a passed test-out on a capstone left for later keeps the sitting ----------------------
 
 class CapstoneLeftForLater(AuditCase):
-    """The shipped curriculum's thermodynamics capstone rests on quantum mechanics, so a pass on its test-out
-    credits neither it nor the topics that wait with it."""
+    """The shipped curriculum's thermodynamics capstone needs quantum mechanics, so a pass on its test-out credits
+    neither the capstone nor the topics that wait with it."""
 
     cur = curriculum.default()
 

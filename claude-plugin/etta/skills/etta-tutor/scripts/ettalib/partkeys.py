@@ -18,7 +18,7 @@ CHARTS = "charts"
 VIEWS = "views"
 ARCHIVE = "archive"
 OTHER = "other"
-LOOSE = "loose"                 # part_key never gives it, but such a part can be unpacked
+LOOSE = "loose"                 # reserved: part_key never returns it, but a part with this key can be unpacked
 LOG = "log"                     # log, quiz and report keys are dated: log-YYYY-MM-<week of the month>
 QUIZ = "quiz"
 REPORT = "report"
@@ -125,7 +125,7 @@ def week_of_month(day):
 
 
 def dated_key(kind, day):
-    """Such as "quiz-2026-12-3" for December 20."""
+    """The key of a dated part, such as "quiz-2026-12-3" for quizzes of December 20, 2026."""
     if kind not in (LOG, QUIZ, REPORT):
         raise ValueError("a dated key is log, quiz or report, not %r" % (kind,))
     return "%s-%04d-%02d-%d" % (kind, day.year, day.month, week_of_month(day.day))
@@ -191,7 +191,7 @@ def _top_reason(lower_name):
 
 
 def _folder_reason(lower_folders):
-    """The reason nothing inside these folders (outermost first) is carried, or None."""
+    """Why nothing inside these folders (outermost first) is carried, or None when it may be."""
     if not lower_folders:
         return None
     reason = _top_reason(lower_folders[0])
@@ -310,7 +310,8 @@ def choose(files):
 
 
 def _size_limit_reason(key, size, other_bytes):
-    """The reason, or None. `other_bytes` is the total of the `other` files carried so far."""
+    """Which size limit leaves this file out, in words, or None. `other_bytes` is the total of the `other` files carried
+    so far."""
     if key.startswith(PROJECT_PREFIX) and size > C.PROJECT_FILE_MAX_BYTES:
         return REASON_PROJECT_FILE_TOO_LARGE
     if key != OTHER:

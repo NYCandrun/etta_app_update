@@ -44,7 +44,7 @@ CONCEPT_FIELDS = ("id", "title", "prerequisites", "learning_objectives",
                   "error_patterns", "difficulty_tier")
 CONCEPT_OPTIONAL = ("kind",)
 PROJECT_FIELDS = ("id", "title", "description", "required_concepts", "learning_objectives")
-# An author's remark, which the build leaves out. Any other name the format does not know stops the build.
+# Fields for an author's remarks, which the build leaves out. Any other unknown field stops the build.
 SOURCE_ONLY_FIELDS = ("notes",)
 
 OBJECTIVES_PER_CONCEPT = 3
@@ -52,9 +52,9 @@ MIN_ERROR_PATTERNS = 3
 ERROR_PATTERN_NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
 
 # The placement quiz asks one question per probe. Passing a ladder step (and every step before it)
-# seeds its modules, the probe and everything the probe depends on. A side probe counts once the
-# ladder reached its min_rung, and seeds the same way. "except" lists concepts inside the modules
-# that the probe gives no evidence for.
+# seeds (marks as known) its modules, the probe and everything the probe depends on. A side probe
+# counts once the ladder has reached its min_rung, and seeds the same way. "except" lists concepts inside
+# the modules that the probe gives no evidence for.
 PLACEMENT = {
     "ladder": [
         {"probe": "alg_010", "seed_modules": ["alg_m01", "alg_m02"]},
@@ -66,9 +66,10 @@ PLACEMENT = {
         {"probe": "alg_051", "seed_modules": ["alg_m10", "alg_m11"], "except": ["alg_057"]},
     ],
     "side": [
-        # Piecewise functions sit on top of algebra's Functions module.
+        # Piecewise functions build on algebra's Functions module.
         {"probe": "precalc_001", "min_rung": 3, "seed_modules": ["alg_m12"]},
-        # Seeds no module: it vouches for the Pythagorean theorem (a prerequisite), not for distance.
+        # Seeds no module: it is evidence for the Pythagorean theorem (a prerequisite), but not for the
+        # distance formula in the same module.
         {"probe": "trig_007", "min_rung": 2},
     ],
 }
@@ -322,8 +323,8 @@ def _closure_problems(label, own, reason, seeded, neither, graph, skip_missing=(
 
 
 def placement_problems(placement, index):
-    """Reasons the placement table does not fit this curriculum. What a step seeds, together with the
-    ladder steps it comes after, must hold every prerequisite of its concepts."""
+    """Reasons the placement table does not fit this curriculum. The concepts seeded by a step and by
+    the ladder steps before it must include every prerequisite of those concepts."""
     graph = _Graph(index)
     problems = []
     try:

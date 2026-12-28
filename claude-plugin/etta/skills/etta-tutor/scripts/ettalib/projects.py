@@ -46,8 +46,9 @@ STAYS = "the project stays passed, with %d as its best score"
 
 def listing(state, cur, today, home=None):
     """Every project with its status for this learner, in curriculum order. One whose brief is in the folder
-    `home` stays "available" when a required concept slips. `missing` names the first few required concepts not
-    completed, `n_missing` counts them all, and `n_to_learn` adds the prerequisites under them not held yet."""
+    `home` stays "available" even when a required concept is no longer completed. `missing` names the first few
+    required concepts not completed, `n_missing` counts them all, and `n_to_learn` adds the prerequisites under
+    them not held yet."""
     records = _records(state)
     entries = cur.projects()
     required = []
@@ -174,8 +175,8 @@ def _brief_text(cur, project, required, folder, today):
 # --- recording an evaluation ------------------------------------------------------------
 
 def record(home, state, cur, pid, result, now):
-    """Save the tutor's evaluation of a project submission. A result already recorded is answered with that review
-    ("already_recorded"). A locked project is accepted here: `brief` refuses it, before the work is done."""
+    """Save the tutor's evaluation of a project submission. The newest result sent again records nothing and returns
+    that review ("already_recorded"). A locked project is accepted: `brief` refuses it, before the work is done."""
     from . import gamify
 
     project = cur.project(pid)
@@ -240,7 +241,7 @@ def record(home, state, cur, pid, result, now):
     try:
         saved = store.commit(home, state, "project_record", payload, now)
     except EttaError:
-        # Once its history line is written the review is recorded, although the save failed, and keeps its files.
+        # Once its history line is written, the review counts as recorded although the save failed: keep its files.
         if not _in_history(home, pid, evaluation_name):
             _take_back(home, [feedback_path, evaluation_path])
         raise
@@ -262,7 +263,7 @@ def record(home, state, cur, pid, result, now):
 
 
 def _same_as_newest(home, pid, previous, result):
-    """The newest review's feedback file name when `result` (checked) is that review's own, sent again; else None.
+    """The newest review's feedback file name when `result` (already checked) is the same as that review's, else None.
     An entry without a digest (saved by 1.15) is compared with its evaluation file."""
     if store.replaying() is not None:       # the same result from another device is that device's own review
         return None
@@ -336,7 +337,7 @@ def _cut_warning(cut):
 
 def _free_stem(home, pid, previous, date, attempt):
     """The date, or "<date>-<number>" when that is taken, for the names of this review's files. The journal and the
-    folder are both checked: a date can come round again after a change of time zone, and a folder can hold
+    folder are both checked: a date can repeat after a change of time zone, and a folder can hold
     reviews that an older copy of the record does not know."""
     folder = os.path.join(home, PROJECTS_DIR, pid)
     named = set(entry.get("feedback") for entry in previous.get("submissions") or []
@@ -511,7 +512,7 @@ def _checked_lists(result, problems):
     # File names only, never where they sit on the learner's computer.
     files = _lines([os.path.basename(name.replace("\\", "/").rstrip("/")) for name in lists["files"]],
                    FILE_NAME_MAX_CHARS)
-    # Refused, not cut: what the learner reads must be all that was said.
+    # A list that is too long is refused, not cut, so that the learner reads all of it.
     for key, items in (("strengths", strengths), ("improvements", improvements), ("files", files)):
         if len(items) > LIST_MAX_ITEMS:
             problems.append(_too_many(key, len(items)))

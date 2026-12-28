@@ -11,9 +11,9 @@ ALLOWED = ("labelledby", "mathsf", "mathscr", "square kilometre array",
            "cubic kilometre neutrino telescope", "encyclopaedia britannica", "fibre channel",
            "theory of colours")
 
-# (British pattern, the American form). Matched without regard to case, anywhere in a word, so a
-# pattern must be one that no American word holds: "diall" is inside "radially". Lower case only
-# (?-i:...) where the word is also part of a name, as in "Sydney Harbour".
+# (British pattern, the American form). Matched without regard to case, anywhere in a word, so a pattern
+# must be one that no American word holds: "diall" is inside "radially". (?-i:...) matches lower case only,
+# for a word that is also part of names, as in "Sydney Harbour".
 SPELLING = [
     (r"(?-i:catalogue)", "catalog"),
     # Not before "s": "analyses" and "paralyses" are American plurals.
@@ -83,7 +83,7 @@ HOUSE_WORDING = [
     (r"working on paper( is| was)? welcome", "work on paper"),
 ]
 
-# Words that count in lower case only above. At the start of a sentence they count when a lower-case
+# SPELLING finds these words in lower case only. At the start of a sentence they count too when a lower-case
 # word follows: "Centre of mass", not "Centre Pompidou".
 SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
                   "Programme": "Program", "Sulphur": "Sulfur", "Catalogue": "Catalog",
@@ -200,8 +200,8 @@ def _word_around(line, match):
 
 
 def american_forms(texts, limit=4):
-    """What to write instead, for up to `limit` distinct problems. The British words are left out, so as not
-    to put them in front of the tutor again."""
+    """What to write instead, for up to `limit` distinct problems. The British words are left out, so that the
+    tutor does not see them again."""
     use = []
     for text in texts:
         if not isinstance(text, str):

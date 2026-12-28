@@ -194,7 +194,7 @@ class AFolderWrittenByVersion114(StoredCase):
 
 
 class AFolderWrittenByVersion115(StoredCase):
-    """A failure here means a change took something from a record learners hold, or left part of it undeclared."""
+    """A failure here means a change lost part of a record that learners have, or left part of it undeclared."""
 
     folder = FOLDER_115
 
@@ -269,7 +269,7 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(loaded["concepts"][cid], row, cid)
 
     def assertCourseChange(self, event):
-        """`event` is the one line the first save under a newer course adds: the stored folder was last saved with
+        """`event` is the one that the first save under a newer course adds. The stored folder was last saved under
         course 5."""
         state = self.stored_state()
         self.assertEqual((event["type"], event["seq"]), ("curriculum_upgrade", state["seq"] + 1))

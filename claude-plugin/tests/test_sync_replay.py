@@ -1,4 +1,4 @@
-"""Replay of a set-aside sitting onto the newer record (replay.py), tested on folders without a store.
+"""Tests for replay.py, on folders without a store: adding a set-aside sitting to the newer record.
 
 Two copies of one learner's folder stand for two devices that share a history up to a point. The other
 device studies and saves first. This device's sitting is set aside, its folder takes the newer record's
@@ -210,8 +210,8 @@ def on_device(device, name):
 
 
 def take_newer(mine, newer):
-    """What the sync load does once a sitting is set aside: the folder's carried files are replaced
-    by the newer record's, and its .etta-sync/ stays."""
+    """Do what the sync load does once a sitting is set aside: replace the folder's carried files with the
+    newer record's, and keep its .etta-sync/."""
     for name in os.listdir(mine.home):
         if name == syncids.SYNC_DIR:
             continue
@@ -452,7 +452,7 @@ class TwoDevicesOneDayTest(ReplayCase):
         self.assertIn("l", store.row(state, "alg_008")["awards"])
 
     def test_the_replay_leaves_the_set_aside_copy_whole_and_keeps_its_progress_beside_it(self):
-        replayaside.read_aside(self.aside)        # still checks out
+        replayaside.read_aside(self.aside)        # raises if the copy is damaged
         with open(os.path.join(self.aside, replay.REPLAY_FILE), encoding="utf-8") as handle:
             progress = json.load(handle)
         self.assertTrue(progress["done"])
@@ -477,7 +477,7 @@ class TwoDevicesOneDayTest(ReplayCase):
         self.assertHealthy()
 
 
-# --- the prototype's two-device scenario -------------------------------------------------------------
+# --- many actions on two devices ----------------------------------------------------------------------
 
 class ManyActionsScenarioTest(ReplayCase):
     def test_six_quizzes_and_the_lesson_are_carried_and_the_mixed_review_is_named(self):
@@ -779,7 +779,7 @@ class AlreadyThereTest(ReplayCase):
                          [(event["type"], event["origin"]) for event in own],
                          "a replayed event keeps the origin of the event it repeats")
         self.assertNotEqual([event["at"] for event in replayed], [event["at"] for event in own])
-        # Brought back, the same sitting is found by those origins, under its new times.
+        # When the sitting is brought back, its events are found by those origins, though their times are new.
         os.remove(os.path.join(aside, replay.REPLAY_FILE))
         again = self.replay(aside, now=at(300))
         self.assertEqual((again["already"], again["carried"]), (2, []))
@@ -978,7 +978,7 @@ class CorrectedPageTest(ReplayCase):
     BOTH = " (your record had another version of the page, so it now holds both, the record's own first)"
 
     def taught_on_both(self, notes):
-        """The lesson was finished, with this page, before the two devices parted."""
+        """Finish the lesson with this page before the two devices part, so that both hold it."""
         self.other.lesson(at(31), self.CID, notes)
         self.point = self.other.last_seq()
         shutil.rmtree(self.mine.home)
@@ -1015,8 +1015,8 @@ class CorrectedPageTest(ReplayCase):
             handle.write(b"\n".join(lines))
 
     # --- a lesson taught again in the sitting, after the other device corrected its page ---
-    # A lesson_done written by 1.15.0 does not say whether the lesson wrote a page. The page tells: when its
-    # bytes are the ones the newer record's correction replaced ("was"), the sitting wrote nothing there.
+    # A lesson_done written by 1.15.0 does not say whether the lesson wrote a page. When the page's bytes are
+    # the ones the newer record's correction replaced ("was"), it wrote none.
 
     def test_a_lesson_taught_again_without_notes_does_not_put_back_the_page_the_other_device_corrected(self):
         self.taught_on_both(self.WRONG)
@@ -1055,7 +1055,7 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.body(), self.MARK + self.RIGHT + "\n\n" + self.EXTRA)
 
     def test_a_page_saved_by_a_lesson_whose_event_does_not_name_it_is_still_brought(self):
-        # An event that names no page is no sign that none was written.
+        # The event names no page, but the lesson did write one.
         self.taught_on_both(self.WRONG)
         self.other.correct(at(40), self.CID, self.RIGHT)
         self.mine.lesson(at(45), self.CID, self.EXTRA)
@@ -1237,8 +1237,8 @@ class CorrectedPageTest(ReplayCase):
         self.nothing_was_added(self.replay(self.set_aside(), now=at(48 * 60)), lines)
         self.assertEqual(self.digest(), page)
 
-    # When each device changed the page, both versions are kept and the learner is told, even where one text
-    # holds the other whole: the sentence only the longer one has may have been taken out on purpose.
+    # When both devices changed the page, both versions are kept and the learner is told, even where one text
+    # contains the other: a correction may have taken the extra sentence out.
     WRONG = "The square root of 9 is either 3 or -3."
     RIGHT = "Square roots: the symbol means the non-negative root."
     EXTRA = "Practice: find the square root of 49."
@@ -1391,8 +1391,8 @@ class CorrectedPageTest(ReplayCase):
                          "The corrected notes for the lesson on zzz_001 from December 21 could not be added: "
                          "this version of Etta does not know that topic.")
 
-    # The page set aside is the last one written, the corrected one, and the replayed lesson saves it as its
-    # own. The correction's own step then leaves the text as it is and saves its event.
+    # The sitting set aside holds only the corrected page, so the replayed lesson saves that one. The
+    # correction's own step then changes no text and saves only its event.
 
     def test_a_lesson_taught_and_then_corrected_in_one_sitting_ends_with_the_corrected_page_once(self):
         self.other.note(at(40), "Asks for diagrams")
@@ -1969,8 +1969,8 @@ class DaysLaterTest(ReplayCase):
             self.replay(aside)
         self.assertEqual([event["at"] for event in self.replayed()], [iso(at(55)), iso(at(60))])
 
-    # The replay dates nothing after today: where the minute it leaves between events would cross midnight,
-    # the event is stamped without it, so events may share a second.
+    # The replay dates nothing after today. It stamps events a minute apart, but leaves out the minute where
+    # that would cross midnight, so events may share a second.
 
     LATE = START + timedelta(days=1, hours=13, minutes=58)      # December 22, 23:58 for the learner
     TODAY = "2026-12-22"
@@ -2169,8 +2169,8 @@ class DaysLaterTest(ReplayCase):
         self.assertEqual([event["at"] for event in self.replayed()], [iso(tomorrow)])
         self.assertIsNone(reply["moved"])
 
-    # Work that follows, in the sitting, an event this device itself dated after today is recorded under
-    # that event's date: no event is stamped before the newest one.
+    # When this device dated an event after today, the work that follows it in the sitting is recorded under
+    # that event's date, because no event is stamped before the newest one.
 
     SITTING_S_OWN = ("The work from December 21 is recorded under December 26, the date this device gave to "
                      "earlier work in that sitting, so December 21 does not count as a study day.")
@@ -3143,8 +3143,9 @@ class OpenQuizOnBothTest(ReplayCase):
         self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
         self.assertEqual(reply["say"], "Nothing from that sitting needed adding: your record already had all of it.")
 
-    # The step that opens the quiz again when none of the sitting's events does repeats no event, so what it
-    # writes has an origin of its own. The quiz is known again by the quiz it names as repeated.
+    # When none of the sitting's events starts the quiz, the replay opens it again in a step of its own. That
+    # step repeats no event, so the quiz_new it writes has a new origin, and a later replay recognizes the
+    # quiz by the id in its "replayed_quiz".
 
     def dropped_there(self):
         """Both hold the quiz open; the other device drops it and this device saves an answer."""
@@ -3484,8 +3485,8 @@ class OneQuizFinishedOnBothTest(ReplayCase):
 
 
 class LandedByOriginTest(ReplayCase):
-    """A step left running by a call that was cut short is looked for in the record by its own origin,
-    and a quiz opened again has landed only with its saved answers in."""
+    """When a call was cut short, the replay looks in the record for the origin of the step left running. A
+    quiz opened again counts as recorded only once its saved answers are in too."""
 
     def test_a_step_cut_short_is_not_taken_for_another_event_of_its_type_and_second(self):
         mine = self.mine
@@ -3506,8 +3507,8 @@ class LandedByOriginTest(ReplayCase):
             with self.assertRaises(RuntimeError):
                 self.replay(aside)
         self.assertEqual(stopped, ["One"])
-        # By hand: the progress says the second note was the step running when the first note's event
-        # was written.
+        # Edit the progress file so that the second note appears to be the step that was running when the first
+        # note's event was written.
         path = os.path.join(aside, replay.REPLAY_FILE)
         with open(path, encoding="utf-8") as handle:
             progress = json.load(handle)

@@ -16,7 +16,7 @@ def payload(home, state, cur, today, now):
     learner = state.get("learner") or {}
     first_run = not session.onboarded(state)
     pending = quizflow.status(home, state, now)
-    # A stray copy of a quiz already recorded is shown, to be cleared, but is nothing to pick up again.
+    # A leftover copy of a quiz already recorded is shown so that it can be cleared, but not offered to resume.
     resume = None if first_run else session.resume(
         state, cur, today, pending=None if pending.get("already_recorded") else pending)
     if "questions" in pending:
@@ -92,7 +92,7 @@ def _recovery_notes(state):
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]
     if state.get("_log_gap"):
-        out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
+        out["log_gap"] = state["_log_gap"]     # changes in the history that could not be applied
     if state.get("_log_missing"):
         out["log_missing"] = state["_log_missing"]     # changes missing from every copy of the history read
     return out
@@ -132,7 +132,7 @@ def done_today(home, state, cur, today):
         for cid, part in parts.items():
             before = part.get("before") if isinstance(part, dict) else None
             if cur.has(cid) and isinstance(before, dict) and cid not in start:
-                start[cid] = before.get("mastery")    # the first quiz today shows the start of the day
+                start[cid] = before.get("mastery")    # its first quiz today has the day's starting mastery
     rows = state.get("concepts") or {}
     concepts = []
     for cid in sorted(start, key=cur.position):
@@ -154,7 +154,8 @@ def done_today(home, state, cur, today):
 
 
 def standing(state, cur, today):
-    """`completed` includes the placed concepts; `placed` is how many of them no quiz has checked yet."""
+    """Counts of concepts, in all and by subject. "completed" includes the placed ones; "placed" is how many of
+    those no quiz has checked yet."""
     statuses = session.statuses(state, cur, today)
     out = {"completed": 0, "placed": 0, "total": 0, "by_subject": []}
     per = {}

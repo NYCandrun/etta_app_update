@@ -259,8 +259,8 @@ def _is_text_list(value):
 # --- text matching --------------------------------------------------------------
 
 def the(named):
-    """`named`, which begins with a concept's title, with "the" before it for the middle of a sentence. A title's
-    own article gives way: "The Unit Circle test-out" is "the Unit Circle test-out"."""
+    """Put "the" before `named`, a text that begins with a concept's title, for the middle of a sentence. A title's
+    own "The" is replaced: "The Unit Circle test-out" becomes "the Unit Circle test-out"."""
     text = str(named)
     if text[:4].lower() == "the ":
         text = text[4:]

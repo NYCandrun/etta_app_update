@@ -39,8 +39,8 @@ RECENT_TRANSFER_QUIZZES = C.RECENT_TRANSFER_QUIZZES
 RECENT_TRANSFER_SHOWN = 4
 RECENT_TRANSFER_CHARS = 120
 WOULD_UNLOCK_SHOWN = 6
-RETRY_TARGET = C.QUIZ_KINDS["retry"][0]     # a retry's usual length ...
-RETRY_LONGEST = C.QUIZ_KINDS["retry"][2]    # ... and the longest one quiz new accepts
+RETRY_TARGET = C.QUIZ_KINDS["retry"][0]     # a retry's usual number of questions
+RETRY_LONGEST = C.QUIZ_KINDS["retry"][2]    # the most that quiz new accepts
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December")
@@ -94,7 +94,7 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     shaky = [item for item in _shaky_prerequisites(state, cur, cid, today)
              if not (item["reason"] == "not started" and item["id"] in info["blocked_by"])]
     struggle = session.struggling(state, cur, cid)
-    # `places` is where _capstone_places keeps its answers, for _learner and _route to share.
+    # `places` caches the answers of _capstone_places, which _learner and _route share.
     situation = {"relearn": relearn, "reteach": reteach, "refresh": refresh, "capstone": capstone,
                  "last": last, "for": for_concept, "today": today, "after_check": after_check,
                  "warm_start": _warm_start(state, cur, cid, row, home), "testout": testout,
@@ -128,7 +128,7 @@ def _band(state, cur, cid, today, row, testout, after_check):
     if row["attempts"] > 0:
         band = mastery.band(row["mastery"])
         if after_check and band == "high":
-            # Never taught, and just measured below the gate at a mid level: pitch it there.
+            # Never taught, and its mid-level check fell below the gate: stay at that level.
             band = "mid"
         return band, None
     return _starting_band(state, cur, cid, today, testout)
@@ -259,7 +259,7 @@ def _dated(entry):
 
 
 def _with_score(entry, record, cid):
-    """A `recent` entry with its "score" in answers ("8 of 10"): given the percent alone, a tutor makes up a count."""
+    """Add the "score" in answers ("8 of 10") to a `recent` entry. From the percent alone, a tutor makes up a count."""
     score = record.get("score") if isinstance(record.get("score"), dict) else {}
     right, total = score.get("correct"), score.get("total")
     if record.get("kind") in MULTI_CONCEPT_KINDS:
@@ -270,8 +270,7 @@ def _with_score(entry, record, cid):
 
 
 def _share(record, cid):
-    """(right, counted) of this concept's questions on a sheet covering several; (0, 0) when they cannot be
-    read."""
+    """(right, counted) for this concept's questions in a quiz on several; (0, 0) when a result is missing."""
     results = {r.get("id"): r for r in record.get("results") or [] if isinstance(r, dict)}
     mine = [q for q in record.get("questions") or [] if isinstance(q, dict) and q.get("concept_id") == cid]
     if not all(q.get("id") in results for q in mine):
@@ -434,8 +433,8 @@ def _route(state, cur, cid, today, places):
 
 
 def _capstone_places(state, cur, capstone, places):
-    """What a pass on this capstone's test-out would settle: the concepts it credits, and the capstone itself
-    unless it rests on a later subject."""
+    """The concepts a pass on this capstone's test-out would place, and the capstone itself unless it depends on a
+    later subject. `places` is the cache."""
     if capstone not in places:
         found = set(placement.subject_credit_ids(state, cur, capstone))
         if capstone not in placement.subject_left_out(cur, capstone, state)["ids"]:
@@ -461,7 +460,8 @@ def _clear_with(state, cur, cid, pid, places, today):
 # --- the plan --------------------------------------------------------------------------
 
 def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation):
-    """A quiz starts from the kind's usual length and mix and the learner's band; each paragraph adjusts them."""
+    """How to teach or quiz the concept. A quiz starts from its kind's usual length and mix and the learner's band;
+    each step below adjusts them."""
     notes = []
     if info["status"] == "locked" and purpose not in ("testout",):
         notes.append("Locked: teach or review the prerequisites under blocked_by first"
@@ -809,8 +809,8 @@ def _starting_band(state, cur, cid, today, testout):
 
 
 def _warm_start(state, cur, cid, row, home):
-    """Is the learner past the beginner stage on a concept never quizzed? Yes when every prerequisite was placed
-    or its last test-out came close."""
+    """Whether to start a never-quizzed concept above beginner level: its own last test-out came close, or every
+    prerequisite was placed and none has since been quizzed below the gate."""
     if row["attempts"] > 0 or row["seeded"] or session.failed_check(row):
         return False
     if _near_miss(_testout(_Records(home), row)):
@@ -854,8 +854,8 @@ def _check_notes(row, target):
 
 
 def _correct_needed(total):
-    """The fewest right answers out of `total` that hold a concept on a first quiz, even when the wrong answers
-    fall on the transfer questions first."""
+    """The fewest right answers out of `total` that bring a first quiz to the gate in the worst case, when the
+    transfer questions are the ones missed."""
     transfer = QUIZ_MIX["check"]["transfer"]
     for right in range(total + 1):
         wrong = total - right

@@ -75,7 +75,7 @@ class EveryRowOfTheTable(unittest.TestCase):
 
     def test_named_charts_are_the_other_svg_files_in_charts(self):
         self.assertKeys("charts", ["charts/lesson-1.svg", "charts/chart-1a2b3c4d.svg", "charts/slope.svg",
-                                   "charts/q-20261399-x.svg"])     # no December 99: not a quiz figure
+                                   "charts/q-20261399-x.svg"])     # no month 13: not a quiz figure
 
     def test_project_files_go_by_project_at_any_depth(self):
         self.assertKeys("project-alg_proj_01", ["projects/alg_proj_01/BRIEF.md",
@@ -108,7 +108,7 @@ class EveryRowOfTheTable(unittest.TestCase):
         ])
 
     def test_digits_must_be_plain_digits(self):
-        # Arabic-Indic digits are digits to Python's \\d; a quiz id never holds them.
+        # Python's \d also matches Arabic-Indic digits, which the engine's file names never hold.
         self.assertEqual(key("history/2026-12/\u0662\u0660\u0662\u0666-12-01.jsonl"), "other")
 
     def test_the_engine_names_match_whatever_their_letter_case(self):
@@ -206,7 +206,7 @@ class Keys(unittest.TestCase):
         self.assertFalse(partkeys.belongs_to("state.json", "other"))
         self.assertFalse(partkeys.belongs_to(".etta-sync/link.json", "core"))
         self.assertFalse(partkeys.belongs_to("../outside.txt", "other"))
-        self.assertTrue(partkeys.belongs_to("lessons/algebra/x.md", "loose"))   # reserved: any carried path
+        self.assertTrue(partkeys.belongs_to("lessons/algebra/x.md", "loose"))   # "loose" takes any carried path
         self.assertFalse(partkeys.belongs_to(".etta-sync/link.json", "loose"))
         self.assertFalse(partkeys.belongs_to("state.json", "not a key"))
 
@@ -460,7 +460,7 @@ class PartIds(unittest.TestCase):
 
     def test_every_plan_gets_a_fresh_part_id_for_the_same_content(self):
         ids = set(syncids.new_part_id("core", self.SHA) for _ in range(500))
-        self.assertGreater(len(ids), 450)       # 36 to the fourth power: repeats are rare, never relied on
+        self.assertGreater(len(ids), 450)       # four random characters, so a repeat is rare but possible
         self.assertEqual(syncids.new_part_id("core", self.SHA, random.Random(1)),
                          syncids.new_part_id("core", self.SHA, random.Random(1)))
 
@@ -624,7 +624,7 @@ class TheSizeLimits(unittest.TestCase):
 
 
 class AgreesWithTheEngine(unittest.TestCase):
-    """partkeys spells the engine's own names itself, so that it imports nothing heavy."""
+    """partkeys repeats names that other engine modules define, so that it need not import those modules."""
 
     def test_the_folder_and_file_names(self):
         self.assertEqual(sorted(partkeys._CORE_FILES),

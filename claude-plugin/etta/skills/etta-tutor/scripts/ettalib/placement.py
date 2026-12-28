@@ -1,7 +1,7 @@
 """Placement: decide where a learner starts, and credit a whole subject after a capstone test-out.
 
 The tutor asks one question per probe concept (data/placement.json), and the answers become "seeds": concepts
-marked as already known. The ladder is probes in rising order; a side probe counts only when the learner reached
+marked as already known. The ladder is probes from easy to hard; a side probe counts only when the learner reached
 its `min_rung` on the ladder. A step's `except` lists concepts in its modules that its probe gives no evidence for.
 
 A seed is not a quiz result: the concept keeps attempts == 0, is never queued for review and does not fade.
@@ -35,7 +35,7 @@ def probes(cur):
 
 
 def placed(state):
-    """True once a real placement is recorded, not a skip or a test-out that finished onboarding."""
+    """Whether the learner took the placement quiz. A skip, or a test-out that finished onboarding, does not count."""
     onboarding = state.get("onboarding") if isinstance(state.get("onboarding"), dict) else {}
     record = onboarding.get("placement")
     return (bool(onboarding.get("complete")) and isinstance(record, dict)
@@ -53,8 +53,8 @@ def refuse_if_placed(state):
 def apply_result(home, state, cur, results, now):
     """Seed the learner from the placement answers and finish onboarding, in one commit.
 
-    `results` is [{"concept_id", "correct"}]; a probe that is missing counts as wrong. "start_untested" says that
-    no probe vouches for the concept the learner starts at."""
+    `results` is [{"concept_id", "correct"}]; a probe that is missing counts as wrong. "start_untested" is
+    set when no probe covers the concept the learner starts at."""
     refuse_if_placed(state)
     plan = _plan(cur)
     today = clock.today(state.get("settings"), now)
@@ -108,8 +108,8 @@ def _answers(results):
 
 
 def _rung_reached(plan, answered):
-    """How many rungs count: the unbroken run of right answers from the bottom. One missed rung is a slip, and the
-    whole ladder counts, when every rung above it and at least two harder answers (side probes too) are right."""
+    """How many rungs count: the right answers from the bottom up to the first miss. One missed rung is forgiven, and
+    the whole ladder counts, when every rung above it is right and at least two later answers are (side probes too)."""
     right = [bool(answered.get(step["probe"])) for step in plan["ladder"] + plan["side"]]
     ladder = right[:len(plan["ladder"])]
     rung = (ladder + [False]).index(False)
@@ -119,7 +119,7 @@ def _rung_reached(plan, answered):
 
 
 def _seeds_earned(cur, plan, answered, rung):
-    """The concepts to place: never a probe answered wrong, whatever else vouches for it."""
+    """The concepts to place: never a probe answered wrong, even when another probe's answer would place it."""
     seeds = set()
     for step in plan["ladder"][:rung]:
         seeds.update(_seeds_for(cur, step))
@@ -183,17 +183,17 @@ def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
 
 
 def missed_in(state, quiz_ids):
-    """The concepts whose kept mistakes include an answer given in one of these quizzes."""
+    """The concepts with a recorded mistake from one of these quizzes."""
     return {cid for cid in state.get("concepts") or {} for mistake in store.row(state, cid)["mistakes"]
             if any(source.get("quiz") in quiz_ids for source in store.mistake_sources(mistake))}
 
 
 def subject_credit_ids(state, cur, capstone_id):
-    """What credit_subject would place, in course order: the untouched concepts of the capstone's subject, those
-    they build on, and the earlier SCHOOL_SUBJECTS whole, unless that subject's own test-out was not passed.
+    """The untouched concepts credit_subject would place, in course order: the capstone's subject, everything it
+    builds on, and each earlier subject of SCHOOL_SUBJECTS whole, unless its own test-out was not passed.
 
-    Never the capstone, a concept that waits for a later subject (subject_left_out), or one missed on an earlier
-    test-out that passed: the learner was told that it stays to be taught."""
+    Left out: the capstone, a concept that waits for a later subject (subject_left_out), and one missed on an
+    earlier test-out that passed, since the learner was told it would still be taught."""
     rank = cur.domain_rank(capstone_id)
     left = set(subject_left_out(cur, capstone_id, state)["ids"])
     members = [cid for cid in cur.domain_concepts(cur.domain(capstone_id)) if cid not in left]
@@ -215,8 +215,8 @@ def subject_credit_ids(state, cur, capstone_id):
 
 
 def concept_credit_ids(state, cur, cid):
-    """What a passed test-out on a concept that is not a capstone would place besides the concept itself. It is no
-    evidence for another subject."""
+    """The untouched prerequisites, direct or not, that a passed test-out on this concept would place too: only
+    those in its own subject. Not for a capstone, which has subject_credit_ids."""
     return [aid for aid in cur.ancestors(cid)
             if untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
 

@@ -226,7 +226,7 @@ class ExactlyNotZero(unittest.TestCase):
             self.assertEqual(mathq.compare(answer, ["0"], 0.01), "incorrect", answer)
 
     def test_a_tiny_number_that_is_exactly_not_zero_goes_to_the_tutor(self):
-        # Float residue or a wrong small answer: only a person can tell.
+        # It may be a rounding error of the float or a wrong small answer: only a person can tell.
         for answer in ("1 + 10^(-20) - 1", "(10^16 + 10^(-12)) - 10^16"):
             with self.subTest(answer=answer):
                 self.assertEqual(mathq.numeric_value(answer), 0)
@@ -806,7 +806,7 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertIs(grading.restates_prompt(q, answer), False)
 
     def test_the_prompts_own_expression_grouped_another_way_goes_to_the_tutor_too(self):
-        # The value is the key's already, so where the parentheses stand says nothing about what was worked out.
+        # The expression already equals the key, so regrouping it does not show that anything was worked out.
         for prompt, blanks, answers in (
                 ("Write 3/8 as a decimal.", ["0.375"],
                  ("3/(8)", "(3)/8", "(3)/(8)", "((3)/(8))", "3/((8))", "x = 3/8", "x = 3/(8)", "+3/8")),
@@ -969,7 +969,7 @@ class FillInBlankTests(unittest.TestCase):
                 ("The wavenumber is 2\u03c0 radians per wavelength. What is it for 1 m?", "6.283", 0.01, "2*pi"),
                 ("What number is \u00bd less than 1?", "0.5", 0.01, "1/2"),
                 ("The period is\n\nT = 2\u03c0\n  \u00b7 \u221a(L/g).\n\nFind T for L = g.", "6.283", 0.01, "2*pi"),
-                # A cut where the expression goes on.
+                # The prompt's expression goes on after the part that matches the answer.
                 ("Evaluate $2\\pi \\left. \\frac{x^4}{4} \\right|_0^{\\sqrt{2}}$ as a decimal.", "6.283", 0.01, "2*pi"),
                 ("$\\vec u = \\frac{1}{\\sqrt{2}}\\left<1, -1\\right>$. What is its first part?", "0.7071", 0.01,
                  "1/sqrt(2)"),
@@ -1085,7 +1085,7 @@ class FillInBlankTests(unittest.TestCase):
                 ("Expand $\\frac{(x+1)(x-2)}{3}$.", "(x^2-x-2)/3", "(x+1)(x-2)/3", True),
                 ("Rewrite $\\frac{|x| + 1}{2}$ as a sum of two terms.", "|x|/2 + 1/2", "|x|+1/2", False),
                 ("Compute $\\frac{|-7| + 1}{2}$.", "4", "|-7|+1/2", False),
-                # What a function is of is not a factor: to move it out is the mistake, or the work.
+                # A function's argument is not a factor: moving part of it out is the mistake, or the work asked for.
                 ("Simplify $\\sin(-x) + \\cos(x)$.", "cos(x) - sin(x)", "-sin(x)+cos(x)", False),
                 ("Write $f(-x) + 3$ in terms of $f(x)$ for an odd $f$.", "3 - f(x)", "-f(x)+3", False),
                 ("Write $\\frac{\\ln x}{2}$ as a single logarithm.", "ln(sqrt(x))", "ln(x/2)", False),
@@ -1094,7 +1094,7 @@ class FillInBlankTests(unittest.TestCase):
                 ("Simplify $\\ln(x^{2})$ for $x > 0$.", "2 ln(x)", "ln(x)^2", False),
                 ("Simplify ln(x^2) for x > 0.", "2 ln(x)", "(ln(x^2))", True),
                 ("Rewrite $\\cos(-\\pi/3)$ with a positive angle.", "cos(pi/3)", "-cos(pi/3)", False),
-                # Only the last letter of a run is raised, and to drop the parentheses is the mistake.
+                # In "ab^3" only the b is raised, so dropping the parentheses is the mistake.
                 ("Expand $(ab)^3$.", "a^3b^3", "ab^3", False),
                 ("Expand $(ab)^3$.", "a^3b^3", "((ab)^3)", True),
                 ("A student writes the kinetic energy as $\\frac{1}{2}(mv)^2$. Write it correctly.", "mv^2/2",
@@ -1110,7 +1110,7 @@ class FillInBlankTests(unittest.TestCase):
                 self.assertIs(grading.restates_prompt(q, answer), typed_back)
 
     def test_grouping_does_not_hold_back_a_worked_answer_or_the_keys_own_form(self):
-        # The last two are not the prompt's numbers and signs in the prompt's order.
+        # The last two rows reorder the prompt's expression or add to it, so they do not count as typing it back.
         for prompt, blanks, answer in (
                 ("Which is larger, 3/4 or 2/3?", ["3/4"], "3/(4)"),
                 ("Which is larger, 3/4 or 2/3?", ["3/4"], "(3)/(4)"),

@@ -1,7 +1,7 @@
 """Saving the shared learner record: a first save, a load half moved in, a refused write, a closing save.
 
-Every document of a first save is new, so every version the tutor reports is 1, made or not: only the
-head read back from the store confirms it."""
+Every document of a first save is new, so the tutor reports version 1 whether or not a write was made. Only
+the head read back from the store confirms the save."""
 
 import hashlib
 import json
@@ -411,8 +411,8 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(command(["status"], home=self.home, now=self.at(93))[0], 0)
 
     def test_a_join_that_stopped_while_its_files_were_moved_refuses_a_note_and_is_then_finished(self):
-        # A twin of the folder, joined with both sides combined, stopped after the first file of the record was
-        # moved in: it has no link.json yet, and its history and state come from two different records.
+        # A copy of the folder is joined to the record with both sides combined, and the join stops after moving in
+        # the record's first file. The copy has no link.json yet, and its history and state are from two records.
         twin = os.path.join(self.tmp, "Twin")
         shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
         D.note(twin, "Only in the old folder.", self.at(20))
@@ -438,7 +438,7 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertIsNone(syncstate.read_link(twin))
         self.assertRefused(["note", "--file", self.note_file("Recorded too early.")], home=twin, when=self.at(32))
         self.assertRefused(["status"], home=twin, when=self.at(32))
-        # These change nothing the join minds, not even `open` when it finds a curriculum change to record.
+        # `open` and `doctor` still run, but `open` records no curriculum change until the join is finished.
         for argv in (["open"], ["doctor"]):
             code, out = command(argv, home=twin, now=self.at(33))
             self.assertEqual((code, out.get("ok")), (0, True), (argv, out))

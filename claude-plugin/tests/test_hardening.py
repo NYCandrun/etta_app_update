@@ -1,5 +1,5 @@
-"""Promises about the code itself, not about what it computes: a skill folder that is never written to, Python 3.8,
-the standard library only, no network, and the rules of the architecture."""
+"""Rules for the code itself, not for what it computes: it never writes to the skill folder, runs on Python 3.8, uses
+only the standard library and no network, and follows the rules of the architecture."""
 
 import argparse
 import ast
@@ -56,7 +56,7 @@ ARGV_TEXT = {
     "slug", "record",     # the record page's slug and the learner's record id
     "page_link",      # the record page's link
     "saved", "cursor",    # the file a read saved, and the next page's cursor
-    "wrote",          # the version a write's reply gave; text, so that one that is no number is not refused
+    "wrote",          # the version from a write's reply; taken as text, so that a non-number is not refused
     "call",           # which call of a save of several calls the report is for
     "refused",        # the first line of the store's error
 }
@@ -303,16 +303,16 @@ MODULES_THAT_MAY_CHANGE_FILES = {"store", "etta", "replayaside", "sync", "synccm
                                  "syncstate", "syncsteps"}
 
 # A correction puts back the row fields named in quizflow.SCHEDULE_FIELDS and TRACKING_FIELDS, which are read from the
-# marks in shape.ROW. These are the fields quizflow._update_concept writes that are on neither, each with the rule
-# that stands in for being put back.
+# marks in shape.ROW. These are the other fields that quizflow._update_concept writes, each with what a correction does
+# instead.
 NOT_PUT_BACK_AFTER_A_QUIZ = {
     "mistakes": "quizflow._restore takes the quiz's own mistakes off by the answers they name "
                 "(_without_the_quiz), which keeps the mistakes noted since",
     "last_quiz": "left as it is: the grading that follows a correction names the same quiz again, "
                  "and a pass corrected to a fail gives the field back (_take_back_placements)",
 }
-# What a test-out that did not become a quiz on its concept leaves on the row (quizflow._note_failed_testout and
-# _note_testout_sat), and what a correction does with it.
+# The fields that a test-out leaves on the row when it does not count as a quiz on its concept
+# (quizflow._note_failed_testout and _note_testout_sat), and what a correction does with each.
 LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
     "mistakes": "taken back by quizflow._restore_mistakes",
     "last_testout": "stays: the test-out was sat, and naming it here keeps the day's count from "
@@ -330,12 +330,12 @@ ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}
 # row["x"].append(...) writes the field "x".
 METHODS_THAT_CHANGE_A_VALUE = {"append", "extend", "insert", "remove", "pop", "popitem", "clear", "sort",
                                "reverse", "update", "setdefault"}
-# The check follows one name for the row, so the learner's record may be handed only to a function listed here, which
-# has been read and changes no row.
+# The check follows the row under one name only, so the whole record may be handed only to the functions listed here.
+# Each was read by hand and changes no row.
 GIVEN_THE_RECORD_AND_CHANGE_NO_ROW = {("quizflow", "_status")}
-# Not read by the check, because other functions write it and a correction has a rule for each: the XP flags and dates
-# (gamify), a placement and the test-outs behind it (placement.mark, quizflow._stand_behind), and a capstone
-# question's mistake kept on another concept (quizflow._keep_tagged_mistakes).
+# The check does not cover what other functions write on a row. A correction has a rule for each: the XP flags and dates
+# (gamify), a placement and the test-outs behind it (placement.mark, quizflow._stand_behind), and a capstone question's
+# mistake kept on another concept (quizflow._keep_tagged_mistakes).
 
 
 def engine_modules():
@@ -421,7 +421,7 @@ class ArchitectureRules(unittest.TestCase):
             lines = function.body
             if lines and isinstance(lines[0], ast.Expr) and isinstance(lines[0].value, ast.Constant) \
                     and isinstance(lines[0].value.value, str):
-                lines = lines[1:]                      # the description may differ
+                lines = lines[1:]                      # the docstring may differ
             return ast.dump(function.args) + "".join(ast.dump(line) for line in lines)
 
         functions = [(name, node) for name, tree in self.modules.items() for node in ast.walk(tree)
@@ -434,7 +434,7 @@ class ArchitectureRules(unittest.TestCase):
                     copies = ["%s.%s" % (name, node.name) for name, node in functions
                               if node is not own[0] and body(node) == body(own[0])]
                     self.assertEqual(copies, [], "written out again: call %s.%s instead" % (module, rule))
-        # The lower module of each pair: the one the other imports.
+        # Each rule is in the module that the other one imports.
         self.assertIn("store", set(self.imports["quizflow"][0].values()))
         self.assertIn("sync", set(self.imports["synccmds"][0].values()))
 
@@ -494,7 +494,7 @@ class ArchitectureRules(unittest.TestCase):
         self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
 
     def commit_calls(self, name):
-        """The calls of store.commit in one module, as a list of 'line N', however the name was brought in."""
+        """The calls of store.commit in one module, as a list of 'line N', however the name was imported."""
         bound, taken = self.imports[name]
         direct = {"commit"} if ("store", "commit") in taken else set()
         found = []
@@ -714,8 +714,8 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
         return found
 
     def schedule_fields(self):
-        """The fields quizflow._schedule_update hands back for row.update(fields), which the source does not spell out,
-        found by trying both schedule rules on a new row and a held one."""
+        """The fields that quizflow._schedule_update returns for row.update(fields). The source does not spell them out,
+        so they are found by trying every kind of quiz on a new row and on one with a history."""
         day = datetime.date(2027, 1, 4)
         new = store.row({}, "alg_001")
         held = dict(new, attempts=3, streak=2, interval=10, due="2027-01-10", last_attempt="2026-12-31",

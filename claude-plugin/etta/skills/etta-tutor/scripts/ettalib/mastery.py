@@ -49,7 +49,7 @@ def round_mastery(value):
 
 
 def at_gate(value):
-    """The value must be rounded before it is compared with GATE."""
+    """Whether `value` reaches GATE. It must be rounded before it is compared."""
     return round_mastery(value) >= C.GATE
 
 

@@ -281,7 +281,7 @@ def new_learner(home, name, when, settings=None):
 
 
 def link_new(home, slug, label, when):
-    """Link a folder to a record in the page that has no head yet, as `sync link --new` leaves it."""
+    """Link a folder to a new record, which has no head in the page yet, as `sync link --new` does."""
     state = store.load(home)
     learner = {"created_at": state["created_at"], "name": state["learner"]["name"]}
     return syncstate.write_link(home, syncstate.make_link(slug, learner, label, now=when), replace=True)
@@ -294,7 +294,7 @@ def note(home, text, when):
 
 
 def chart(home, name, text, when):
-    """A learner's file, not an event."""
+    """Write a chart into the folder without recording an event. Returns its relative path."""
     rel = "charts/%s.svg" % name
     store.write_raw(home, rel, ("<svg xmlns='http://www.w3.org/2000/svg'><text>%s</text></svg>" % text).encode("utf-8"),
                     ns(when))

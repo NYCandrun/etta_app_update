@@ -38,7 +38,7 @@ def quiz_record(quiz_id, date, chart=None):
                "correct_answer": "x = -3", "feedback": "Subtract 4 from both sides.", "pattern": "sign_error"}]
     if chart:
         review[0]["figure"] = chart
-    # The least store.quiz_record_fault takes for a quiz's record, with what quizflow.review reads.
+    # Just enough for store.quiz_record_fault to accept the record and for quizflow.review to show it.
     return {"quiz_id": quiz_id, "kind": "standard", "concept": "alg_001", "title": "Linear equations",
             "date": date, "score": {"correct": 1, "total": 2, "percent": 50}, "passed": False,
             "questions": [{"id": "q1", "prompt": "Solve 2x = 6."}, {"id": "q2", "prompt": "Solve x + 4 = 1."}],
@@ -73,8 +73,8 @@ def tree(folder):
 
 
 def rewritten(zip_path, out_path, change):
-    """A copy of an export zip after change(members), members being {name: bytes} of every file but the
-    list of contents, which is then brought in line."""
+    """A copy of an export zip after change(members), where members is {name: bytes} of every file but the
+    manifest. The manifest is then updated to match."""
     with zipfile.ZipFile(zip_path) as archive:
         names = archive.namelist()
         manifest = json.loads(archive.read(names[0]).decode("utf-8"))
@@ -91,8 +91,8 @@ def rewritten(zip_path, out_path, change):
 
 
 def with_state(change):
-    """What `rewritten` takes to alter the exported state, in state.json and its copy, with the checksum
-    put right."""
+    """A change for `rewritten` that applies `change` to the state in state.json and its copy, and updates the
+    checksum to match."""
     def changed(members):
         for name in ("state.json", "state.json.bak"):
             state = json.loads(members[name].decode("utf-8"))
@@ -122,8 +122,8 @@ class ExportTest(HomeCase):
         self.assertEqual(out["left_out"], [{"path": "backups/", "reason": partkeys.REASON_BACKUPS}])
         self.assertEqual((out["files"], out["carried"]["files"], out["carried"]["history_days"],
                           out["carried"]["record_files"]), (4, 4, 1, 3))
-        # Its finished lesson has no page and no word of one (as saved before 1.16), so the export cannot tell
-        # whether a page is missing: it stays complete, with a warning for the tutor.
+        # The record does not say whether its finished lesson has a page (as before 1.16), so the export cannot
+        # tell whether a page is missing. It counts as complete, with a warning for the tutor.
         self.assertEqual(out["say"], "Your whole Etta record is saved in etta-export-%s.zip (%d KB), in the "
                          "exports folder of your Etta folder." % (day(0), (out["bytes"] + 999) // 1000))
         self.assertEqual(out["lesson_pages_not_recorded"], 1)
@@ -420,7 +420,7 @@ class ImportBundleTest(HomeCase):
             members[name] = members[name].replace(b"0.9", b"1.0")
 
         for change in (edit_state, edit_history):
-            # The list of contents still holds the old hash.
+            # The manifest still holds the old hash.
             changed = os.path.join(self.tmp, "edited.zip")
             with zipfile.ZipFile(self.export_path) as archive:
                 names = archive.namelist()

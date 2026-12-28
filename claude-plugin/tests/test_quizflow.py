@@ -713,7 +713,7 @@ class Submit(QuizCase):
         self.assertEqual(len(self.events("quiz_submit")), 2)
 
     def test_judging_returns_the_lists_again_without_changing_anything(self):
-        self.assertRaisesCode("E_NOT_SUBMITTED", quizflow.judging, self.home, self.state, START)
+        self.assertRaisesCode("E_NOT_SUBMITTED", quizflow.judging, self.home, START)
         submitted = self.submit(answers_for(self.quiz, wrong=("q1", "q7")))
         events_before = len(self.events())
         again = quizflow.judging(self.home, later(hours=5))

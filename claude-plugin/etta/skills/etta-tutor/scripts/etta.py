@@ -39,7 +39,7 @@ LOCKED_PROJECTS_SHOWN = 5
 ROWS_SHOWN = 20                       # entries of one kind that `doctor` lists
 NOW_YEARS = (1900, 9000)              # --now outside these leaves no room to add or subtract days
 
-# These repeat the sync modules' own names, which are not imported here, and must agree with them.
+# Copies of values in the sync modules, which are not imported here. The two must agree.
 SYNC_LINK_FILE = "link.json"
 SYNC_SURFACES = ("code", "chat")
 SYNC_CHOICES = ("combine", "keep-shared", "keep-folder")
@@ -165,8 +165,8 @@ PLACE_SHOWN = 80        # characters of a place in a file that an error shows
 
 
 def _not_finite(value, place=""):
-    """(where, the number) for the first NaN or infinity in what json.loads gave, or None. No file of the record
-    can be saved with one. `where` is written as "judgments.q8.feedback" or "extra[1].x"."""
+    """The first NaN or infinity in parsed JSON, as (where, the number), or None. No file of the record can be
+    saved with one. `where` is written as "judgments.q8.feedback" or "extra[1].x"."""
     if isinstance(value, float):
         return None if math.isfinite(value) else (place, value)
     if isinstance(value, dict):
@@ -282,8 +282,8 @@ def cmd_open(call):
 
 
 def with_cut_import_notice(call, out):
-    """`open`'s reply, with a warning when the folder is fresh and an import into it was cut short:
-    beside_a_cut_import would refuse the first command of a setup there."""
+    """`open`'s reply, with a warning when an import into a new folder was cut short: beside_a_cut_import will
+    refuse every command that would change the folder, except `import`."""
     if store.import_journal(call.home) is None:
         return out
     from ettalib import transfer
@@ -383,7 +383,8 @@ def cmd_brief(call):
 
 
 def cmd_concept(call):
-    """Works without a home: then everything else a later concept needs counts as still needed."""
+    """A concept's curriculum record. Works without a home too: "leads_to" then lists every other prerequisite of a
+    later concept as still needed."""
     cur = call.cur
     record = cur.concept(call.concept(call.args.concept))
 
@@ -626,7 +627,7 @@ def cmd_quiz_submit(call):
 
 
 def cmd_quiz_save(call):
-    """Counts as a recorded change: the learner may continue the quiz on another device."""
+    """Save the answers so far. They also go to a shared record at once: the learner may continue on another device."""
     from ettalib import quizflow
     return with_sync(call, quizflow.save(call.home, call.state, read_json(call.args.file), call.now))
 
@@ -636,7 +637,7 @@ def cmd_quiz_record(call):
     args = call.args
     judgments = read_json(args.file) if args.file else None
     out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
-    if not is_linked(call.home):        # linked, the pages would be sent to the shared record after every quiz
+    if not is_linked(call.home):        # when linked, the pages would be sent to the shared record after every quiz
         refresh_views(call, out)
     return with_sync(call, out)
 
@@ -699,9 +700,8 @@ def is_linked(home):
 
 
 def with_sync(call, out, recorded=True):
-    """A command's reply, with the "sync" field on a linked folder: the step that saves the change, or "later" with
-    `recorded` False, when the files go with the next save. Every command that changes the record must return its
-    reply through here."""
+    """Every command that changes the record must return its reply `out` through here. On a linked folder this adds
+    "sync": the step that saves the change now, or "later" when `recorded` is False."""
     if not is_linked(call._home):
         return out
     field = sync_reply(call, recorded)
@@ -711,8 +711,8 @@ def with_sync(call, out, recorded=True):
 
 
 def sync_reply(call, recorded):
-    """The "sync" field of a command that has done its work. A bug here comes back as {"error": ...} inside the
-    field, so that it does not turn the command's own result into a failure."""
+    """The "sync" field for a command that has done its work. A bug here is returned as {"error": ...}, so that the
+    command itself does not fail."""
     try:
         from ettalib import sync
         return sync.reply_field(call._home, recorded=recorded, now=call.now, cur=call.cur)
@@ -816,8 +816,8 @@ def sync_checks(home):
 # --- health checks -------------------------------------------------------------------------
 
 def cmd_doctor(call):
-    """Can the environment run Etta, and is this learner's folder healthy? Files that a working copy merely does
-    not hold are reported and are not a fault."""
+    """Can the environment run Etta, and is this learner's folder healthy? Files that a working copy need not
+    hold are reported but do not make it unhealthy."""
     from ettalib import quizflow, settings, transfer
     cur = call.cur
     shipped = curriculum_counts(cur)
@@ -884,8 +884,7 @@ def _report_safety_copies(report, copies):
 
 
 def _doctor_check(failed, name, check):
-    """What one of doctor's checks returns. One that raises is added to `failed` and gives None, and doctor
-    carries on."""
+    """The result of one of doctor's checks. When it raises, the error is added to `failed` and the result is None."""
     try:
         return check()
     except Exception as exc:
@@ -900,9 +899,8 @@ def _error_words(exc):
 
 
 def _report_history(report, check, state_known):
-    """Add to doctor's `report` what transfer.record_check (`check`) found of the history. Only holes make the
-    folder unhealthy: a save that was cut off leaves an unreadable line, and a working copy's history may start
-    late, stop early or lack a week that the link marks as not held."""
+    """Add to doctor's `report` what transfer.record_check (`check`) found about the history. Only holes make the
+    folder unhealthy. A cut-off save leaves an unreadable line, and a working copy need not hold the whole history."""
     history = check.get("history")
     if not history:
         return
@@ -925,7 +923,7 @@ def _report_history(report, check, state_known):
 
 
 def _report_quiz_records(report, check):
-    """Add what record_check found of the quiz records. Only unreadable ones make the folder unhealthy: a working
+    """Add what record_check found about the quiz records. Only unreadable ones make the folder unhealthy: a working
     copy holds only those it needs."""
     if check.get("quiz_records_missing"):
         report["quiz_records_missing"] = len(check["quiz_records_missing"])
@@ -951,8 +949,8 @@ def _report_learner_files(report, check):
 
 
 def _report_state(call, report):
-    """Add to doctor's `report` what the learner's saved state says of itself, or under "state" the error met on the
-    way. Returns the state, or None when it could not be loaded."""
+    """Add what the learner's saved state shows to doctor's `report`; an error on the way goes under "state". Returns
+    the state, or None when it could not be loaded."""
     from ettalib import quizflow
     cur, home = call.cur, call.home
     state = None
@@ -1031,7 +1029,7 @@ def cmd_selfcheck(call):
 # --- the command line ----------------------------------------------------------------------
 
 class Parser(argparse.ArgumentParser):
-    """Its mistakes come out as the same JSON errors as everything else."""
+    """Raises a wrong command line as an EttaError, so that it is printed as JSON like every other error."""
 
     def error(self, message):
         raise usage_error(message, " ".join(self.format_usage().split()))
@@ -1222,8 +1220,8 @@ def build_parser():
 
 
 def dash_values(argv, parser):
-    """argv with "--flag value" written "--flag=value" for a flag of SYNC_DASH_VALUES whose value begins with "-":
-    argparse would call that value missing."""
+    """argv with "--flag value" joined as "--flag=value" where a flag of SYNC_DASH_VALUES has a value that begins with
+    "-". Left apart, argparse would report the value as missing."""
     options = set()
 
     def collect(where):
@@ -1252,15 +1250,15 @@ RUN_WHILE_LOAD_UNFINISHED = ("sync", "open", "doctor", "selfcheck")
 
 
 def refuse_while_load_unfinished(call):
-    """While .etta-sync/apply.json exists the folder mixes files of the record being loaded with those it had
-    before, and `sync next` would write over what a command recorded there."""
+    """Refuse most commands while .etta-sync/apply.json exists. The folder then holds a mix of old files and newly
+    loaded ones, and `sync next` would overwrite whatever a command recorded."""
     if not call.has_home or call.args.command in RUN_WHILE_LOAD_UNFINISHED:
         return
     store.refuse_while_load_unfinished(call._home)
 
 
-# `run` holds the folder's lock for the whole of each of these. A new command that writes in the learner's folder
-# must be added here. `init` and `open`, which make or find their folder themselves, are the exceptions.
+# `run` holds the folder's lock for the whole of each of these commands. Add every new command that writes in the
+# learner's folder. `init` and `open` are left out because they create or find the folder themselves.
 WRITERS = (
     cmd_lesson_start, cmd_lesson_done, cmd_lesson_notes, cmd_note, cmd_next, cmd_placement_skip,
     cmd_quiz_plan, cmd_quiz_new, cmd_quiz_save, cmd_quiz_submit, cmd_quiz_record, cmd_quiz_discard, cmd_quiz_amend,
@@ -1272,9 +1270,9 @@ WRITERS = (
 
 
 def beside_a_cut_import(call):
-    """Whether this command is about to change a folder that holds the list of an import cut short
-    (.etta-import-journal, without .etta-importing). E_IMPORT_UNFINISHED when that folder is fresh: a record begun
-    there would take the files the import left for its own. `import` deals with the list itself."""
+    """True when this command will change a folder that still holds the file list of an import cut short
+    (.etta-import-journal, without .etta-importing). Raises E_IMPORT_UNFINISHED when nothing has been learned in that
+    folder yet: files the import left there would pass for the new record's own. `import` deals with the list itself."""
     home = folder_to_lock(call)
     if (home is None or os.path.abspath(home) != os.path.abspath(call._home) or call.args.handler is cmd_import
             or (call.args.handler is cmd_rebuild and not call.args.apply)
@@ -1293,8 +1291,8 @@ def beside_a_cut_import(call):
 
 
 def without_the_list(call, out, listed):
-    """A command's reply once it has worked. When `listed` (beside_a_cut_import), the cut import's list is removed,
-    with a warning where files it named were left in the folder."""
+    """`out`, the reply of a command that succeeded. When `listed` (from beside_a_cut_import) is true, remove the cut
+    import's file list, and add a warning if files it named are still in the folder."""
     if not listed:
         return out
     try:
@@ -1314,7 +1312,8 @@ def without_the_list(call, out, listed):
 
 def folder_to_lock(call):
     """The folder whose lock `run` holds for the whole of this command, or None. A `sync` command locks only a folder
-    that holds .etta-sync/ or, for `sync link`, a record to link: it writes in no other, not even a lock file."""
+    that holds .etta-sync/ or, for `sync link`, a record to link. It must write nothing in any other folder, not even
+    a lock file."""
     handler = call.args.handler
     if handler not in WRITERS or not call.has_home:
         return None
@@ -1453,7 +1452,7 @@ def keep_error_report(call, exc):
 
 
 def error_report(call, exc):
-    """The text of the file an unexpected error leaves. It never gives the error's own words, which can quote an
+    """The text of the file an unexpected error leaves. It leaves out the error's message, which can quote an
     answer key."""
     args = call.args
     lines = ["Etta error report", "",

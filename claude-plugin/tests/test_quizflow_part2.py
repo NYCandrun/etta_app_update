@@ -571,7 +571,7 @@ class SayingWhenAndWhatNext(QuizCase):
 class CapstoneTestOut(QuizCase):
 
     def test_a_pass_places_the_whole_subject(self):
-        self.sit(quiz=standard_quiz("A"))                  # started work is never credited
+        self.sit(quiz=standard_quiz("A"))                  # a pass never credits a concept already started
         expected = placement.subject_credit_ids(self.state, CUR, CAPSTONE)
         self.assertNotIn(FIRST, expected)
         self.assertNotIn(CAPSTONE, expected)
@@ -867,7 +867,7 @@ class AdviceAfterTwoMisses(SheetCase):
               "fresh questions")
 
     def assertNeverSaysStop(self, say):
-        # The review that comes back later is "also", never the only way on.
+        # The later review is offered as an extra ("also"), never as the only way on.
         self.assertIn("also comes back", say)
         self.assertEqual(say.count("comes back"), say.count("also comes back"), say)
         for words in ("for today", "come back tomorrow", "that's it", "no more"):
@@ -1278,7 +1278,7 @@ class Mixed(SheetCase):
         self.assertIn("Everything held up (one slip on Real Number System).", reply["say"])
 
     def test_a_share_that_completed_a_topic_only_until_its_correction_is_named(self):
-        # Two of three pass and complete it; one of two, once a right answer is left out, do not.
+        # Two of three right pass and complete the topic. With a right answer left out, one of two do not.
         window = [1] * 9 + [0] * 5 + [3] * 2
         self.set_rows({FIRST: {"window": window, "mastery": mastery.composite(window)}})
         planned = self.planned()
@@ -1293,7 +1293,7 @@ class Mixed(SheetCase):
 # --- the milestone --------------------------------------------------------------------------
 
 class Milestone(SheetCase):
-    # Twelve completed concepts in two subjects; trig ones reviewed longest ago.
+    # Twelve completed concepts in two subjects, with the day each was last reviewed: the trig ones longest ago.
     DONE = {"alg_001": -20, "alg_002": -9, "alg_003": -8, "alg_004": -7, "alg_005": -6, "alg_006": -5,
             "alg_007": -4, "alg_008": -3, "alg_019": -2, "alg_020": -1, "trig_001": -25, "trig_002": -24}
 

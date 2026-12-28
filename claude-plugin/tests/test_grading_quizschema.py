@@ -245,7 +245,7 @@ class QuestionRuleTests(Base):
     def test_transfer_flag_spellings(self):
         self.assertTrue(self.one(free(is_transfer=True))["is_transfer"])
         self.assertTrue(self.one(free(isTransfer=True))["is_transfer"])
-        # is_transfer, when present, is the one that is read.
+        # When is_transfer is present, isTransfer is ignored.
         self.assertFalse(self.one(free(is_transfer=None, isTransfer=True))["is_transfer"])
 
     def test_a_transfer_flag_that_is_not_true_or_false_is_refused(self):
@@ -509,7 +509,7 @@ class WarningTests(Base):
         for kind, n, transfer in (("standard", 10, 2), ("standard", 10, 3), ("testout", 8, 2),
                                   ("review", 5, 1), ("retry", 4, 1), ("retry", 4, 0), ("check", 6, 1)):
             self.assertEqual(self.warnings(quiz(n, transfer=transfer), kind), [], (kind, transfer))
-        # A recorded quiz that a replay brings in again cannot be written again: no warning.
+        # A replay brings in a quiz that is already recorded and cannot be rewritten, so it draws no warning.
         self.assertEqual(quizschema.validate(quiz(10, transfer=1), "standard", repeats_refused=False)[1], [])
 
     def test_the_usual_transfer_counts_are_the_plans(self):
@@ -737,7 +737,7 @@ class RedactTests(Base):
         for word in self.KEY_MATERIAL + ["SECRET", "31337", "90210", "true", "false",
                                          "off_by_one", "alg_010"]:
             self.assertNotIn(word, safe, word)
-        # The canonical form does hold all of it, so the check above is not vacuous.
+        # The canonical form does hold all of these, so the check above could fail.
         for word in ["isCorrect", "blanks", "rubric", "explanation", "misconception",
                      "common_wrong", "SECRET_RUBRIC", "31337", "alg_010"]:
             self.assertIn(word, canonical, word)
@@ -905,7 +905,7 @@ class PrecisionWarningTests(Base):
                                            tolerance=tolerance, common_wrong=None))
                 self.assertEqual(len(warnings), 1)
                 self.assertIn(passes, warnings[0])
-        # Coarser or finer than these, and no rounding at all: not read, so never read as something else.
+        # Coarser or finer places than these, and prompts that ask for no rounding, draw no warning.
         for prompt in ("Round 13.2 to the nearest ten. ____", "Give it to the nearest hundred. ____",
                        "Give it to the nearest ten thousandth. ____", "Which tenth is it nearest to? ____",
                        "How far is the nearest star, in light-years? ____"):

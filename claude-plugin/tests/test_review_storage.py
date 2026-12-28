@@ -35,7 +35,7 @@ IMPORT_NOW = "2026-05-12T12:00:00Z"
 
 
 def whole_record(quiz_id, kind="standard", **more):
-    """The least a quiz record's file may hold and still be read as one (store.quiz_record_fault)."""
+    """The smallest quiz record that store.quiz_record_fault accepts."""
     record = {"quiz_id": quiz_id, "kind": kind, "title": "A quiz", "date": "2026-01-01", "questions": [],
               "results": [], "score": {"correct": 0, "total": 0, "percent": 0}, "passed": False, "review": []}
     record.update(more)
@@ -62,10 +62,10 @@ def hashes(folder):
 
 
 class Killed(BaseException):
-    """Stands for the process being killed: nothing in the engine catches it, so nothing after it is written."""
+    """Stands for a killed process: the engine never catches it and so writes nothing more."""
 
 
-# The import as its own process, which ends at once when it is about to write its Nth file.
+# Runs an import in its own process, which exits just before it writes its Nth file.
 KILLED_IMPORT = """
 import os, sys
 sys.path.insert(0, sys.argv[1])
@@ -246,7 +246,7 @@ class ACutImport(Case):
         again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
         self.assertIs(again["applied"], True)
         self.assertEqual(again["imported"]["xp"], self.whole["xp"]["total"])
-        # The mark is named so that a working copy's deletion is repeated in the learner's folder.
+        # The mark is listed in "removed" so that a working copy's caller deletes it from the learner's folder too.
         self.assertNotIn(MARK, again["dirty"])
         self.assertIn(MARK, again["removed"])
         self.assert_whole(home)
@@ -261,7 +261,7 @@ class ACutImport(Case):
                 self.cut(home, at_write)
                 code, state = self.opens(home)
                 if at_write <= len(self.learner_files):
-                    # Its own record was not touched yet.
+                    # The folder's own record is still untouched.
                     self.assertIsNone(code)
                     self.assertEqual((state["seq"], state["concepts"], state["xp"]["total"]), (0, {}, 0))
                     self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
@@ -276,7 +276,7 @@ class ACutImport(Case):
                 self.assertEqual(hashes(home), expected, "the same files as an import that was never cut")
 
     def test_without_the_mark_a_cut_folder_opens_whole_or_not_at_all(self):
-        """The state is in the folder before the history, so a history that stops early is never read as the record."""
+        """The state is written before the history, so a history cut short is never taken for the whole record."""
         opened = 0
         for at_write in range(len(self.learner_files) + 1, self.total + 1):
             with self.subTest(killed_before_file=at_write):
@@ -300,7 +300,6 @@ class ACutImport(Case):
                 with mock.patch.object(store, target, side_effect=Killed()):
                     with self.assertRaises(Killed):
                         transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
-                store._release_lock(home, None)     # a killed process leaves no one to release it
                 self.assertEqual(self.opens(home)[0], "E_IMPORT_UNFINISHED")
                 self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
                 self.assert_whole(home)
@@ -354,7 +353,7 @@ class ACutImport(Case):
 
     def test_a_working_copy_of_a_cut_folder_is_refused_and_finishing_there_names_the_mark(self):
         home = self.fresh("Target")
-        self.cut(home, self.total)                      # every file but the last, and the mark is in
+        self.cut(home, self.total)                      # the mark and every file but the last are written
         with open(os.path.join(_paths.SKILL_DIR, "references", "storage.md"), encoding="utf-8") as handle:
             step = [line for line in handle if line.startswith("1. Make a working copy")]
         self.assertEqual(len(step), 1)
@@ -372,7 +371,7 @@ class ACutImport(Case):
         self.assertFalse(os.path.lexists(os.path.join(copy, MARK)))
 
     def test_a_json_export_does_not_touch_a_cut_folder(self):
-        # Refused for what it is, before the folder is looked at.
+        # A JSON export is refused before the folder is looked at.
         home = self.fresh("Json")
         self.cut(home, self.total)
         json_path = os.path.join(self.tmp, "etta-export-2026-05-10.json")
@@ -400,7 +399,7 @@ class ACutImport(Case):
         self.quiz_on(other, 4, "testout")
         _, other_zip = self.export(other, now=day(6, "13:00:00"))
         home = self.fresh("Target")
-        self.cut(home, len(self.learner_files) + 2)         # the mark is in, the record is half written
+        self.cut(home, len(self.learner_files) + 2)         # the mark is written, the record only half
         with open(os.path.join(home, MARK), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["created_at"], self.whole["created_at"])
         before = hashes(home)
@@ -413,7 +412,7 @@ class ACutImport(Case):
         self.assertEqual(caught.exception.code, "E_HOME_NOT_EMPTY")
         self.assertIn("new, empty folder", caught.exception.fix)
         self.assertEqual(hashes(home), before, "nothing was written")
-        # A file the learner removed before the later export would stay in the folder from the cut one.
+        # The same learner's later export is refused too: a file removed between the two exports would stay here.
         _, later_zip = self.export(self.source, now=day(11, "13:00:00"))
         later = transfer.import_bundle(home, later_zip)
         self.assertIs(later["can_apply"], False)
@@ -424,7 +423,7 @@ class ACutImport(Case):
         self.assert_whole(home)
 
     def test_a_mark_that_does_not_name_its_export_stops_the_retry(self):
-        # The folder cannot be told from one that holds part of another learner's record.
+        # The folder might then hold part of another learner's record.
         for name, mark in (("older", json.dumps({"app": "Etta", "kind": "import-in-progress",
                                                  "file": "etta-export-2026-05-10.zip"})),
                            ("as-1-15", json.dumps({"app": "Etta", "kind": "import-in-progress",
@@ -496,7 +495,7 @@ class ACutImport(Case):
         new = self.fresh("Marked-list-new")
         self.assertIs(self.etta(new, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
         self.assert_whole(new)
-        # A folder without the list (as in a working copy made without it) takes the import too.
+        # The import can also finish where the list is missing, as in a working copy made without it.
         gone = self.fresh("Marked-no-list")
         self.cut(gone, self.total)
         os.remove(os.path.join(gone, JOURNAL))
@@ -510,8 +509,8 @@ class ACutImport(Case):
     # --- what a cut import leaves is never taken for another learner's --------------------------
 
     def ben(self, name="Other", began=day(2, "09:00:00")):
-        """Another learner, with one recorded quiz. Returns (home, the export zip, hashes of a folder that only ever got
-        that import)."""
+        """Another learner, with one recorded quiz. Returns (home, the export zip, hashes of a new folder that holds
+        only that import)."""
         other = self.new_home(name, now=began, learner="Ben")
         self.etta(other, "placement", "skip", now=day(3, "12:02:00"))
         self.quiz_on(other, 4, "testout")
@@ -560,12 +559,12 @@ class ACutImport(Case):
         self.assertNotIn(JOURNAL, hashes(home))
         self.assert_whole(home)
 
-    # --- outside `import`, nothing of a cut import's is deleted but its list ---
+    # --- other commands delete nothing that a cut import left, except its list ---
 
     VIEWS = ("PROGRESS.md", "dashboard.html")
     CUT = ("The import of etta-export-2026-05-10.zip into this folder was cut short before it replaced the "
            "folder's record")
-    # What a fresh folder is told where the import can go on, and where it cannot.
+    # What a fresh folder is told: GOES_ON where the import can still finish, NEW_FOLDER where it cannot.
     GOES_ON = (CUT + ", so the folder may hold files of that export beside its own record, in which nothing has "
                "been learned yet.",
                "No command changes this folder until an import finishes here. Run the import again in this "
@@ -575,7 +574,7 @@ class ACutImport(Case):
                   "empty folder and use that one; the export file can be imported there.")
 
     def left_note(self, count, first):
-        """The warning of the command that removed the list beside a record that went on."""
+        """The warning given when a command removes the list from a folder that was studied in since the cut."""
         if count == 1:
             return ("An import of etta-export-2026-05-10.zip into this folder was cut short, and this folder's "
                     "record is not that export's. Of the files that import listed, 1 is in this folder as the "
@@ -587,7 +586,8 @@ class ACutImport(Case):
                 "they are: only the list the import kept (.etta-import-journal) was removed." % (count, first))
 
     def copy_without_the_list(self, home, name="copy", also=()):
-        """A working copy with the marker, the state and the history, and neither of the two files an import keeps."""
+        """A working copy with the marker, the state, the history and the files in `also`. It has neither the mark nor
+        the list unless `also` names them."""
         copy = os.path.join(self.tmp, name, "Etta")
         os.makedirs(copy)
         for rel in ("etta.json", "state.json") + tuple(also):
@@ -607,12 +607,12 @@ class ACutImport(Case):
         return out
 
     def foreign(self, home):
-        """The first learner's files in the folder, except the two views, which the folder draws again."""
+        """The first learner's files in the folder, except the two views, which the engine redraws."""
         return sorted(rel for rel in set(self.learner_files) & set(hashes(home)) if rel not in self.VIEWS)
 
     def went_on(self, name, at_write=None, began=IMPORT_NOW):
-        """A folder whose import was cut before the mark, and which was then studied in through a working copy without
-        the list. Returns (the folder, the first learner's files still in it)."""
+        """A folder whose import was cut before the mark was written, then studied in through a working copy without the
+        list. Returns (the folder, the first learner's files still in it)."""
         home = self.new_home(name, now=began)
         self.cut(home, len(self.learner_files) if at_write is None else at_write)
         theirs = self.foreign(home)
@@ -671,7 +671,7 @@ class ACutImport(Case):
         new = self.fresh("Beside-new")
         self.assertEqual(self.etta(new, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)["removed"], [])
         self.assertNotIn("warnings", self.etta(new, "open", now=IMPORT_NOW))
-        # Another learner's export goes in as into any fresh folder, the first one's files removed first.
+        # Another learner's export can be imported too: the first learner's files are removed first.
         _, other_zip, expected = self.ben()
         twin = self.fresh("Beside-2")
         self.cut(twin, len(self.learner_files))
@@ -684,7 +684,7 @@ class ACutImport(Case):
         self.assert_nothing_changes_until_an_import(home, *self.GOES_ON)
         self.assertIs(self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)["applied"], True)
         self.assert_whole(home)
-        # One that went on reads as the export's own record: only the list goes, and nothing is said.
+        # After more study the record still counts as the export's own: only the list is removed, without a warning.
         on, theirs = self.went_on("Twin", began=self.whole["created_at"])
         before = hashes(on)
         out = self.etta(on, "note", now=day(12, "13:10:00"), data={"text": "Prefers worked examples."})
@@ -724,13 +724,13 @@ class ACutImport(Case):
             with open(os.path.join(home, *rel.split("/")), "w", encoding="utf-8") as handle:
                 handle.write("The learner's own newer file, copied here by hand.\n")
         kept = {rel: hashes(home)[rel] for rel in mine}
-        # No import can finish in the folder itself: it never writes over such a file.
+        # An import never overwrites such a file, so none can finish in this folder.
         differs = ("This Etta folder holds a file of its own that differs from the export's file of the same name, "
                    "and an import never overwrites it: %s (and 1 more)." % mine[0])
         self.assert_nothing_changes_until_an_import(home, "%s. %s" % (self.CUT, differs), self.NEW_FOLDER)
         refused = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW, code=2)
         self.assertEqual((refused["code"], refused["message"]), ("E_HOME_NOT_EMPTY", differs))
-        # A working copy that holds the list and not those files names nothing to delete.
+        # A working copy with the list but without those files asks for nothing to be deleted.
         copy = self.copy_without_the_list(home, also=(JOURNAL,))
         refused = self.etta(copy, "set", "daily_goal_minutes", "45", now=IMPORT_NOW, code=2)
         self.assertEqual(refused["code"], "E_IMPORT_UNFINISHED")
@@ -812,7 +812,7 @@ class ACutImport(Case):
         self.assert_import_says_the_folder_holds_progress(home)
 
     def test_the_export_that_is_the_next_change_removes_the_list_alone_and_carries_what_was_left(self):
-        """Known and accepted: in a folder that went on, a cut import's files stay, and its exports carry them."""
+        """Known and accepted: once the learner studies on, a cut import's files stay, and later exports carry them."""
         home, theirs = self.went_on("Export-first")
         before = hashes(home)
         out, zip_path = self.export(home, now=day(12, "13:10:00"))
@@ -922,16 +922,15 @@ class ACutImport(Case):
         store.commit(home, state, "test_setup", {}, moment(now))
 
     def test_as_reported_files_of_the_learners_own_at_listed_paths_are_never_deleted_or_named(self):
-        """The import of Ann's own earlier export is cut before the mark, and she then studies on in that folder."""
+        """The import of Ann's own earlier export is cut before the mark is written. Ann studies on in that folder."""
         zip_path, exported = self.rich_export()
         home = self.fresh("Ann-new")
         with mock.patch.object(store, "begin_import", side_effect=Killed()):
             with self.assertRaises(Killed):
                 transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-        store._release_lock(home, None)
         self.assertEqual(sorted(set(exported) - set(hashes(home))), [], "every file of the export's is in")
         aside = os.path.join(self.tmp, "aside-list")
-        shutil.move(os.path.join(home, JOURNAL), aside)       # an engine that does not know the list
+        shutil.move(os.path.join(home, JOURNAL), aside)       # as for an engine that does not know the list
         self.etta(home, "placement", "skip", now=day(13, "12:02:00"))
         self.etta(home, "lesson", "start", "alg_001", now=day(13, "12:05:00"))
         page = self.etta(home, "lesson", "done", "alg_001", "--notes-file",
@@ -982,7 +981,6 @@ class ACutImport(Case):
                 with mock.patch.object(store, "begin_import", side_effect=Killed()):
                     with self.assertRaises(Killed):
                         transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-                store._release_lock(home, None)
                 theirs = hashes(home)[page]
                 copy = self.copy_without_the_list(home, name=name + "-copy")
                 self.carry_back(copy, home, self.etta(copy, "placement", "skip", now=day(4, "11:00:00")))
@@ -1013,7 +1011,7 @@ class ACutImport(Case):
         before = hashes(home)
         dry = transfer.import_bundle(home, other_zip)
         self.assertIs(dry["can_apply"], True)
-        # Every file the cut import put here, those included whose names the other export has too.
+        # Every file the cut import put here, even where the other export has a file of the same name.
         self.assertEqual(dry["would_remove"], {"file": "etta-export-2026-05-10.zip", "count": len(self.learner_files),
                                                "paths": self.learner_files[:transfer.WOULD_REMOVE_SHOWN]})
         self.assertEqual(sorted(set(mine) - set(dry["would_remove"]["paths"])), [])
@@ -1165,7 +1163,7 @@ class ACutImport(Case):
         report = transfer.import_zip(home, later_zip, now=moment(IMPORT_NOW))
         self.assertIn("my-page.md", report["removed"])
         self.assertEqual(hashes(home), hashes(clean))
-        # Cut after it.
+        # Cut after the folder's own record was touched.
         home = self.fresh("Later-marked")
         cut_early(home, writes)
         before = hashes(home)
@@ -1231,9 +1229,9 @@ class ACutImport(Case):
                     again = self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
                     self.assertIs(again["applied"], True)
                 elif MARK in hashes(home):
-                    # The last step failed quietly enough to answer: the mark alone is left.
+                    # The import succeeded except that it could not delete the mark.
                     self.etta(home, "import", self.zip_path, "--apply", now=IMPORT_NOW)
-                # A stop at a safety copy may leave it unwritten, as for any other command.
+                # A refused write of a safety copy leaves that copy missing, as with any other command.
                 self.assertEqual([rel for rel in sorted(set(hashes(home)) ^ set(expected))
                                   if not rel.startswith("backups/") and rel != "state.json.bak"], [])
                 self.assertIs(self.etta(home, "doctor", now=IMPORT_NOW)["healthy"], True)
@@ -1310,7 +1308,6 @@ class ACutImport(Case):
                 transfer.import_zip(home, zip_path or self.zip_path, now=moment(IMPORT_NOW))
             except Killed:
                 pass
-        store._release_lock(home, None)     # a killed process leaves no one to release it
         return reached
 
     def history_types(self, home):
@@ -1356,7 +1353,7 @@ class ACutImport(Case):
         for words in ("To keep that work", MARK, JOURNAL, "doctor", "new, empty folder", "Nothing was changed"):
             self.assertIn(words, refused["fix"])
         self.assertEqual(hashes(home), before)
-        # What the fix says to do keeps the work.
+        # Following the fix keeps the learner's work.
         os.remove(os.path.join(home, MARK))
         os.remove(os.path.join(home, JOURNAL))
         self.assertIs(self.etta(home, "doctor", now=day(12, "13:10:00"))["healthy"], True)
@@ -1389,7 +1386,7 @@ class ACutImport(Case):
         self.assertIs(self.etta(home, "rebuild", "--apply", now=day(12, "13:11:00"))["applied"], False)
         out, _ = self.export(home, now=day(12, "13:12:00"))
         self.assertEqual((out["complete"], sorted(self.missing(out))), (False, ["history_events"]))
-        # What the advice says makes it whole.
+        # Following the advice makes it whole.
         with zipfile.ZipFile(self.zip_path) as archive:
             for name in archive.namelist():
                 target = os.path.join(home, *name.split("/"))
@@ -1421,7 +1418,7 @@ class ACutImport(Case):
         home = self.fresh("Same-day-kept")
         self.cut(home, len(names) - len(record_files) + record_files.index(last_day) + 1, zip_path)
         self.assertNotIn(last_day, hashes(home), "cut just before the last day of the history was written")
-        self.studied_in_since(home)                     # a note that afternoon: the day's file, written anew
+        self.studied_in_since(home)                     # adds a note that afternoon, in a new file for the day
         study = hashes(home)[last_day]
         refused = self.etta(home, "import", zip_path, "--apply", now=IMPORT_NOW, code=2)
         self.assertEqual(refused["fix"], self.KEEP)
@@ -1430,7 +1427,7 @@ class ACutImport(Case):
         doctor = self.etta(home, "doctor", now=day(12, "13:10:00"))
         self.assertEqual((doctor["healthy"], doctor["home"]["history_missing"]), (True, 1))
         self.assertIs(self.etta(home, "export", now=day(12, "13:12:00"))["complete"], False)
-        # The advice, followed to the letter.
+        # Do exactly what the advice says.
         with zipfile.ZipFile(zip_path) as archive:
             for name in archive.namelist():
                 target = os.path.join(home, *name.split("/"))
@@ -1464,14 +1461,13 @@ class ACutImport(Case):
                           handle.read())
 
     def test_a_cut_folder_that_holds_only_its_own_fresh_history_is_finished_as_before(self):
-        """Killed between the mark and the removal of the fresh folder's own record: that history is not in the export,
-        and it is not study."""
+        """Killed after the mark is written and before the fresh folder's own record is removed. That record's history
+        is not in the export, but it is not study either."""
         home = self.fresh("Window")
-        self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)      # its own history is longer
+        self.etta(home, "set", "daily_goal_minutes", "45", now=IMPORT_NOW)      # one more event in its own history
         with mock.patch.object(store, "remove_raw", side_effect=Killed()):
             with self.assertRaises(Killed):
                 transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))
-        store._release_lock(home, None)
         self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
         self.assertIs(transfer.import_zip(home, self.zip_path, now=moment(IMPORT_NOW))["applied"], True)
         self.assert_whole(home)
@@ -1494,18 +1490,16 @@ class ACutImport(Case):
                 with mock.patch.object(store, target, side_effect=Killed()):
                     with self.assertRaises(Killed):
                         transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-                store._release_lock(home, None)
                 self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
                 self.assertIs(transfer.import_bundle(home, zip_path)["can_apply"], True)
                 self.assertIs(transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))["applied"], True)
                 self.assertEqual(hashes(home)[os.path.relpath(path, source).replace(os.sep, "/")],
                                  hashes(source)[os.path.relpath(path, source).replace(os.sep, "/")])
-        # A line with a number the export holds, and not a line of the export, is still study.
+        # A line that is not in the export is still study, even if the export has another line with its number.
         home = self.fresh("Twice-studied")
         with mock.patch.object(store, "end_import", side_effect=Killed()):
             with self.assertRaises(Killed):
                 transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-        store._release_lock(home, None)
         other = dict(twin, at=day(5, "12:07:02"), origin=twin["origin"] + "y")
         with open(os.path.join(home, os.path.relpath(path, source)), "a", encoding="utf-8") as handle:
             handle.write(json.dumps(other, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -1528,7 +1522,6 @@ class ACutImport(Case):
                 with mock.patch.object(store, target, side_effect=Killed()):
                     with self.assertRaises(Killed):
                         transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-                store._release_lock(home, None)
                 self.assertTrue(os.path.lexists(os.path.join(home, MARK)))
                 dry = transfer.import_bundle(home, zip_path)
                 self.assertEqual((dry["can_apply"], dry.get("blocked")), (True, None))
@@ -1539,7 +1532,6 @@ class ACutImport(Case):
         with mock.patch.object(store, "end_import", side_effect=Killed()):
             with self.assertRaises(Killed):
                 transfer.import_zip(home, zip_path, now=moment(IMPORT_NOW))
-        store._release_lock(home, None)
         self.studied_in_since(home)
         self.assertIn("1 change that the export does not hold", transfer.import_bundle(home, zip_path)["blocked"])
 
@@ -1746,12 +1738,13 @@ class ExportNamesEveryRecordedQuiz(Case):
         os.remove(self.quiz_file(self.home, self.ids[-1]))
         out, _ = self.export(self.home)
         self.assertEqual((out["complete"], self.missing(out)), (False, {"quiz_records": 1}))
-        # A working copy cannot show whether the learner's own folder has a whole export, so the name is always its own.
+        # An incomplete export always gets this name: a working copy cannot tell whether a complete one exists.
         self.assertEqual(out["path"], "exports/etta-export-2026-05-10-incomplete.zip")
         self.assertNotIn("kept_complete", out)
 
     def test_a_working_copy_is_asked_for_no_more_than_before(self):
-        """It holds the marker, the state and the newest day of the history. Days it does not hold ask for nothing."""
+        """The copy has the marker, the state and the newest day of the history. Quizzes named only in days it does not
+        have are not asked for."""
         copy = os.path.join(self.tmp, "sandbox", "Etta")
         newest = "history/2026-05/2026-05-10.jsonl"
         for rel in ("etta.json", "state.json", newest):
@@ -1921,7 +1914,7 @@ class TheExportOfAWorkingCopy(Case):
         self.etta(other, "lesson", "done", "alg_001", now=day(3, "12:31:00"))
         self.assertEqual(store.load(other)["concepts"]["alg_001"]["notes"], "")
         last = list(store.iter_events(other))[-1]
-        # Says that the lesson wrote no page, so a replay can tell it from an event of 1.15.0.
+        # "" says that the lesson wrote no page. An event of 1.15.0 has no "notes", so a replay cannot tell.
         self.assertEqual((last["type"], last["payload"]["notes"]), ("lesson_done", ""))
         out, _ = self.export(self.working_copy(other, "NoPageCopy"), now=day(3, "13:00:00"))
         self.assertEqual((out["complete"], self.lacking(out)), (True, {}))
@@ -2022,7 +2015,7 @@ class TheExportOfAWorkingCopy(Case):
             self.assertNotIn(key, whole["home"])
 
     def as_saved_by_1_15(self, home):
-        """Take the page's name out of the concept's row, as a record written before 1.16 has it."""
+        """Remove the page's name from the concept's row, as in a record written before 1.16."""
         state = store.load(home)
         del state["concepts"]["alg_001"]["notes"]
         store.commit(home, state, "test_setup", {}, moment(day(3, "12:40:00")))
@@ -2051,7 +2044,7 @@ class TheExportOfAWorkingCopy(Case):
 
     def test_the_learner_is_told_what_cannot_be_told_only_where_the_export_is_not_complete(self):
         home = self.as_saved_by_1_15(self.learner(project=True))
-        os.remove(os.path.join(home, *self.PAGE.split("/")))      # as a lesson finished without a page
+        os.remove(os.path.join(home, *self.PAGE.split("/")))      # as if the lesson had saved no page
         for n in (1, 2):
             whole, _ = self.export(home, now=day(3, "13:0%d:00" % n))
             self.assertEqual((whole["complete"], whole["path"]), (True, self.USUAL))
@@ -2092,7 +2085,7 @@ class TheExportOfAWorkingCopy(Case):
     def test_a_review_older_than_the_journal_keeps_is_asked_for_by_the_history(self):
         home = self.learner(project=True)
         state = store.load(home)
-        state["projects"][self.PID]["submissions"] = []     # as when more reviews than the journal keeps followed
+        state["projects"][self.PID]["submissions"] = []     # as if later reviews had pushed this one out
         store.commit(home, state, "test_setup", {}, moment(day(3, "12:50:00")))
         os.remove(os.path.join(home, self.FEEDBACK))
         out, _ = self.export(home, now=day(3, "13:00:00"))
@@ -2318,8 +2311,7 @@ class RecordedDaysLater(Case):
 # --- doctor and the export ask one question of the folder, in one way ----------------------------
 
 class DoctorAndTheExportAgree(Case):
-    """A folder that holds only part of the record (a working copy) is not damaged; a file that is there and cannot be
-    read is."""
+    """A folder that holds only part of the record (a working copy) is not damaged. A file that cannot be read is."""
 
     def setUp(self):
         super().setUp()
@@ -2413,7 +2405,7 @@ class DoctorAndTheExportAgree(Case):
             self.assertEqual(archive.read(rel), whole_record[:20], "the damaged file is carried as it is")
         self.assertIs(transfer.check_zip(second_path)["complete"], False)
 
-        # The way out the note gives.
+        # Do what the note advises.
         with zipfile.ZipFile(first_path) as archive:
             good = archive.read(rel)
         with open(damaged, "wb") as handle:
@@ -2467,7 +2459,7 @@ class DoctorAndTheExportAgree(Case):
         self.assertIs(out["healthy"], False)
         self.assertEqual(report["quiz_records_unreadable"]["quizzes"], [quiz_id])
 
-        # The way out the refusal gives.
+        # Do what the refusal advises.
         with zipfile.ZipFile(first_path) as archive:
             good = archive.read(rel)
         for home, now in ((self.home, day(10, "15:00:00")), (target, "2026-05-12T12:30:00Z")):
@@ -2487,13 +2479,13 @@ class DoctorAndTheExportAgree(Case):
             lambda record: record["score"].update(total=str(record["score"]["total"])), "three whole numbers")
 
     def test_a_quiz_record_whose_score_contradicts_itself_is_damage(self):
-        """The three numbers of the score are compared with one another, not worked out again from the answers."""
+        """The three numbers of the score are only compared with one another, not recomputed from the answers."""
         self.assertEqual(self.etta(self.home, "quiz", "review", self.ids[1], now=day(10, "13:05:00"))["score"],
                          {"correct": 6, "total": 6, "percent": 100})
         self.assert_damage_is_found_by_every_reader(lambda record: record["score"].update(correct=0), "contradict")
 
     def test_a_quiz_record_without_its_log_still_reads_and_only_its_correction_is_refused(self):
-        """The review of a quiz needs nothing of the log; only a correction does."""
+        """Reviewing a quiz does not use the log; only correcting it does."""
         quiz_id = self.ids[-1]
         whole = self.etta(self.home, "quiz", "review", quiz_id, now=day(10, "13:10:00"))
         self.change_record(quiz_id, lambda record: record.pop("log"))
@@ -2692,7 +2684,7 @@ class DoctorAndTheExportAgree(Case):
     def test_early_days_gone_behind_a_whole_state_event_still_count_for_the_export(self):
         """A rebuild ignores everything before the last whole-state event. An export must not."""
         state = store.load(self.home)
-        state["_history_behind"] = True             # as the save after a recovery records the whole state
+        state["_history_behind"] = True             # makes this save record the whole state, as after a recovery
         state["xp"]["total"] += 1
         store.commit(self.home, state, "test", {}, moment(day(7)))
         os.remove(self.day_file(4))

@@ -101,8 +101,8 @@ def development_commit(base_dir):
 
 
 def check_public(public, dev_top):
-    """The public checkout as a real path, after the checks that keep this tool from
-    emptying some other folder called etta, or writing a page through a link."""
+    """The real path of the public checkout. The checks keep this tool from emptying some other folder called
+    etta, and from writing a page through a symbolic link."""
     real = os.path.realpath(public)
     top = top_folder(real)
     if top is None or top != real:
@@ -183,7 +183,7 @@ def published_differences(public, ref, build_dir):
 
 def check_version_is_free(public, version, build_dir):
     """Refuse a version number that is already published with other contents. True when the public
-    checkout's last commit already holds exactly these."""
+    checkout's last commit already holds this build."""
     refs = []
     code, out = git(public, "cat-file", "blob", "HEAD:%s/%s" % (PLUGIN_FOLDER, MANIFEST))
     if code == 0 and version_of(out) == version:
@@ -206,9 +206,9 @@ def check_version_is_free(public, version, build_dir):
 
 
 def check_git_will_take(public, build_dir, rules):
-    """Refuse when an ignore rule the release brings (`rules`, the bytes of the .gitignore it will write)
-    matches a file that is not yet in the public repository: "git add" would leave it out. The rules are
-    tried in an empty repository made for the question."""
+    """Refuse when the .gitignore of the release (`rules`, its bytes) matches a file of the release that is not
+    yet in the public repository: "git add" would leave it out. The rules are tried in an empty temporary
+    repository."""
     names = [PLUGIN_FOLDER + "/" + name
              for name in members(os.path.join(build_dir, package.PLUGIN_FILE))]
     names += [DOWNLOADS_FOLDER + "/" + name for name in list(package.OUTPUTS) + [SUMS_FILE]]
@@ -337,8 +337,8 @@ def missing_from_page(page, facts):
 # --- writing, and reading back ----------------------------------------------------------------
 
 def write_public(public, build_dir):
-    """Write the plugin folder, the packages and the checksums. Returns the number of plugin files. A file
-    written fresh always has a new time, so git looks at its bytes."""
+    """Write the plugin folder, the packages and the checksums. Returns the number of plugin files. Even
+    an unchanged file is written again: its new modification time makes git compare the bytes."""
     plugin = os.path.join(public, PLUGIN_FOLDER)
     if os.path.isdir(plugin):
         shutil.rmtree(plugin)
@@ -433,8 +433,8 @@ def differences(public, build_dir, plugin_dir):
 # --- the release -------------------------------------------------------------------------------
 
 def run_suite():
-    """Run every test. Returns (exit status, how many tests ran). An ETTA_ setting can point the tests at
-    another copy of the engine (tests/_paths.py), so all but the validator's are left out."""
+    """Run every test. Returns (exit status, how many tests ran). ETTA_ environment variables are left out,
+    except the validator's: one can point the tests at another copy of the engine (tests/_paths.py)."""
     env = {name: value for name, value in os.environ.items()
            if not name.startswith("ETTA_") or name == "ETTA_SKILL_VALIDATOR"}
     sys.stdout.flush()

@@ -25,8 +25,8 @@ from test_sync_replay import at  # noqa: E402
 # --- answers submitted before the checker was corrected ------------------------------------------
 
 class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
-    """The quiz in progress holds the verdicts of the checker that took the answers in. Here they are
-    rewritten to what an older checker gave: it credited every answer of the audit's sheet."""
+    """A quiz in progress keeps the verdicts its answers got when they were submitted. These tests rewrite them
+    to an older checker's, which credited every answer of the audit's sheet."""
 
     def seal_as_credited(self, *ids):
         """Rewrite the quiz in progress's sealed verdicts for these questions to "correct"."""
@@ -53,7 +53,7 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(self.ids(lists["to_verify"]), ["q1", "q2"])
         self.assertEqual(self.ids(lists["to_judge"]), ["q4", "q5"])
 
-        # q3 is blank: wrong whoever reads it, so it needs no judgment.
+        # q3 is blank, so it is wrong under any checker and needs no judgment.
         refused = self.refused("E_MISSING_JUDGMENT", "quiz", "record", now=cli_at(4))
         for qid in ("q1 was credited when the answers were submitted", "q2 was credited",
                     "q4 could not be checked automatically", "q5 could not be checked automatically"):

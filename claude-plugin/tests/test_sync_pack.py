@@ -75,8 +75,8 @@ class ModelStore(object):
         self.docs = {}
 
     def commit(self, plan, calls=None):
-        """Make a plan's calls, or only the first `calls` of them. Returns the head's version after the
-        commit call, else None."""
+        """Make a plan's calls, or only the first `calls` of them. Returns the head's new version, or None
+        when the last call, which writes the head, was not made."""
         writes = {}
         for item in plan["slots"]:
             writes[item["path"]] = (item["text"], item["expect"])
@@ -144,8 +144,8 @@ def folder_files(home):
 
 
 def generated_year(rng):
-    """The files of a year's Etta folder: studying about every other day, two quizzes a sitting, with
-    some that are never carried (backups/ and exports/)."""
+    """A year of an Etta folder's files: study about every other day, two quizzes a sitting, and some
+    files that are never carried (backups/ and exports/)."""
     files = []
     start = datetime.date(2025, 12, 22)
     clock = 1766390400 * 10 ** 9
@@ -365,7 +365,7 @@ class Slices(TempFolder):
             quiz = "q-202612%02d-%06d-alg_%03d" % (day, number, number % 90)
             ending = ".md" if number % 4 else ".svg"
             path = ("quizzes/2026-12/%s.md" % quiz) if ending == ".md" else ("charts/%s-1.svg" % quiz)
-            # A few thousand words of text, as in a heavy year.
+            # Long reports, as in a heavy year.
             files.append(file_item(path, b"# Report\n\n" + text_of(self.rng, 1500), BIG_TIME + number))
         stream = syncpack.pack_files("report-2026-12-3", files)
         self.assertEqual(stream["files"], 200)
@@ -653,7 +653,7 @@ class Unpacking(TempFolder):
         with self.assertRaises(syncpack.Damaged) as caught:
             syncpack.read_head(head)
         self.assertEqual(caught.exception.key, "head")
-        head["checksum"] = syncids.head_checksum(head)           # so the head itself reads
+        head["checksum"] = syncids.head_checksum(head)           # so that the head passes its own check
         self.damaged(entry=syncpack.read_head(head)["parts"]["views"], key="views")
 
     def test_a_file_whose_size_or_checksum_does_not_match_the_index_is_caught(self):
@@ -701,7 +701,7 @@ class Unpacking(TempFolder):
         self.damaged(docs, entry, "core", "no index")
 
     def test_a_stream_that_unpacks_to_too_much_or_stops_early_is_caught(self):
-        """An unpacker object returns what it could read of a stream cut short; the one-call form raises."""
+        """For a stream cut short, a decompressor object returns what it could read; the one-call functions raise."""
         for codec, pack in (("xz", lzma.compress), ("zlib", zlib.compress)):
             packed = pack(b"a" * 5000)
             self.assertEqual(syncpack._decompress(packed, codec, "core", "p"), b"a" * 5000)
@@ -1170,7 +1170,7 @@ class SlotsOfASave(TempFolder):
             live = len(syncpack.named_slots(self.head))
             documents = len(self.store.slot_docs())
             self.assertLessEqual(documents, live + 40, "save %d" % number)
-            # Readers still holding one of the two heads before find every slot at the version it names.
+            # A device still using either of the two heads before this one finds every slot at the version named.
             for older in heads[-3:-1]:
                 for slot, version in syncpack.named_slots(older).items():
                     self.assertEqual(self.store.docs[syncids.slot_path(REC, slot)][0], version)

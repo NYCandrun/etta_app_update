@@ -185,7 +185,7 @@ def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now)
 
 
 def profile_interests(profile, warnings):
-    """The interests in a profile file, as a list; what is not kept as written is named in `warnings`."""
+    """The interests in a profile file, as a list. Anything changed or left out is reported in `warnings`."""
     given = profile.get("interests")
     change_words = "To change the list: set interests --file <file>."
     if given is None:

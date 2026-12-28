@@ -29,7 +29,7 @@ POSIX = os.sep == "/"       # a backslash or a colon can be part of a file name 
 
 
 def whole_record(quiz_id, kind="standard"):
-    """The least a quiz record's file may hold and still be read as one (store.quiz_record_fault)."""
+    """A quiz record that holds just enough for store.quiz_record_fault to accept it."""
     return {"quiz_id": quiz_id, "kind": kind, "title": "A quiz", "date": "2026-12-16", "questions": [],
             "results": [], "score": {"correct": 0, "total": 0, "percent": 0}, "passed": False, "review": []}
 
@@ -45,8 +45,8 @@ def empty(path):
 
 
 def rewritten(zip_path, out_path, replace):
-    """A copy of an export zip with some members' bytes replaced ({name: bytes}) and its list of
-    contents brought in line."""
+    """A copy of an export zip with some members' bytes replaced ({name: bytes}) and its manifest updated to
+    match."""
     with zipfile.ZipFile(zip_path) as archive:
         names = archive.namelist()
         manifest = json.loads(archive.read(names[0]).decode("utf-8"))
@@ -333,7 +333,8 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertIn("charts/slope.svg (and 1 more)", dry["blocked"])
 
     def test_the_same_file_and_the_views_are_no_obstacle(self):
-        # The first is already the export's, as when a stopped import is run again. The engine draws the views again.
+        # The first file is the same as the export's, as when a stopped import is run again. The engine redraws the
+        # views.
         store.write_text(self.fresh, "lessons/physics/kinematics.md", "# Kinematics\n")
         store.write_text(self.fresh, "dashboard.html", "<html>the new folder's own</html>")
         store.write_text(self.fresh, "PROGRESS.md", "# Nothing yet\n")

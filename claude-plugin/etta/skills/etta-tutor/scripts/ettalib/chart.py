@@ -46,17 +46,17 @@ PLOT_W = W - MARGIN_LEFT - MARGIN_RIGHT
 PLOT_H = H - MARGIN_TOP - MARGIN_BOTTOM
 SAMPLES = 240               # steps sampled per function
 Y_CLAMP_FACTOR = 4          # window heights: a curve further outside the window than this is a gap
-TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # the auto y-range ignores the extreme 2% at each end
-WALL_MAX = 2                # ... but not a start or end of a curve within this many times the height
-AUTO_PAD = 0.05             # air above and below a function plot, as a share of the height
+TRIM_LOW, TRIM_HIGH = 0.02, 0.98   # the automatic y-range leaves out the extreme 2% at each end
+WALL_MAX = 2                # ... but keeps a curve's first or last value within this many heights of the rest
+AUTO_PAD = 0.05             # empty space above and below a function plot, as a share of its height
 # See _rounding_noise.
 NOISE_WINDOW = 1e-6         # of the numbers plotted
 NOISE_NUDGE = 1e-9          # of the domain's width
 NOISE_SAMPLES = 0.01        # of the samples
-DATA_PAD = 0.08             # air above and below a data chart
+DATA_PAD = 0.08             # empty space above and below a data chart
 TICK_COUNT = 5
 EXPONENT_DECIMALS_MAX = 3   # of a tick label in exponent form (1.005e-5)
-PLAIN_TICK_BELOW = 1e7      # a large tick that needs more than one decimal there is written in full below this
+PLAIN_TICK_BELOW = 1e7      # below this, a tick needing more than one decimal in exponent form is written in full
 BAR_GROUP_FILL = 0.7        # the share of a group's width its bars take
 BREAK_BISECTIONS = 8        # see _find_break
 BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
@@ -64,7 +64,7 @@ BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over tw
 TURN_BISECTIONS = 20        # see _turns
 SETTLED = 0.04              # the share of its height by which a top may still move; a pole moves by more
 HOLE_SIDE = 1e-4            # of the domain: how close beside a missing point _holes reads the curve
-BETWEEN = (0.31, 0.5, 0.73)   # see _too_fast; uneven, as a regular grid would miss a wave much faster than itself
+BETWEEN = (0.31, 0.5, 0.73)   # where _too_fast looks between samples; an even grid can miss a fast wave
 OFF_LINE_MAX = 0.10         # of the window's height: further than this from the drawn line, a stretch is wrong
 WRONG_STRETCHES_MAX = 0.15  # a curve with a larger share of wrong stretches is too fast for its samples
 
@@ -422,7 +422,7 @@ LATEX_DEPTH_MAX = 8         # braces nested deeper are flattened, not read
 _MATH_SPAN = re.compile(r"\$\$(.+?)\$\$|\$(?=\S)([^$]*?\S)\$(?!\d)", re.DOTALL)
 _PLAIN_POWER = re.compile(r"\^([+-]?\d+)(?![.\d])")
 _SCRIPT_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
-# Private markers while reading (removed from the text first, so they cannot clash).
+# Markers put into a label while it is read. plain_text first removes these characters, so they cannot clash.
 _DOLLAR, _MATH_ON, _MATH_OFF = "\x00", "\x01", "\x02"
 
 
@@ -551,7 +551,7 @@ class _Latex:
         self.i += 1
         if c == "\\":
             name = self.command_name()
-            return _Latex("\\" + name, self.depth + 1, in_math).read()   # without arguments of its own
+            return _Latex("\\" + name, self.depth + 1, in_math).read()   # the command's own arguments are not read
         return c
 
     def script(self, superscript):
@@ -657,7 +657,7 @@ def _ticks(low, high, count=TICK_COUNT):
     values = []
     tick = math.ceil(low / step) * step
     while tick <= high + step * 1e-9 and len(values) < 50:
-        values.append(0.0 if abs(tick) < step * 1e-9 else tick)   # tidy float dust around zero
+        values.append(0.0 if abs(tick) < step * 1e-9 else tick)   # a rounding error around zero
         tick += step
     return values, step
 
@@ -698,9 +698,9 @@ def _sample_xs(domain):
 
 
 def _auto_y_range(funcs, domain):
-    """The y-axis fitted to the curves without their extreme tails, so that a near-asymptote does not
-    flatten the rest. True tops and bottoms stay inside, and so do the ends of a curve, except a wall
-    that would squeeze the rest (x^-2.5 near 0)."""
+    """(low, high) of the y-axis that fits the curves. The extreme 2% at each end are left out, so that a
+    near-asymptote does not flatten the rest. Peaks and dips are kept, and so is a curve's value at either end
+    of the domain, unless it is so far out that it would flatten the rest (x^-2.5 near 0)."""
     ys = []
     for func in funcs:
         for x in _sample_xs(domain):
@@ -717,7 +717,7 @@ def _auto_y_range(funcs, domain):
     kept += [y for func in funcs for _, y, settled in _turns(func["fn"], domain) if settled]
     low, high = min(kept + [low]), max(kept + [high])
     if high > low and _rounding_noise(funcs, domain, low, high):
-        # The curve is one value: draw it as the level line it is.
+        # The curves have one value: draw a level line.
         middle = ys[len(ys) // 2]
         low = high = middle if abs(middle) > high - low else 0.0
     low, high = _expand(low, high)
@@ -727,8 +727,8 @@ def _auto_y_range(funcs, domain):
 
 def _turns(fn, domain):
     """Where a curve turns or stops (a peak, a dip, the end of a square root), as (x, y, settled). Each is
-    followed from the sample beside it by halving the step, because a sharp resonance falls between two
-    samples. `settled` is false where the curve still runs away over the smallest step, as at a pole."""
+    searched for from the nearest sample in ever smaller steps, because a sharp peak can lie between two
+    samples. `settled` is false where the curve still changes a lot over the smallest step, as at a pole."""
     points = [(x, fn(x)) for x in _sample_xs(domain)]
     turns = []
     for (_, before), (x, y), (_, after) in zip(points, points[1:], points[2:]):
@@ -755,9 +755,9 @@ def _turns(fn, domain):
 def _rounding_noise(funcs, domain, low, high):
     """True when the spread of the curves from `low` to `high` is rounding noise, as in sin(x)^2 + cos(x)^2.
 
-    The spread must be tiny against the numbers plotted, and for more than a few samples a minute move
-    of x to either side must move y visibly. A real curve does not move at such a step, however small
-    its numbers (1.6e-19 * x), and a jump (floor x) moves it on one side only."""
+    Two things must hold. The spread is tiny next to the numbers plotted. And at more than a few samples, a
+    minute step of x to either side changes y visibly. A real curve does not change over such a step, however
+    small its numbers (1.6e-19 * x), and a jump (floor x) changes it on one side only."""
     spread = high - low
     if spread > NOISE_WINDOW * max(abs(low), abs(high), abs(domain[0]), abs(domain[1])):
         return False
@@ -771,7 +771,7 @@ def _rounding_noise(funcs, domain, low, high):
                 continue
             samples += 1
             before, after = fn(x - nudge), fn(x + nudge)
-            if min(abs(before - y), abs(after - y)) > spread * 0.1:   # false when either has no value
+            if min(abs(before - y), abs(after - y)) > spread * 0.1:   # false when `before` is NaN
                 rough += 1
     return rough > samples * NOISE_SAMPLES
 
@@ -782,7 +782,7 @@ def _find_break(fn, left, right, limit):
 
     A step taller than `limit` is halved a few times, keeping the half with the bigger step: it shrinks
     on a continuous curve, but not across a pole (tan x) or a jump (floor x). BREAK_STEP_KEPT is so high
-    because a root curve leaving the axis is one curve and shrinks slowly (x^0.05: 7% in two halvings)."""
+    because the step shrinks slowly where a root curve leaves the axis (x^0.05: 7% in two halvings)."""
     (x0, y0), (x1, y1) = left, right
     heights = []   # the step before each halving
     for _ in range(BREAK_BISECTIONS):
@@ -846,7 +846,7 @@ def _curve_steps(fn, domain, scale, window):
 
 def _holes(fn, domain, window):
     """The single points missing from a curve at a whole or a half number, as (x, y): (x^2 - 4)/(x - 2)
-    has none at 2, though it runs to 4 from both sides."""
+    has no value at 2, though it approaches 4 from both sides."""
     (x0, x1), (low, high) = domain, window
     holes = []
     for x in (n / 2 for n in range(math.floor(x0) * 2, math.ceil(x1) * 2)[:2 * SAMPLES]):
@@ -867,16 +867,16 @@ def _strokes_inside(steps):
 
 
 def _too_fast(fn, domain, window):
-    """True when the samples are too few to show a curve, so that the picture is a different one (a 440 Hz
-    sine over one second comes out as 40 smooth waves): read again between two samples, the function lies
-    too far from the line drawn there. A ripple less than a tenth as tall as the window is not found."""
+    """True when the samples are too few to show the curve: a 440 Hz sine over one second would be drawn as 40
+    smooth waves. The function is read again between samples, and too often it lies far from the line drawn
+    there. A ripple less than a tenth as tall as the window is not found."""
     low, high = window
     limit = (high - low) * OFF_LINE_MAX
     xs = _sample_xs(domain)
     ys = [fn(x) for x in xs]
     counted = wrong = 0
     for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
-        if not (low <= y0 <= high and low <= y1 <= high):   # also false for a sample with no value
+        if not (low <= y0 <= high and low <= y1 <= high):   # a sample with no value is skipped too
             continue
         between = [fn(x0 + (x1 - x0) * share) for share in BETWEEN]
         if not all(math.isfinite(y) for y in between):
@@ -1091,7 +1091,7 @@ def _left_margin(window, ylabel):
 
 
 def _plot_width(legend_labels, left=MARGIN_LEFT):
-    """The plot gives up the width of the legend, which sits beside it."""
+    """The width left for the plot by the margins and the legend, which sits beside it."""
     width = W - left - MARGIN_RIGHT
     if not legend_labels:
         return width
@@ -1228,7 +1228,8 @@ def _range_text(low, high):
 
 
 def _function_alt(spec, window):
-    """Never shows an expression: a quiz question may ask the learner to recognize it."""
+    """The screen-reader description of a function plot. It never shows an expression, because a quiz question may
+    ask the learner to recognize it."""
     count = len(spec["funcs"])
     labels = ", ".join(f.get("label") or "curve %d" % (i + 1) for i, f in enumerate(spec["funcs"]))
     axes = ""
@@ -1280,11 +1281,12 @@ def render_svg(spec, repeated=None, drawn=None):
 # --- What the drawing left out --------------------------------------------------
 
 def drawn_faults(spec, figure=False):
-    """(problems, warnings), each in plain words, that only drawing a parsed spec shows.
+    """(problems, warnings), each in plain words: what shows only once a parsed spec is drawn.
 
-    problems: something the spec asks for is missing from the picture, or cannot be told from another
-    part of it; a quiz figure with any is refused. warnings: drawn, but not as written, or with
-    figure=True a data chart with more rows than a quiz figure's table lists."""
+    problems: something the spec asks for is missing from the picture, or cannot be told from another part of
+    it. A quiz figure with any is refused.
+    warnings: something is drawn, but not as written. With figure=True, also a data chart with more rows than a
+    quiz figure's table lists."""
     drawn = _Drawn()
     render_svg(spec, drawn=drawn)
     problems, warnings = [], []

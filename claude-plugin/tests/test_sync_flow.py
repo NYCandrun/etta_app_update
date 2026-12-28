@@ -48,7 +48,7 @@ def head_of(fake, rec):
 
 
 class Stopped(BaseException):
-    """The process stops here: not an error any engine code catches."""
+    """Raised to end the process at a chosen point. Engine code does not handle it."""
 
 
 class FlowTest(unittest.TestCase):
@@ -565,8 +565,8 @@ class TwoDevices(FlowTest):
         return out
 
     def open_quiz(self, when, wrong=None, saved=None):
-        """A quiz started on the computer, submitted (wrong in `wrong`) or saved with the answers `saved`,
-        and its files saved to the store. Returns the questions."""
+        """Start a quiz on the computer and save its files to the store. With `wrong`, submit it with those
+        questions wrong; with `saved`, save those answers. Returns the questions."""
         home, quiz = self.home, standard_quiz("open")
         self.command(home, when, lambda state: quizflow.new(home, state, CUR, "alg_001", "standard",
                                                             copy.deepcopy(quiz), when))
@@ -664,7 +664,7 @@ class TwoDevices(FlowTest):
 
     def a_replay_that_replaces_an_answer(self, stop=None):
         """The phone's sitting, replayed on top of the computer's, replaces the computer's answer to q1.
-        With `stop`, the phone's call ends just "before" or "after" step.json keeps that the sitting is
+        With `stop`, the phone's call ends just "before" or "after" step.json records that the sitting was
         replayed, and the next call goes on. Returns the phone's tutor."""
         self.open_quiz(self.at(10), saved={"q2": "b"})
         phone = self.loaded_phone()
@@ -887,7 +887,7 @@ class TwoDevices(FlowTest):
         self.assertNotIn(sync.PRESENCE_QUESTION, closed.said)
 
     def test_a_limit_learned_from_a_refusal_is_forgotten_when_the_next_sitting_starts(self):
-        # A refusal's kind is read from its wording, so a limit can be learned from one not about size.
+        # A refusal's kind is guessed from its wording, so one that is not about size can still set a limit.
         syncstate.set_call_limit(self.home, {"documents": 4, "bytes": 600000})
         self.note_and_save(self.computer, "Saved under the learned limit.", self.at(5))
         self.assertEqual(syncstate.read_link(self.home)["call_limit"], {"documents": 4, "bytes": 600000},
@@ -1127,7 +1127,7 @@ class Joining(FlowTest):
 
 
 class TheJob(FlowTest):
-    """The job `sync next` keeps in step.json ("data"), held to sync.JOB's list of fields."""
+    """The job `sync next` keeps in step.json ("data"), checked against sync.JOB's list of fields."""
 
     def machine(self):
         return sync._Machine(self.home, syncstate.read_step(self.home), None, self.at(5), None)
@@ -1218,10 +1218,10 @@ class TheJob(FlowTest):
         self.assertEqual(sync.status_brief(self.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
         self.assertStoreHolds(self.home)
 
-    # Three job fields that no sitting above writes. The driver checks each job against sync.JOB.
+    # The next three tests write job fields that no sitting above does. The driver checks each job against sync.JOB.
 
     def stages_kept(self):
-        """Every stage given to step.json from here on, in order."""
+        """A list that collects every stage written to step.json from here on, in order."""
         kept, real = [], syncstate.write_step
 
         def write(home, printed, **fields):

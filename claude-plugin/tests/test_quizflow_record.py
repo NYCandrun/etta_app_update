@@ -729,7 +729,7 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(row["attempts"], 2)
         self.assertEqual(row["streak"], 2)
         self.assertEqual(len(row["window"]), 15)
-        # 6 days would grow to 15, but a passed review at mastery 1.0 is an expert's: 30 at least.
+        # The interval would grow from 6 days to 15, but a review passed at mastery 1.0 gets at least 30.
         expected = max(sm2.grow(6, C.EASE_DEFAULT), C.EXPERT_MIN_INTERVAL_DAYS)
         self.assertEqual(row["interval"], expected)
         self.assertEqual(row["due"], day(6 + expected))
@@ -1275,7 +1275,7 @@ class Placement(QuizCase):
                                       now=later(days=3))
         self.assertEqual(error.message, "q3 repeats a question word for word from the Placement check of "
                                         "2026-12-21.")
-        # A replay takes it: the sitting was recorded before this was refused.
+        # A replay accepts it: its sitting may have been recorded before this rule.
         with store.replay_origin(later(days=3)):
             self.assertEqual(self.new(cid="alg_010", kind="check", quiz=check, now=later(days=3))["n"], 6)
         quizflow.discard(self.home, self.state, later(days=3))
@@ -1809,7 +1809,7 @@ class OnlyAMissedQuizTakesCompletionAway(QuizCase):
                       self.review(wrong=("q1",))["mastery"]["why"])
 
     def test_a_topic_never_complete_is_complete_at_its_second_pass_in_a_row(self):
-        window = [1] * 14 + [0] * 4 + [3, 2]            # 0.6875
+        window = [1] * 14 + [0] * 4 + [3, 2]            # mastery 0.6875
         self.held(window, interval=1, due=day(0), last_attempt=day(-1), completed_on=None, streak=0)
         reply = self.review(wrong=("q2",))
         self.assertIs(reply["passed"], True)
@@ -1918,7 +1918,7 @@ PAYLOAD_FIELDS = {
     "quiz_expired": ("concept", "kind", "quiz_id"),
 }
 ON_A_SHEET = ("concepts",)  # added to quiz_new and quiz_record for a mixed sheet
-# When the pending file cannot be read: all `quiz discard` writes, and what a quiz_expired adds.
+# When the pending file cannot be read: all the fields of a quiz_discard event, and what a quiz_expired event adds.
 DAMAGED_DISCARD = ("damaged", "quiz_id")
 WHEN_DAMAGED = ("damaged",)
 

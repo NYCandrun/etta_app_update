@@ -19,7 +19,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
-from ettalib import grading, projects, quizflow, quizlog, replay, store, syncids  # noqa: E402
+from ettalib import grading, projects, quizflow, quizlog, replay, replayaside, store, syncids  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_audit_quiz_b import unwritable  # noqa: E402
@@ -95,7 +95,7 @@ def rewrite_record(device, quiz_id, change):
 
 
 def rewrite_events(device, change):
-    """Change the stored history by hand, in the store's own line format."""
+    """Apply `change` to every event of the stored history, keeping the store's line format."""
     for path in store.history_paths(device.home):
         with open(path, encoding="utf-8") as handle:
             events = [json.loads(line) for line in handle if line.strip()]
@@ -489,7 +489,7 @@ class ARecordChangedByHand(OneDevice):
         waiting = quizlog.owed(self.device.home, record)
         self.assertEqual((waiting["key"], waiting["ids"], waiting["changes"]), ("amended", ["q10"], AMEND))
         self.assertEqual(self.doctor()["home"]["quiz_files_behind"]["count"], 1)
-        # Any other change waits for it.
+        # Any other change is refused until this one is finished.
         before = folder(self.device.home)
         self.refused("E_BAD_AMEND", at(55), self.quiz_id, RELABEL)
         self.assertEqual(folder(self.device.home), before)
@@ -524,7 +524,7 @@ class AReplaySendsWhatWasSent(ReplayCase):
         return quiz_id
 
     def carried(self):
-        """Replay this device's sitting, which must all be carried. Returns the reply."""
+        """Replay this device's sitting and check that all of it is carried. Returns the reply."""
         reply = self.replay(self.set_aside())
         self.assertEqual(reply["not_carried"], [], reply["say"])
         self.assertPlain(reply)
@@ -563,7 +563,7 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertHealthy()
 
     def ordinary_miss_replayed(self, judgments, change):
-        """q10, missed, is counted as an ordinary miss by the judgments or by `change`, and the sitting is replayed."""
+        """Replay a sitting whose judgments, or `change`, count the missed q10 as an ordinary miss."""
         quiz_id = self.sat(judgments)
         if change:
             self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
@@ -585,8 +585,8 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.ordinary_miss_replayed(JUDGMENTS, {"q10": {"basis": "not_transfer"}})
 
     def left_out_replayed(self, judgments, change):
-        """q1, a right answer the key should not have credited, is left out by the judgments or by `change`, and the
-        sitting is replayed. Returns the quiz id."""
+        """Replay a sitting whose judgments, or `change`, leave out q1, an answer that the key was wrong to credit.
+        Returns the quiz id."""
         quiz_id = self.sat(judgments)
         if change:
             self.mine.amend(at(50), quiz_id, copy.deepcopy(change))
@@ -625,7 +625,7 @@ class AReplaySendsWhatWasSent(ReplayCase):
         aside = self.set_aside()
         self.replay(aside)
         events = len(read_events(self.mine.home))
-        os.remove(os.path.join(aside, replay.REPLAY_FILE))      # its progress is lost: planned afresh
+        os.remove(os.path.join(aside, replay.REPLAY_FILE))      # its progress is lost, so it is planned again
         reply = self.replay(aside)
         self.assertEqual((reply["carried"], reply["not_carried"]), ([], []), reply["say"])
         self.assertEqual(len(read_events(self.mine.home)), events)
@@ -721,7 +721,7 @@ class AReplaySendsWhatWasSent(ReplayCase):
         self.assertHealthy()
 
     def test_a_correction_whose_event_lost_its_changes_is_named_and_not_worked_out(self):
-        # The event's own copy of what was sent is the only thing a replay sends.
+        # A replay can send only the changes kept in the event itself.
         quiz_id = self.sat()
         self.mine.amend(at(50), quiz_id, copy.deepcopy(AMEND))
         rewrite_events(self.mine, without_event_fields)
@@ -749,7 +749,8 @@ class TwoChangesInOneSecond(ReplayCase):
         self.quiz_id = sit(self.other, at(31), STANDARD, standard_quiz("SEC"), self.WRONG + ("q8",), judgments)
         shutil.rmtree(self.mine.home)
         self.mine = self.other.copy_to(self.mine.home)
-        # One note here makes the two histories part, so each change below is matched and not taken for shared history.
+        # This note makes the two histories differ, so a change made on both devices below is not taken for one that
+        # they already shared.
         self.other.note(at(40), "Meanwhile, on the other device")
 
     def both(self, theirs, mine, seconds_apart=0):
@@ -821,7 +822,7 @@ class TwoChangesInOneSecond(ReplayCase):
         self.assertIn("(95 out of 100)", reply["say"])
 
     def test_the_very_same_review_is_one_action(self):
-        # The record already holds this device's own event, and the common point given falls before it.
+        # The other record already has this device's own event, but the common point given is from before it.
         self.review(self.mine, 82)
         shutil.rmtree(self.other.home)
         self.other = self.mine.copy_to(self.other.home)
@@ -1091,7 +1092,8 @@ class AnInterruptedChange(OneDevice):
         self.assertEqual(record["log"][1]["changes"], self.amendments()[-1]["payload"]["changes"])
 
     def test_an_interrupted_question_left_out_for_a_wrong_key_is_finished_with_its_words(self):
-        # This basis alone makes it the same command (quizlog._decides); the files get the feedback that was saved.
+        # With the basis "invalid" the wording does not matter: the second command counts as the same one
+        # (quizlog._decides). The files get the feedback that was saved first.
         quiz_id = self.sat()
         change = {"q1": {"basis": "invalid", "feedback": "The answer is 11."}}
         self.interrupted(at(50), quiz_id, change)
@@ -1166,7 +1168,7 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         return (device or self.device).amend(at(minutes), quiz_id, {"q3": REPEAT})
 
     def placed(self, device=None):
-        """{concept id: the test-out its placement rests on} for every placed concept."""
+        """{concept id: the test-out that placed it} for every placed concept."""
         concepts = (device or self.device).state()["concepts"]
         return dict((cid, row.get("seeded_by")) for cid, row in concepts.items() if row.get("seeded"))
 
@@ -1174,8 +1176,8 @@ class PlacementsOfOverlappingTestOuts(OneDevice):
         return store.row((device or self.device).state(), cid)
 
     def two_passes(self, device=None):
-        """A test-out on alg_010, then one on alg_011, which rests on alg_010 and so vouches
-        for the same prerequisites. Returns their quiz ids."""
+        """A test-out on alg_010, then one on alg_011, which builds on alg_010 and so vouches for the same
+        prerequisites. Returns their quiz ids."""
         first = self.pass_testout(40, "alg_010", "A", device)
         self.assertEqual(self.placed(device), dict.fromkeys(self.BELOW_ALG_010, first))
         second = self.pass_testout(50, "alg_011", "B", device)
@@ -1541,7 +1543,8 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         self.assertEqual(events_of(self.mine, *CHANGE_TYPES), [])
 
     def test_a_correction_for_a_quiz_whose_copy_on_the_record_lost_its_log_is_named_for_what_it_is(self):
-        # `quiz amend` refuses this with the code for a quiz that was quizzed again since, whose words would be untrue.
+        # `quiz amend` refuses this with the code it also uses for a topic quizzed again since. The words for that would
+        # be untrue here.
         self.assertNamedAsDamaged({"q2": dict(KEY_ERROR)}, "The correction to the quiz")
 
     def test_a_relabel_for_such_a_quiz_is_named_for_what_it_is_too(self):
@@ -1730,15 +1733,15 @@ def the_checker_said(said):
 REVIEWED = "alg_002"        # completed, and due for review on the first day
 REVIEW_WORDS = "review of Order of Operations"
 TYPED_BACK = ("Compute 3*4+2^3", "20", "(3*4+2^3)")             # 1.15.0 credited it by the key
-NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")     # and this
-LONG_DECIMAL = ("Give the exact value of 1 divided by 3", "1/3", "0.33333333333")   # and 1.19.0 this
+NOT_ZERO = ("Calculate 7 minus 7", "0", "1 + 10^(-20) - 1")     # 1.15.0 credited it by the key
+LONG_DECIMAL = ("Give the exact value of 1 divided by 3", "1/3", "0.33333333333")   # 1.19.0 credited it by the key
 THE_KEYS_OWN = ("Compute 5 + (-3) - 5", "-3", "(-3)")           # 1.15.0 sent it to the tutor
 FIVE_OF_FIVE = {"correct": 5, "total": 5, "percent": 100}
 
 
 class ASittingAnEarlierCheckerGraded(ReplayCase):
-    """The key credited an answer then, so the tutor sent nothing for it; the stricter checker now leaves it to the
-    tutor."""
+    """The earlier checker credited an answer by the key, so the tutor sent nothing for it. The stricter checker leaves
+    that answer to the tutor."""
 
     def sat(self, case, said, judgments=None, others="b"):
         """This device sits a five-question review whose third answer the checker read as `said`. Returns (quiz id, the
@@ -1796,7 +1799,7 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
                          {"judgments": {}, "key_credited": ["q3"]})
 
     def test_a_correction_made_since_is_carried_with_it(self):
-        # The correction is of the very answer the key credited then.
+        # The corrected answer is the one the key credited then.
         quiz_id, _lists = self.sat(TYPED_BACK, "correct")
         self.mine.amend(at(50), quiz_id, {"q3": dict(REPEAT)})
         record = record_of(self.mine, quiz_id)
@@ -1853,7 +1856,7 @@ class ASittingAnEarlierCheckerGraded(ReplayCase):
         self.assertKeptOnly(reply, quiz_id)
 
     def test_the_tutor_cannot_have_an_answer_credited_that_way(self):
-        # "key_credited" is read in a replay alone.
+        # "key_credited" is read only in a replay.
         home = self.mine.home
         quiz = [mc("EC one"), mc("EC two"), dict(fib(TYPED_BACK[0]), blanks=[TYPED_BACK[1]]), mc("EC four"),
                 mc("EC five", transfer=True)]

@@ -1,7 +1,7 @@
 """XP, levels, badges, the day streak and the weekly rhythm.
 
-The state records which grants were given, so none is given twice. A milestone's XP has no such mark: the
-quiz flow gives it only when the sheet is first recorded. The caller commits the state.
+The state records which awards were given, so none is given twice. A milestone's XP has no such mark: the
+quiz flow gives it only when the milestone review is first recorded. The caller commits the state.
 """
 
 from datetime import timedelta
@@ -11,9 +11,9 @@ from . import constants as C
 from . import session, store
 
 AWARD_FLAGS = "lqm"   # lesson, first quiz, mastered
-# (days held since the last quiz, extra XP), largest first.
+# (days since the last quiz, extra XP), largest first.
 REVIEW_BONUSES = ((C.REVIEW_BONUS_30_DAYS, C.REVIEW_BONUS_30_XP), (C.REVIEW_BONUS_7_DAYS, C.REVIEW_BONUS_7_XP))
-# Keeps the XP badges in step with the level ladder.
+# Scales the XP badges with the cost of a level.
 XP_SCALE = C.LEVEL_STEP // 100
 
 
@@ -76,7 +76,8 @@ def held_days(before, day):
 
 def check_completions(state, cur, cid, today):
     """Module and subject bonuses that completing `cid` has just earned, each given once. A concept placed but not
-    yet quizzed counts as completed; each grant says how many of its concepts ("of") are only "placed"."""
+    yet quizzed counts as completed. Each bonus has "of", its number of concepts, and "placed", how many of those
+    are only placed."""
     meta = cur.meta(cid)
     xp = state.setdefault("xp", {})
     earned = []
@@ -149,7 +150,7 @@ def label_xp(items, cur):
 
 
 def level(total_xp):
-    """`xp_for_next` is the full cost of the current level, not what is left of it."""
+    """The level for a total of XP. "xp_for_next" is the full cost of the current level, not what is left of it."""
     left = max(0, int(total_xp or 0))
     number = 1
     while left >= number * C.LEVEL_STEP:
@@ -376,7 +377,7 @@ class _BadgeFacts:
     def _perfect(self):
         if self.event.get("kind") != "placement" and _number(self.event.get("percent")) >= 100:
             return True
-        # A row holds only its concept's part of a sheet across several concepts, so those kinds do not count.
+        # For a quiz on several concepts a row holds only its own concept's part, so those kinds do not count.
         for row in self.rows().values():
             for quiz in (row.get("recent") if isinstance(row, dict) else None) or []:
                 if (isinstance(quiz, dict) and quiz.get("kind") not in ("mixed", "milestone", "placement")
@@ -442,7 +443,7 @@ def current_streak(state, today):
 # --- weekly rhythm -------------------------------------------------------------------
 
 def week_summary(state, today):
-    """`week_streak` counts the unbroken run of past weeks that met the plan, plus this week once it has met it."""
+    """This week against the plan. "week_streak" is the run of past weeks that met it, plus this week once it has."""
     today = clock.parse_date(_iso(today))
     settings = state.get("settings") or {}
     planned = max(1, int(settings.get("days_per_week") or C.DAYS_PER_WEEK_DEFAULT))

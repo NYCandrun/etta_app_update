@@ -73,7 +73,7 @@ class Refused(Exception):
 # --- what goes in ------------------------------------------------------------------------
 
 def excluded(rel):
-    """Left out of every package (build leftovers), given a path relative to the plugin."""
+    """True for a file that goes in no package (a build leftover or a skill eval). `rel` is its path in the plugin."""
     parts = rel.split("/")
     if any(part in EXCLUDE_DIRS for part in parts[:-1]):
         return True
@@ -308,7 +308,7 @@ def validate_skill(skill_dir, validator, by_option=True):
 # --- the curriculum is the build of its source ----------------------------------------------
 
 def check_curriculum(skill_dir):
-    """(number of data files, the build's notes). Refused when the shipped data is not a fresh build."""
+    """(number of data files, the build's notes). Refused when the shipped data differs from a fresh build."""
     data = os.path.join(skill_dir, "data")
     shipped_dir = os.path.join(data, "curriculum")
     if not os.path.isdir(shipped_dir) or not os.path.isfile(os.path.join(data, "placement.json")):

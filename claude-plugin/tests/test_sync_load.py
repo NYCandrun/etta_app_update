@@ -1,7 +1,7 @@
 """Tests for loading the shared learner record into a folder.
 
-The record in the fake store is packed with syncpack.plan_save and written past the store's checks, not
-saved through syncsave, so these tests depend on the pack format alone."""
+The record is packed with syncpack.plan_save and put straight into the fake store, without syncsave, so these
+tests depend only on the pack format."""
 
 import datetime
 import hashlib
@@ -151,7 +151,7 @@ class LoadCase(unittest.TestCase):
         store.write_raw(home, rel, data, ns(when))
 
     def study(self, home, when, note="studied"):
-        """A command that changes the state, so the core and today's history change."""
+        """Commit a state change, so that the "core" part and today's history part change."""
         state = store.load(home)
         state["settings"] = dict(state.get("settings") or {})
         store.commit(home, state, "test_setup", {"note": note}, when)
@@ -162,8 +162,8 @@ class LoadCase(unittest.TestCase):
     # --- the shared record, made by packing directly ------------------------------------------
 
     def save(self, home=None, when=NOW, publish=True):
-        """Pack what changed, write it into the fake store past its checks, and record base.json and
-        index.json as a confirmed save does. With publish=False the documents never land. Returns the plan."""
+        """Pack what changed, put it straight into the fake store, and write base.json and index.json as a
+        confirmed save does. With publish=False the store gets nothing. Returns the plan."""
         home = home or self.computer
         link = syncstate.read_link(home)
         base = syncstate.read_base(home)
@@ -528,8 +528,8 @@ class ChangedLoad(JoinedCase):
         self.assertEqual(out["mode"], syncload.MODE_WHOLE)
         self.assertIn("does not name", out["why_whole"])
         self.assertEqual(out["status"], syncload.STATUS_CONFLICT)
-        # The phone's base never reached the store, so nobody can tell which of its files are its own work:
-        # every file that differs is kept, as a conflict.
+        # The phone's base never reached the store, so which of its files are its own work is unknown. Every
+        # file that differs is kept, as a conflict.
         self.assertEqual(out["keys"]["conflict"], ["charts", "lessons-algebra"])
         self.assertEqual(out["keys"]["same"], ["core", "log-2026-12-3", "project-alg_proj_01", "views"])
         self.assertTrue(out["replace_ready"])
@@ -579,7 +579,7 @@ class MergeAndConflict(JoinedCase):
         self.assertEqual(dict((path, value) for path, value in after.items() if not path.startswith(".etta-sync")),
                          dict((path, value) for path, value in before.items() if not path.startswith(".etta-sync")))
         self.assertEqual(syncstate.read_base(self.home)["head"]["gen"], 1)
-        # As the state machine does once the sitting is set aside.
+        # sync.py does this once the sitting is set aside.
         applied = syncload.apply(self.home, replace=True)
         self.assertTrue(applied["applied"])
         self.assertEqual(carried(self.home), carried(self.computer))
@@ -692,8 +692,9 @@ class Rounds(LoadCase):
         self.assertEqual(carried(self.phone()), carried(self.computer))
 
     def keep_saving(self):
-        """Saves around every read of the head: three before it, so it names slices not yet read at their
-        versions, and three after, the third of which reuses the slot of the head's chart."""
+        """drive()'s hooks for three saves before and three after each read of the head. After the first
+        three, the head names slices the load has not read at those versions. The last of the second three
+        reuses the slot that head names for its chart."""
         def before(number, step):
             if step["op"] == syncsteps.OP_GET:
                 self.three_saves()
@@ -768,7 +769,7 @@ class Damage(LoadCase):
         out = self.drive(phone)
         self.assertEqual(out["keys"]["not_held"], ["lessons-algebra"])
         self.assertEqual(out["keys"]["write"], ["charts"])
-        # Only a chat's working copy is sent to "a computer".
+        # Unlike a chat's working copy, a kept folder is not told to repair the record from a computer.
         self.assertTrue(out["say"].endswith("Everything else is loaded."), out["say"])
         self.assertEqual(syncload.apply(phone)["say"], out["say"])
         with open(os.path.join(phone, "lessons", "algebra", "notes.md"), encoding="utf-8") as handle:
@@ -973,7 +974,7 @@ class Damage(LoadCase):
         data = b"<svg>from a partial copy</svg>\n"
         expected["charts/slope.svg"] = (len(data), ns(later(30)), hashlib.sha256(data).hexdigest())
         self.assertEqual(carried(phone), expected)
-        # A kept folder needs the whole record to put the two together.
+        # The partial copy's files go on top of other parts' files, so a kept folder must read the whole record.
         self.steps = []
         out = self.drive(self.computer)
         self.assertEqual(out["mode"], syncload.MODE_WHOLE)

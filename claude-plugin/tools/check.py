@@ -4,7 +4,7 @@
     python3 -B tools/check.py [--fast] [--jobs N] [FILE ...]
 
 With no FILE, every tests/test_*.py is run. --fast leaves out the files listed in SLOW below. Do not
-raise --jobs above the number of processors: a few tests give a command a time limit on the clock.
+raise --jobs above the number of processors: a few tests have a time limit, which a busy machine can miss.
 """
 
 import argparse
@@ -23,7 +23,7 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(TOOLS_DIR)
 TESTS_DIR = os.path.join(BASE_DIR, "tests")
 
-# The files that take a quarter of a minute or more when four files run at once.
+# The files that take 15 seconds or more when four files run at once.
 SLOW = (
     "test_american_english",
     "test_audit_grading",
@@ -41,7 +41,7 @@ SLOW = (
     "test_tools",
     "test_tools_teaching",
 )
-SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before others are compared
+SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before the others are compared with them
 FILE_TIMEOUT_SECONDS = 1800
 NO_TESTS_SUFFIX = "_support"    # test_*_support.py: shared fixtures, no tests
 

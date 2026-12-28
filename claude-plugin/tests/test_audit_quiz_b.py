@@ -69,7 +69,7 @@ class Case(AuditCase):
         return self.record(labeled(quiz, wrong), now=now)
 
     def reload(self):
-        """Each command of the tutor's is a separate run that reads the folder afresh."""
+        """Load the state from disk again, as each separate command does."""
         self.state = store.load(self.home)
 
     def record_of(self, quiz_id):
@@ -212,8 +212,8 @@ class MistakesFromBeforeTheQuiz(Case):
         self.assertHealthy()
 
     def test_an_example_that_changed_since_the_quiz_is_the_one_shown_after_a_correction(self):
-        # The later quiz's copy of the row from before it shows q9 as the label's example. q9 is relabeled
-        # since, and the row shows q10.
+        # The later quiz keeps a copy of the row from before it, in which q9 is the label's example. q9 has been
+        # relabeled since, so the row now shows q10.
         first = self.sit_labeled({"q9": "first_error", "q10": "first_error"})["quiz_id"]
         review = self.sit_labeled({"q1": "second_error"}, kind="review", quiz=choice_quiz("V 122", 5),
                                   now=later(days=1))["quiz_id"]
@@ -269,9 +269,9 @@ class RelabelThenAmendOnACapstoneTestOut(Case):
 
 
 class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
-    """A failed test-out on the Algebra capstone whose q1 names alg_001 and is wrong, so that
-    alg_001 keeps the mistake; then a quiz on alg_001 itself with two wrong answers; then
-    the test-out's q1 is credited, which takes its mistake off alg_001."""
+    """A failed test-out on the Algebra capstone has a wrong q1 that names alg_001, so alg_001 keeps the mistake. A quiz
+    on alg_001 itself then has two wrong answers. Last, the test-out's q1 is credited, which takes its mistake off
+    alg_001."""
 
     def setUp(self):
         super().setUp()
@@ -288,7 +288,7 @@ class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("second_error", 1), ("third_error", 1)])
 
     def test_it_does_not_come_back_after_two_separate_corrections_of_the_later_quiz(self):
-        # The later quiz's copy of the row from before it still holds first_error.
+        # The later quiz keeps a copy of the row from before it, which still holds first_error.
         self.amend(self.quiz_id, {"q9": KEY_ERROR}, now=later(days=1, hours=2))
         self.assertEqual(seen(self.row(FIRST)["mistakes"]), [("third_error", 1)])
         self.amend(self.quiz_id, {"q10": KEY_ERROR}, now=later(days=1, hours=3))
@@ -301,10 +301,9 @@ class AMistakeThatACorrectionOfAnotherQuizTookOff(Case):
 
 
 class ACorrectionOfATestOutThatPutNoMistakeOnTheConcept(Case):
-    """A quiz on alg_001 with two wrong answers under one label; then a failed test-out on
-    the Algebra capstone whose q1 names alg_001 and is right, so that the test-out keeps a
-    copy of alg_001's mistakes and adds none; then the quiz's q9, the label's example, is
-    credited, and the row shows q10."""
+    """A quiz on alg_001 has two wrong answers under one label. A failed test-out on the Algebra capstone then has a
+    right q1 that names alg_001, so it keeps a copy of alg_001's mistakes and adds none. Last, the quiz's q9, the
+    label's example, is credited, and the row shows q10."""
 
     def setUp(self):
         super().setUp()
@@ -468,8 +467,8 @@ class CapstoneTestOutCoverage(Case):
 
 
 class CapstoneTestOutCoverageOnTheShippedCurriculum(Case):
-    """Algebra as shipped has more modules than a test-out has questions: half of what ten
-    questions can reach is five modules."""
+    """The shipped Algebra has more modules than a test-out has questions. Ten questions can reach ten of them, so a
+    test-out that covers five or more draws no warning."""
 
     cur = curriculum.default()
 
@@ -561,7 +560,8 @@ class TwoFolders(Case):
         return reply
 
     def assertSameAsControl(self, reply=None, expected=None):
-        """Every file is byte for byte the control folder's, and the repeat's reply is the one the amendment earned."""
+        """Every file matches the control folder's byte for byte, and `reply` matches `expected` but for the fields in
+        `passing`."""
         self.assertEqual(tree(self.home), tree(self.control_home))
         if reply is not None:
             passing = ("dirty", "saved_earlier", "minutes_today", "goal_met")
@@ -910,7 +910,7 @@ class CorrectingAQuizWhoseRecordingWasNotSaved(Case):
         store.write_pending(self.home, pending)
         self.reload()
         self.assertEqual(self.amend(quiz_id, {"q9": KEY_ERROR}, now=later(minutes=5))["score"]["correct"], 10)
-        # Nor once a later quiz is the concept's last one.
+        # The same holds once a later quiz is the concept's last one.
         store.set_row(self.state, FIRST, dict(self.row(), last_quiz="q-20261221-170000-alg_001",
                                               quiz_ids=["q-20261221-170000-alg_001", quiz_id]))
         store.commit(self.home, self.state, "test_setup", {}, later(minutes=6))

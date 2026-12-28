@@ -259,7 +259,7 @@ class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
         self.assertEqual(self.kept(store.load(self.home)), self.kept(self.before))
 
     def test_where_the_hole_is_not_mended_the_snapshot_is_still_never_replaced(self):
-        # A week the folder's link marks as not held explains a hole: bringing that week in fills it.
+        # A week that base.json marks as not held explains a hole: loading that week would fill it.
         from ettalib import partkeys, syncids
         week = partkeys.part_key(os.path.relpath(self.day_files()[-1], self.home).replace(os.sep, "/"))
         os.makedirs(self.path(".etta-sync"))
@@ -343,7 +343,7 @@ class MissingMarker(HomeCase):
 
 
 class WorkingCopies(HomeCase):
-    """What a working copy is told: a copy in the sandbox of a folder the scripts cannot write."""
+    """What Etta says in a working copy: a sandbox copy of a folder the scripts cannot write to."""
 
     def test_export_counts_what_this_folder_does_not_hold(self):
         for n in range(1, 4):
@@ -572,7 +572,7 @@ class PublicPageCounts(unittest.TestCase):
                    said(totals["projects"])),
                 "Every one of the %s concepts is written out the same way." % said(totals["concepts"])):
             self.assertIn(line, self.readme)
-        # The page states each of these counts nowhere with another number.
+        # Nowhere does the page give another number for one of these counts.
         for pattern, key in ((r"\*\*([\d,]+)\*\* concepts \|", "concepts"),
                              (r"([\d,]+) concepts in ", "concepts"),
                              (r"one of the ([\d,]+) concepts", "concepts"),
@@ -634,7 +634,7 @@ class PublicPageCounts(unittest.TestCase):
                           for subject in self.subjects])
 
     def test_the_public_pages_say_nothing_of_testing(self):
-        # The owner's rule: tests, bug reports and the like stay in this repository.
+        # Tests, bug reports and the like stay in this repository, off the public pages.
         said = re.compile(r"\{\{tests\}\}|\btest (suite|run)|\btests\b|\b(is|not|un) ?tested\b|\bsimulations\b|\baudit"
                           r"|\bbugs?\b|\bmeasured\b|only the first steps", re.I)
         for name in sorted(os.listdir(PUBLIC_DIR)):

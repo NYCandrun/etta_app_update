@@ -1,5 +1,5 @@
-"""The common point, setting a sitting aside, and sitting files (replayaside.py), tested on folders without
-a store.
+"""Tests for replayaside.py, on folders without a store: the common point (the last event two histories
+share), setting a sitting aside, and sitting files.
 
 Every file a command writes is given the command's time, so modification times agree with the history.
 """
@@ -275,7 +275,7 @@ class CommonPointTest(AsideCase):
         self.assertEqual(replayaside.common_point(self.computer.home, None, head), self.point)
 
     def test_a_chain_entry_the_other_record_no_longer_holds_is_passed_over(self):
-        """As when the other record's history was replaced."""
+        """This happens when the other record's history was replaced."""
         self.study_on_both()
         lie = {"gen": 9, "plan": "p9", "seq": self.point + 1,
                "tip": syncids.tip_hash(line_at(self.computer.home, self.point + 1))}

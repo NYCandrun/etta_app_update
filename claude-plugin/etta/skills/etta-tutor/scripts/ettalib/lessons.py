@@ -21,8 +21,8 @@ ELLIPSIS = "\u2026"
 
 
 def start(home, state, cur, cid, now, skip_prerequisites=False):
-    """Mark a lesson as begun. `skip_prerequisites` begins a locked concept because the learner asked for it; a
-    choice to jump made before (session._View.wanted_now) does not need it."""
+    """Mark a lesson as begun. `skip_prerequisites` allows a locked concept, because the learner asked for it. One
+    the learner chose to jump to earlier (session._View.wanted_now) is not locked and does not need it."""
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
     if not skip_prerequisites:
@@ -53,8 +53,8 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed. A
     lesson on a concept already quizzed and completed earns no XP ("again").
 
-    The event's "notes" is the page this command wrote, or "" when it wrote none, which the replay of a sitting
-    goes by. The row goes on naming the page it has."""
+    The event's "notes" is the page this command wrote, or "" for none; a replay of the sitting reads it. The row
+    keeps naming its earlier page when no new one is written."""
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
@@ -130,11 +130,11 @@ def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
     """Replace the notes page of a finished lesson with a corrected one, and record that it was replaced.
 
     The event's "was" and "now" are the SHA-256 (hex) of the page's bytes before and after; "was" is null when
-    there was no page. The page is written first. When the save then fails, the page is put back as it was, so
-    that the command sent again names the page it replaced.
+    there was no page. The page is written before the save. If the save fails, the old page is put back, so that
+    a second try records the right "was".
 
-    `was` is given only by the replay of a sitting, which takes the digest before its first try: run again after
-    a stop, it still names the page the correction replaced."""
+    Only a replay passes `was`. It takes the digest before its first try, so that running it again after an
+    interruption still names the page that was replaced."""
     meta = cur.meta(cid)
     taught = store.row(state, cid).get("lesson_done")
     if not taught:
@@ -172,8 +172,8 @@ def _page_digest(home, rel):
 
 
 def _page_as_it_is(home, rel):
-    """A page's bytes and its modification time in nanoseconds, or None when there is none. One that cannot be
-    read is refused: it could not be put back."""
+    """A page's bytes and its modification time in nanoseconds, or None when there is no page. Raises when it
+    cannot be read, since it could not be put back later."""
     try:
         with open(os.path.join(home, *rel.split("/")), "rb") as handle:
             return handle.read(), os.fstat(handle.fileno()).st_mtime_ns
@@ -207,8 +207,8 @@ def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
 
 
 def _without_title(notes_text):
-    """The notes without a "# ..." title of their own, since the header has one. Where there are more such lines,
-    they are sections and stay."""
+    """The notes without their first "# ..." title line, since the header has one. With more than one such line
+    they are section headings, and all stay."""
     first, _, rest = notes_text.partition("\n")
     titled = first.startswith("# ") and rest.strip() and "\n# " not in "\n" + rest
     return rest.strip() if titled else notes_text
@@ -224,7 +224,7 @@ def _notes_place(meta, cid):
 
 def add_note(home, state, text, now, preference=False):
     """Keep one observation about the learner. Saying the same thing again moves it to the top. A `preference` is
-    something the learner asked for, kept apart so that a run of notes never pushes it out."""
+    something the learner asked for, kept in its own list so that notes never push it out."""
     text = " ".join(str(text or "").split())
     if not text:
         raise EttaError("E_EMPTY_NOTE", "The note has no text.",
@@ -248,7 +248,7 @@ def add_note(home, state, text, now, preference=False):
     learner[key], dropped = listed[:kept_at_most], listed[kept_at_most:]
     saved = store.commit(home, state, event, {"text": text}, now)
     out = {event: entry, key: len(learner[key]), "dirty": saved["dirty"]}
-    # A dropped wish whose words the new one holds is not lost.
+    # A dropped wish whose words are part of the new one is not lost.
     gone = [item.get("text") for item in dropped
             if str(item.get("text") or "").rstrip(".").casefold() not in text.casefold()]
     if preference and gone:

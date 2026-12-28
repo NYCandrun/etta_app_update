@@ -71,8 +71,8 @@ def quiz_record(quiz_id, day, rng, questions=10):
     review = [{"id": "q%d" % n, "prompt": text(60), "verdict": rng.choice(["correct", "incorrect"]),
                "your_answer": text(12), "correct_answer": text(12), "feedback": text(40)}
               for n in range(1, questions + 1)]
-    # The least store.quiz_record_fault takes for a quiz's record. The score is for ten questions,
-    # whatever `questions` is.
+    # Just enough for store.quiz_record_fault to accept the record. The score is for ten questions, whatever
+    # `questions` is.
     return {"quiz_id": quiz_id, "kind": "standard", "concept": quiz_id.split("-")[-1], "title": text(3),
             "date": day, "questions": [{"id": entry["id"], "prompt": entry["prompt"]} for entry in review],
             "results": [{"id": entry["id"], "verdict": entry["verdict"], "score": None} for entry in review],
@@ -225,7 +225,7 @@ class ExportContents(ExportCase):
         store.write_raw(self.home, "projects/p1/video.mp4", b"v" * big, None)
         store.write_raw(self.home, "projects/p1/small.png", b"p" * 10, None)
         store.write_raw(self.home, "huge.bin", b"h" * (C.OTHER_FILE_MAX_BYTES + 1), None)
-        store.write_raw(self.home, "etta-export.json", b"{}", None)       # the name of the export's own list
+        store.write_raw(self.home, "etta-export.json", b"{}", None)       # the name of the export's own manifest
         try:
             os.symlink(self.tmp, self.path("elsewhere"))
             linked = True
@@ -521,7 +521,7 @@ class ZipImport(ExportCase):
         self.assertEqual((json.loads(line)["type"], json.loads(line)["seq"]), ("import", state["seq"] + 1))
 
     def test_a_file_name_windows_refuses_is_named_with_what_to_do(self):
-        # With a colon it would be written to a hidden place beside a file called "9", without an error.
+        # Windows would write "9:12.txt" without an error, into a hidden stream of a file called "9".
         for name in ("projects/mine/What is gravity?.txt", "projects/mine/9:12.txt"):
             with self.subTest(name=name), mock.patch.object(store.os, "name", "nt"):
                 with self.assertRaises(EttaError) as caught:
@@ -811,8 +811,8 @@ class JsonExportsAreRefused(ExportCase):
         self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
 
     def test_a_json_export_is_refused_as_no_export_in_a_linked_folder_too(self):
-        # The file is refused for what it is, before the folder is asked: a linked folder refuses even a zip,
-        # with E_HOME_NOT_EMPTY.
+        # The file's format is checked before the folder. A linked folder would refuse even a zip, with
+        # E_HOME_NOT_EMPTY.
         fresh = self.fresh_home()
         write_bytes(os.path.join(fresh, ".etta-sync", "link.json"), b"{}")
         with self.assertRaises(EttaError) as caught:
@@ -1037,8 +1037,8 @@ class ZipRefusals(ExportCase):
 
     @staticmethod
     def with_state(change):
-        """What `remake` takes to give an export whose state `change` has altered, with the checksum, the
-        size and the hash put right."""
+        """A change for `remake` that applies `change` to the exported state and updates the checksum, the size
+        and the hash to match."""
         def remade(manifest, members):
             for member in members:
                 if member[0] in ("state.json", "state.json.bak"):
@@ -1075,8 +1075,7 @@ class ZipRefusals(ExportCase):
         self.assertEqual(store.wrong_kinds(store.load(self.fresh), breaking=True), [])
 
     def test_a_wrong_kind_that_stops_a_command_is_refused_in_a_field_that_may_hold_nothing_too(self):
-        # Each of these fields may hold nothing, but a wrong kind of value there stops some command with
-        # E_INTERNAL.
+        # Each of these fields may be None, but a wrong kind of value there stops some command with E_INTERNAL.
         def row(**fields):
             return lambda state: next(iter(state["concepts"].values())).update(fields)
         for change, field in (
@@ -1114,7 +1113,7 @@ class SizeWarning(ExportCase):
 
     def test_the_warning_starts_just_above_the_limit(self):
         self.study(1)
-        self.export()               # makes the exports folder, which the next exports name
+        self.export()               # makes exports/, which every later export names
         out, _ = self.export()
         with mock.patch.object(C, "EXPORT_WARN_BYTES", out["bytes"]):
             same, _ = self.export()

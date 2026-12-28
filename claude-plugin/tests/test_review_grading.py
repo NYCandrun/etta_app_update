@@ -258,7 +258,7 @@ class SameQuestionWhateverTheKeyTest(unittest.TestCase):
 
 
 class SeenBeforeWhateverTheKeyTest(QuizCase):
-    """The review of a recorded quiz showed the learner the answer, however the next quiz spells its key."""
+    """The learner saw the answer in the review of the earlier quiz, however the next quiz spells its key."""
 
     def earlier(self):
         quiz = standard_quiz("A")
@@ -422,7 +422,7 @@ class NumberKeysTest(unittest.TestCase):
 # --- whole numbers a float cannot hold, and numbers too small for one ---------------------
 
 class NumberAnswersTest(QuizCase):
-    """An answers file may hold 0.00001 as a JSON number: it is stored in the form a key is, never as "1e-05"."""
+    """An answers file may hold 0.00001 as a JSON number. It is stored in the same form as a key, never as "1e-05"."""
 
     NUMBERS = ((0.00001, "1*10^(-5)"), (6.67e-11, "6.67*10^(-11)"), (1e20, "1*10^(20)"),
                (-2.5e-7, "-2.5*10^(-7)"), (1.5e300, "1.5*10^(300)"))
@@ -590,7 +590,7 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
 
 
 class WholeNumbersInDigitsTest(unittest.TestCase):
-    """Two whole numbers written out in digits are the same number or they are not."""
+    """Without a tolerance, two whole numbers written out in digits are compared exactly."""
 
     def test_large_whole_numbers_one_apart_are_different(self):
         for key, answer in (("1125899906842624", "1125899906842625"), ("9007199254740993", "9007199254740992"),

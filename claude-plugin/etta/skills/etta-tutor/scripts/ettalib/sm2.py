@@ -1,7 +1,7 @@
 """SM-2 spaced-repetition scheduling: when a concept comes back for review.
 
-Ease is how durable a concept is for this learner; intervals are in days. Nothing here writes: the quiz flow
-stores the fields it gets back.
+Ease is how well this learner keeps a concept: the factor its interval grows by. Intervals are in days. Nothing here
+changes a row: the quiz flow stores the fields returned.
 """
 
 import math
@@ -36,7 +36,7 @@ def apply(quality, ease, interval):
 
 
 def share_passed(n_correct, n_total):
-    """A concept's share of a mixed sheet is so small that PASS_FRACTION would allow no slip at all."""
+    """Whether one concept's share of a mixed quiz is a pass. PASS_FRACTION would allow no slip in so few questions."""
     if n_total <= 0:
         return False
     if n_total >= C.MIXED_SHARE_MIN_QUESTIONS:
@@ -56,7 +56,7 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
     """One schedule update for a recorded quiz: (fields to write onto the concept row, quality).
 
     `row` is the concept before the quiz, `mastery_after` its mastery including this quiz, and `felt` the
-    learner's own report ("hard", "ok" or None). `share` marks one concept's share of a mixed sheet."""
+    learner's own report ("hard", "ok" or None). `share` marks one concept's share of a mixed quiz."""
     if n_total <= 0:
         raise ValueError("a quiz needs at least one question")
     old_ease = row.get("ease", C.EASE_DEFAULT)
@@ -102,7 +102,7 @@ def update_etta2(row, n_correct, n_total, felt, today, mastery_after, share=Fals
 
 
 def update_milestone(row, all_right, today, mastery_after):
-    """The schedule after a concept's share of a milestone sheet: (fields, quality). A wrong answer never moves
+    """(fields, quality) for one concept after its questions in a milestone review. A wrong answer never moves
     the coming review later. A review already due moves to tomorrow, whatever the answers, since the milestone
     has just asked about the concept."""
     day = _iso(today)
@@ -126,7 +126,7 @@ def update_milestone(row, all_right, today, mastery_after):
 
 
 def _passed(n_correct, n_total, share):
-    """(passed, slipped). A slipped share passed with a wrong answer; it is never "easy"."""
+    """(passed, slipped). Slipped: a share of a mixed quiz that passed with a wrong answer. It is never "easy"."""
     passed = is_pass(n_correct, n_total, share)
     return passed, bool(share) and passed and n_correct < n_total
 

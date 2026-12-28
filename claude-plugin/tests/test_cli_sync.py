@@ -99,8 +99,8 @@ def clean_env(user_home):
 # --- running the engine the way the tutor does --------------------------------------------------
 
 class Cli(object):
-    """`python3 -B etta.py ...` as a separate program, one JSON object out.
-    With in_process, etta.run in this process instead (quicker)."""
+    """Runs `python3 -B etta.py ...` as a separate program that prints one JSON object.
+    With in_process, calls etta.run in this process instead, which is quicker."""
 
     def __init__(self, test, script=ETTA, in_process=False, cwd=None):
         self.test = test
@@ -625,8 +625,8 @@ class LinkedTest(unittest.TestCase):
             self.assertNotIn("home", field["step"])
 
 
-# What each command does on a linked folder. Its handler decides (with_sync), and a new command that
-# forgets to would have its change saved late.
+# What each command's reply carries on a linked folder. The handler decides, by calling with_sync; a new command
+# that forgets the call would have its change saved late.
 BRIEF = "brief"                         # the reply carries {"linked", "unsaved", "unknown_outcome"}
 NOTHING = "nothing"                     # it changes nothing the shared record carries
 OWN_STEPS = "its own steps"             # a `sync` command: it prints the steps itself
@@ -794,7 +794,7 @@ class LinkedReplies(LinkedTest):
         self.assertEqual(self.computer.command(["status"], self.at(6))["sync"], saved)
 
     def test_sync_status_which_marks_what_it_reported_holds_the_folders_lock(self):
-        # `sync status` writes link.json (which files kept on this device only the learner was told of).
+        # `sync status` writes to link.json which of the files kept only on this device the learner was told about.
         big = "projects/demo/scan.png"
         store.write_raw(self.home, big, b"x" * (constants.PROJECT_FILE_MAX_BYTES + 1), int(self.at(4).timestamp()) * 10 ** 9)
         lock = os.path.join(self.home, store.LOCK_FILE)
@@ -902,7 +902,7 @@ class LinkedReplies(LinkedTest):
     def test_while_a_save_outcome_is_unknown_every_reply_carries_the_check(self):
         note = self.computer.command(["note", "--file", self.files.write({"text": "First note."})], self.at(10))
         self.check_field(note, RECORDED, ["note"])
-        # The turn ended before the write's reply came back: nobody knows its outcome.
+        # The turn ended before the write's reply came back, so its outcome is unknown.
         check = {"then": "sync next --check"}
         for argv in (["lesson", "start", CONCEPT], ["note", "--file", self.files.write({"text": "Second note."})],
                      ["chart", "--file", self.files.write(CHART)]):
