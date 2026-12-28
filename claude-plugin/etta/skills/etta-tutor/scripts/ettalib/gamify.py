@@ -19,18 +19,18 @@ XP_SCALE = C.LEVEL_STEP // 100
 
 # --- XP ----------------------------------------------------------------------------
 
-def award(state, amount, reason, day=None):
+def award(state, amount, reason, day):
     """Add XP, without checking for repeats. Returns {"amount", "reason"}, or None when there is nothing to add."""
     amount = int(amount)
     if amount <= 0:
         return None
     xp = state.setdefault("xp", {})
     xp["total"] = int(xp.get("total") or 0) + amount
-    _book_day(xp, amount, _iso(day) if day is not None else _local_today(state))
+    _book_day(xp, amount, _iso(day))
     return {"amount": amount, "reason": reason}
 
 
-def award_once_concept(state, cid, flag, amount, reason, day=None):
+def award_once_concept(state, cid, flag, amount, reason, day):
     """Award XP unless the concept's row already carries `flag`. This stores the row, so a caller holding a copy
     must read it again."""
     if flag not in AWARD_FLAGS or len(flag) != 1:
@@ -189,7 +189,7 @@ def _book_day(xp, amount, day):
 # --- badges --------------------------------------------------------------------------
 
 def _badge(badge_id, name, requirement, category, rule, value):
-    """`_rule` and `_value` say what earns the badge (_BadgeFacts.met) and stay out of BADGES."""
+    """`_rule` and `_value` say what earns the badge (_BadgeFacts.met); replies leave them out."""
     return {"id": badge_id, "name": name, "requirement": requirement, "category": category,
             "_rule": rule, "_value": value}
 
@@ -242,10 +242,6 @@ _ALL_BADGES = [
     _badge("capstone_1", "Capstone", "Complete a subject capstone", "mastery", "capstones", 1),
     _badge("milestone_1", "Look Back", "Complete your first milestone review", "special", "milestones", 1),
 ]
-
-BADGES = [{key: value for key, value in badge.items() if not key.startswith("_")}
-          for badge in _ALL_BADGES]
-
 
 def check_badges(state, cur, today, event=None):
     """Badges earned for the first time; stores their dates in state["badges"]. `event` is what just happened,
@@ -494,10 +490,6 @@ def summary(state, today):
 def _iso(day):
     text = day if isinstance(day, str) else day.isoformat()
     return text[:10]
-
-
-def _local_today(state):
-    return clock.today(state.get("settings")).isoformat()
 
 
 def _domain_title(cur, domain):

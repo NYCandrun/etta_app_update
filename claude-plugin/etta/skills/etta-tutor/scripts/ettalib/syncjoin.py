@@ -2,7 +2,7 @@
 same learner. Nothing here touches the store, and two learners' histories are never combined.
 
 The other record is a whole copy held as an ordinary Etta folder in this folder's
-.etta-sync/incoming/. compare says which of the CASES applies and writes nothing; join applies the
+.etta-sync/incoming/. compare says which case applies and writes nothing; join applies the
 outcome (one of the MODES), and finish completes a join that was interrupted. After a join the
 caller replays the sitting that was set aside (for a combine) and saves the folder.
 """
@@ -23,7 +23,6 @@ FOLDER_BEHIND = "folder-behind"
 FOLDER_AHEAD = "folder-ahead"
 BOTH_HAVE_WORK = "both-have-work"
 NO_SHARED_HISTORY = "no-shared-history"
-CASES = (DIFFERENT_LEARNERS, SAME_HISTORY, FOLDER_BEHIND, FOLDER_AHEAD, BOTH_HAVE_WORK, NO_SHARED_HISTORY)
 
 # `sync link --choose`. COMBINE takes the other record, with this folder's own work replayed on top.
 COMBINE = "combine"

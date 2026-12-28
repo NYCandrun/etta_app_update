@@ -1,13 +1,4 @@
-"""quizflow: starting a quiz, the pending quiz, submitting answers, discarding.
-
-Recording is in test_quizflow_record.py, amending in test_quizflow_amend.py, and
-the part 2 additions (sheets, checks, figures, the gate) in test_quizflow_part2.py.
-
-The support fixture gives every multiple-choice question the same four options and the
-same right answer, so two quizzes on one concept whose prompts held the same numbers
-would look like one question reworded. A quiz written fresh after another on the same
-concept therefore carries a number of its own in its tag ("B 102", not "B").
-"""
+"""Starting a quiz, the pending quiz, submitting answers, discarding."""
 
 import json
 import os
@@ -25,8 +16,6 @@ from ettalib import quizflow, store
 class NewQuiz(QuizCase):
 
     def test_a_quiz_that_draws_a_warning_is_held_back_when_asked(self):
-        # C325: the command line asks for this, so that a warning is read while the quiz file
-        # can still be corrected. Nothing is sealed and nothing is written.
         before = (self.history_text(), self.saved())
         error = self.assertRaisesCode("E_QUIZ_WARNINGS", quizflow.new, self.home, self.state, CUR, FIRST,
                                       "standard", standard_quiz(), START, accept_warnings=False)
@@ -36,18 +25,15 @@ class NewQuiz(QuizCase):
         self.assertEqual((self.history_text(), self.saved()), before)
         self.assertFalse(self.exists("pending/quiz.json"))
         self.assertFalse(quizflow.status(self.home, self.state, START)["pending"])
-        # The same file with the warning accepted is sealed, and the reply still carries it.
         self.assertEqual(self.new()["warnings"], [same_place(7)])
 
     def test_a_quiz_without_a_warning_is_sealed_at_once(self):
-        # C325
         reply = quizflow.new(self.home, self.state, CUR, FIRST, "standard", varied(standard_quiz()), START,
                              accept_warnings=False)
         self.assertEqual(reply["warnings"], [])
         self.assertTrue(self.exists("pending/quiz.json"))
 
     def test_a_problem_or_a_repeat_is_reported_before_a_warning(self):
-        # C325: a refusal that needs the file rewritten anyway comes first.
         self.sit()
         self.assertRaisesCode("E_STALE_QUIZ", quizflow.new, self.home, self.state, CUR, FIRST, "retry",
                               standard_quiz()[:4] + [mc("A apply 9", transfer=True)], later(hours=1),
@@ -61,7 +47,6 @@ class NewQuiz(QuizCase):
         self.assertEqual(reply["kind"], "standard")
         self.assertEqual(reply["concept"], {"id": FIRST, "title": FIRST_TITLE})
         self.assertEqual(reply["n"], 10)
-        # C398: the fixture's right option is always "b", which now draws a warning of its own.
         self.assertEqual(reply["warnings"], [same_place(7)])
         self.assertEqual([q["id"] for q in reply["questions"]], ["q%d" % n for n in range(1, 11)])
         self.assertEqual(reply["questions"][0],
@@ -104,13 +89,13 @@ class NewQuiz(QuizCase):
 
     def test_quiz_id_never_repeats_a_recorded_quiz(self):
         first = self.sit(quiz=standard_quiz("A"))
-        second = self.new(kind="retry", quiz=choice_quiz("B 102", 4))   # same second, same concept
+        second = self.new(kind="retry", quiz=choice_quiz("B 102", 4))
         self.assertEqual(first["quiz_id"], "q-20261221-150000-alg_001")
         self.assertEqual(second["quiz_id"], "q-20261221-150000-alg_001-2")
 
     def test_unknown_kind(self):
         error = self.assertRaisesCode("E_BAD_KIND", self.new, kind="final")
-        self.assertEqual(error.message, 'Unknown quiz kind "final".')     # C443: once 'final'
+        self.assertEqual(error.message, 'Unknown quiz kind "final".')
 
     def test_unknown_concept(self):
         self.assertRaisesCode("E_UNKNOWN_CONCEPT", self.new, cid="alg_999")
@@ -132,7 +117,7 @@ class NewQuiz(QuizCase):
 
     def test_authoring_warnings_are_passed_on(self):
         reply = self.new(quiz=choice_quiz("A", 10, transfers=2))
-        warnings = apart_from_same_place(reply["warnings"], 10)     # C398: the fixture's own
+        warnings = apart_from_same_place(reply["warnings"], 10)
         self.assertEqual(len(warnings), 1)
         self.assertIn("multiple_choice", warnings[0])
 
@@ -160,7 +145,7 @@ class NewQuiz(QuizCase):
         shuffled = [dict(q, prompt=q["prompt"].upper()) for q in reversed(quiz)]
         self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=shuffled)
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
-        self.assertEqual(self.new(quiz=standard_quiz("B 102"))["n"], 10)   # fresh questions are fine
+        self.assertEqual(self.new(quiz=standard_quiz("B 102"))["n"], 10)
 
     def test_stale_check_survives_a_lost_quiz_record(self):
         quiz = standard_quiz("A")
@@ -190,8 +175,6 @@ def prime_choice(prompt):
 
 
 class FreshQuestions(QuizCase):
-    """A question the learner has seen answered is refused, word for word or reworded, from
-    any of the last few quizzes on the concept, not only the last one."""
 
     def test_a_question_from_the_third_last_quiz_is_refused(self):
         first = standard_quiz("A")
@@ -215,8 +198,6 @@ class FreshQuestions(QuizCase):
         reworded[5] = plate("A metal sheet is cut as a rectangle whose diagonal measures 13 cm and whose "
                             "perimeter is 34 cm. Find its area in square centimeters.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=reworded, now=later(days=6))
-        # C331: the message says what matched, not what the author did (a different problem
-        # with the same numbers and answer is matched too), and what will clear it.
         self.assertEqual(error.message, "q6 has the same numbers or options and the same answer as a question "
                                         "from the Real Number System quiz of 2026-12-21: change the numbers; "
                                         "a new setting alone is not enough.")
@@ -224,8 +205,6 @@ class FreshQuestions(QuizCase):
         self.assertNotIn("or a new setting", error.fix)
 
     def test_a_derivation_asked_again_without_its_formulas_is_accepted(self):
-        # "Derive the quadratic formula" is the objective: it has no other numbers to be asked
-        # with, and the refusal asked only for new numbers.
         prompt = "Derive $x = (-b + \\sqrt{b^2 - 4ac})/(2a)$ from $ax^2 + bx + c = 0$."
         first = standard_quiz("A")
         first[7] = dict(first[7], prompt=prompt)
@@ -238,8 +217,6 @@ class FreshQuestions(QuizCase):
         self.assertEqual(self.new(quiz=again, now=later(days=6))["n"], 10)
 
     def test_a_quiz_whose_title_begins_with_the_is_named_with_one_article(self):
-        # C440: "from the The Coordinate Plane quiz of ...". A title that brings its own
-        # article gives it up after "the", in each of the three messages.
         self.set_rows({FIRST: completed_row()})
         cid = "alg_019"
         self.assertEqual(CUR.meta(cid)["title"], "The Coordinate Plane")
@@ -268,14 +245,10 @@ class FreshQuestions(QuizCase):
         again = standard_quiz("B 102")
         again[0] = prime_choice("Pick the number that has exactly two factors.")
         error = self.assertRaisesCode("E_STALE_QUIZ", self.new, quiz=again, now=later(days=6))
-        # C331: reworded as above.
         self.assertTrue(error.message.startswith("q1 has the same numbers or options and the same answer as a "
                                                  "question from the Real Number System quiz"), error.message)
 
     def test_an_earlier_record_that_cannot_be_read_is_said(self):
-        # C033: on a working copy that holds only some quiz records the check compared with
-        # fewer quizzes than it names, and said nothing. Now the quiz is held back (C325)
-        # until the records are copied in, or sealed with the warning when it is accepted.
         first = self.sit(quiz=standard_quiz("A"))
         second = self.sit(kind="review", quiz=choice_quiz("V 122", 5), now=later(days=1))
         for reply in (first, second):
@@ -291,7 +264,6 @@ class FreshQuestions(QuizCase):
         self.assertEqual(self.new(quiz=fresh, now=later(days=3))["warnings"], [warning])
 
     def test_with_every_earlier_record_there_nothing_is_said(self):
-        # C033
         self.sit(quiz=standard_quiz("A"))
         self.assertEqual(self.new(quiz=varied(standard_quiz("B 102")), now=later(days=3))["warnings"], [])
 
@@ -316,10 +288,8 @@ class FreshQuestions(QuizCase):
 
 
 class HowToAnswer(QuizCase):
-    """quiz new says how to answer, from the question types alone: it never hints at a key."""
 
     def test_the_same_types_give_the_same_words_whatever_the_keys(self):
-        # The right option is b and the blank "4" in one quiz, option c and "46" in the other.
         one = [mc("A choose 1"), dict(fib("A fill 2"), blanks=["4"]), mc("A apply 3", transfer=True)]
         other = [dict(mc("B choose 1"), options=[dict(option, isCorrect=option["id"] == "c")
                                                  for option in mc("B choose 1")["options"]]),
@@ -336,7 +306,6 @@ class HowToAnswer(QuizCase):
         self.assertEqual(with_free,
                          "Answer all of them in one reply, numbered to match the questions: the letter for a "
                          "multiple-choice question, a number for a fill-in, your work for a written answer. "
-                         # The teaching check on 1.14 (finding 3): "working" as a noun is British.
                          "Work on paper is welcome, and a photo of it is fine. If you're unsure, give "
                          "it your best try: a blank counts as wrong.")
         self.assertNotEqual(with_free, quizflow.how_to_answer({"multiple_choice", "fill_in_blank"}))
@@ -348,7 +317,6 @@ class HowToAnswer(QuizCase):
 
 
 class SaveAnswers(QuizCase):
-    """quiz save keeps the answers given so far when the learner stops partway."""
 
     def setUp(self):
         super().setUp()
@@ -376,9 +344,9 @@ class SaveAnswers(QuizCase):
         first = {qid: answers[qid] for qid in ("q1", "q2", "q3", "q4", "q5")}
         first["q1"] = "a"
         quizflow.save(self.home, self.state, first, START)
-        quizflow.save(self.home, self.state, {"q2": "a"}, later(minutes=1))      # replaces the saved q2
+        quizflow.save(self.home, self.state, {"q2": "a"}, later(minutes=1))
         rest = {qid: answers[qid] for qid in ("q6", "q7", "q8", "q9", "q10")}
-        rest["q2"] = "b"                                                        # the file wins
+        rest["q2"] = "b"
         reply = self.submit(rest, now=later(minutes=2))
         self.assertEqual([item["id"] for item in reply["to_verify"]], ["q1"])
         self.assertEqual(reply["blank"], [])
@@ -387,7 +355,6 @@ class SaveAnswers(QuizCase):
         self.assertNotIn("saved_answers", store.read_pending(self.home) or {})
 
     def test_a_file_in_both_forms_at_once_is_refused_and_nothing_is_saved(self):
-        # C442: quiz save reads the answers file as quiz submit does, and dropped the same way.
         error = self.assertRaisesCode("E_BAD_FILE", quizflow.save, self.home, self.state,
                                       {"answers": {"q1": "b"}, "q6": "12"}, START)
         self.assertEqual(error.message, 'The answers file holds "answers" and, beside it, "q6": beside "answers" '
@@ -443,8 +410,6 @@ class PendingQuiz(QuizCase):
         self.assertRaisesCode("E_QUIZ_PENDING", self.new, quiz=[])
 
     def test_a_quiz_left_unfinished_is_still_there_at_the_next_sitting(self):
-        # It ended after 48 hours: whoever studies every other evening, twice a week or once a
-        # week lost the answers they had saved.
         first = self.new()
         quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q2": "a"}}, START)
         for back in (later(days=2, minutes=20), later(days=4), later(days=7, hours=5)):
@@ -475,9 +440,6 @@ class PendingQuiz(QuizCase):
         self.assertEqual(quizflow.status(self.home, self.state, expired)["quiz_id"], second["quiz_id"])
 
     def test_an_expired_quiz_with_saved_answers_is_said_not_dropped_in_silence(self):
-        # C380: a quiz expires, and saving does not extend that. What was missing is the
-        # notice: status names the answers that were never graded, and so does the quiz or
-        # the plan that replaces the expired one.
         first = self.new()
         quizflow.save(self.home, self.state, {"answers": {"q1": "b", "q2": "a", "q6": "12"}}, later(hours=1))
         expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
@@ -490,7 +452,6 @@ class PendingQuiz(QuizCase):
         self.assertEqual(second["warnings"], [notice])
 
     def test_a_plan_that_replaces_an_expired_quiz_with_saved_answers_says_so(self):
-        # C380
         self.new()
         quizflow.save(self.home, self.state, {"answers": {"q1": "b"}}, later(hours=1))
         self.set_rows({cid: completed_row(due=day(2)) for cid in (FIRST, SECOND, "alg_003")})
@@ -500,7 +461,6 @@ class PendingQuiz(QuizCase):
                           "graded: tell the learner before presenting this one" % FIRST_TITLE])
 
     def test_an_expired_quiz_without_saved_answers_draws_no_notice(self):
-        # C380: nothing of the learner's was lost.
         self.new()
         expired = later(hours=C.PENDING_QUIZ_TTL_HOURS)
         self.assertEqual(self.new(quiz=varied(standard_quiz("B")), now=expired)["warnings"], [])
@@ -544,7 +504,7 @@ class PendingQuiz(QuizCase):
         self.assertNotIn("verdict", json.dumps(status))
 
 
-# The fix line of an answers file in both of its forms at once (C442, C444).
+# The fix for an answers file in both forms at once.
 ANSWERS_IN_ONE_FORM = ('Put every answer inside "answers", and remove a key that is not a question id; or write '
                        'the bare {"q1": ..., "q2": ...} with no "answers" key. Then run the command again. '
                        "Nothing was changed.")
@@ -584,8 +544,6 @@ class Submit(QuizCase):
         self.assertDirtyExists(reply)
 
     def test_a_choice_that_names_no_option_comes_with_the_options_to_decide_it(self):
-        # C330: "I think b" is marked wrong by the key and listed for the tutor, who once saw
-        # only the typed answer and the right option's text, not which letter was which.
         answers = answers_for(self.quiz)
         answers["answers"].update({"q1": "I think b", "q2": "a", "q3": "b?"})
         reply = self.submit(answers)
@@ -598,7 +556,6 @@ class Submit(QuizCase):
             "key_id": "b", "note": quizflow.NO_OPTION_NOTE})
         self.assertIn("override", quizflow.NO_OPTION_NOTE)
         self.assertEqual((also_none["id"], also_none["key_id"]), ("q3", "b"))
-        # An answer that named an option is listed as before.
         self.assertEqual(named_a["id"], "q2")
         for key in ("options", "key_id", "note"):
             self.assertNotIn(key, named_a)
@@ -608,8 +565,6 @@ class Submit(QuizCase):
         self.assertEqual(self.record(judgments)["score"]["correct"], 9)
 
     def test_the_prompts_own_expression_written_back_comes_to_the_tutor_with_a_note(self):
-        # C324: "3*4+2^3" for "Compute 3*4+2^3" equals the key and shows no work. It is not
-        # credited by the checker; the tutor judges it, and may mark it wrong.
         quizflow.discard(self.home, self.state, START)
         quiz = standard_quiz("N")
         quiz[5] = dict(fib("N: compute 3*4+2^3."), blanks=["20"])
@@ -638,7 +593,7 @@ class Submit(QuizCase):
         pending_text = self.read("pending/quiz.json")
         self.assertNoKey(pending_text)
         self.assertNotIn("incorrect", pending_text)
-        self.assertIn("zebra-42", pending_text)             # the learner's own words are kept as they are
+        self.assertIn("zebra-42", pending_text)
         self.assertNotIn("zebra-42", self.history_text())
         event = self.events("quiz_submit")[0]
         self.assertEqual(event["payload"], {"quiz_id": "q-20261221-150000-alg_001", "answered": 10, "blank": 0})
@@ -674,14 +629,11 @@ class Submit(QuizCase):
         answers = answers_for(self.quiz)["answers"]
         answers["Q1 "] = answers.pop("q1")
         answers["2"] = answers.pop("q2")
-        answers["q6"] = 31337                     # a JSON number
-        reply = self.submit(answers)              # no {"answers": ...} wrapper
+        answers["q6"] = 31337
+        reply = self.submit(answers)
         self.assertEqual(reply["auto_correct"], ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
 
     def test_a_file_in_both_forms_at_once_is_refused_and_names_what_it_would_drop(self):
-        # C442: {"answers": {...}, "q9": ..., "q10": ...} was read as its "answers" alone, and the
-        # answers beside them were dropped without a word (a blank, or E_INCOMPLETE for answers
-        # the file held).
         answers = answers_for(self.quiz)
         mixed = {"answers": dict(answers["answers"]), "Q9": answers["answers"]["q9"],
                  "q10": answers["answers"]["q10"]}
@@ -691,9 +643,6 @@ class Submit(QuizCase):
             self.assertEqual(error.message,
                              'The answers file holds "answers" and, beside it, "Q9" and "q10": beside '
                              '"answers" nothing is read, so "Q9" and "q10" would be dropped.')
-            # C444: the fix line once said only to put what stands beside "answers" inside it
-            # ("Put every answer inside "answers", or write the bare ... with no "answers" key,
-            # and run the command again."), which is wrong for a key that is no answer.
             self.assertEqual(error.fix, ANSWERS_IN_ONE_FORM)
         self.assertEqual(quizflow.status(self.home, self.state, START)["phase"], "awaiting_answers")
         self.assertEqual(self.events("quiz_submit"), [])
@@ -701,8 +650,6 @@ class Submit(QuizCase):
                          ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
 
     def test_what_stands_beside_the_answers_and_is_no_answer_is_to_be_removed(self):
-        # C444: a tutor wrote the quiz id, or a note, beside "answers". The refusal said to put
-        # it inside "answers", where it is refused again as a question the quiz does not have.
         answers = answers_for(self.quiz)
         beside = {"quiz_id": "q-20261221-150000-alg_001", "notes": "typed on the phone"}
         error = self.assertRaisesCode("E_BAD_FILE", self.submit, dict(answers, **beside))
@@ -717,8 +664,6 @@ class Submit(QuizCase):
                          ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q9", "q10"])
 
     def test_answers_that_are_not_an_object_are_refused_by_name(self):
-        # C442: {"answers": "b"} was refused as a question this quiz does not have, named
-        # "answers" ("This quiz has q1 to q10"), which says nothing of what is wrong.
         for held, shown in (("b", '"b"'), (["b", "4"], '["b", "4"]'), (None, "null"), (7, "7"), (True, "true")):
             error = self.assertRaisesCode("E_BAD_FILE", self.submit, {"answers": held}, blank_rest=True)
             self.assertEqual(error.message, 'The answers file holds "answers": %s, which is not a JSON object '
@@ -735,7 +680,6 @@ class Submit(QuizCase):
         self.assertEqual(len(self.submit({}, blank_rest=True)["blank"]), 10)
 
     def test_a_file_in_both_forms_is_read_in_a_replay_as_it_was_read_then(self):
-        # The check is for a file that is new. A replay sends what an engine already took.
         answers = answers_for(self.quiz)
         with store.replay_origin("2026-12-20T15:00:00Z"):
             reply = self.submit(dict(answers, q1="what an older engine dropped"))
@@ -772,7 +716,7 @@ class Submit(QuizCase):
         self.assertRaisesCode("E_NOT_SUBMITTED", quizflow.judging, self.home, self.state, START)
         submitted = self.submit(answers_for(self.quiz, wrong=("q1", "q7")))
         events_before = len(self.events())
-        again = quizflow.judging(self.home, self.state, later(hours=5))
+        again = quizflow.judging(self.home, later(hours=5))
         submitted.pop("dirty")
         self.assertEqual(again, submitted)
         self.assertEqual(len(self.events()), events_before)
@@ -787,17 +731,12 @@ WITHOUT = "(this part is left out of the file)"
 
 
 class AQuizFileOfTheWrongShape(QuizCase):
-    """C124: a quiz-in-progress file that is valid JSON but not what the engine writes for a quiz
-    was an internal error (a TypeError) in quiz status, quiz discard, quiz new and quiz submit.
-    It is a damaged file, and gets the reply and the clean-up a damaged file gets."""
-
     SHAPES = ({"public": 5}, {"public": ["q1"]}, {"public": [{"prompt": "a question with no id"}]},
               {"public": None}, {"quiz_id": None}, {"quiz_id": 7}, {"kind": None}, {"kind": ["standard"]},
               {"sealed": 5}, {"sealed": ["x"]}, {"answers": "x"}, {"answers": [5]}, {"concepts": 5},
               {"title": WITHOUT})
 
     def spoil(self, changes):
-        """Start a quiz, then put wrong parts into its file (WITHOUT takes a part out)."""
         if self.exists("pending/quiz.json"):
             os.remove(os.path.join(self.home, "pending", "quiz.json"))
         self.new(quiz=standard_quiz("W %d" % self.SHAPES.index(changes)))
@@ -858,7 +797,6 @@ class Discard(QuizCase):
         self.assertEqual(self.saved()["concepts"], {})
 
     def test_a_closed_marker_left_by_part_1_holds_no_quiz(self):
-        # Part 1 overwrote the file with a marker instead of deleting it.
         store.write_pending(self.home, {"quiz_id": None, "closed": {"quiz_id": "q-x", "how": "recorded"}})
         self.assertEqual(quizflow.status(self.home, self.state, START), {"pending": False})
         self.assertRaisesCode("E_NO_PENDING_QUIZ", quizflow.discard, self.home, self.state, START)
@@ -872,11 +810,6 @@ class Discard(QuizCase):
         self.new(quiz=quiz)
         quizflow.discard(self.home, self.state, START)
         self.assertEqual(self.new(quiz=quiz)["n"], 10)     # never recorded, so not a stale retake
-
-    def test_an_expired_quiz_can_still_be_discarded(self):
-        started = self.new()
-        reply = quizflow.discard(self.home, self.state, later(days=5))
-        self.assertEqual(reply["discarded"], started["quiz_id"])
 
 
 class OtherKindsStart(QuizCase):

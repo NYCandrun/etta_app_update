@@ -258,8 +258,8 @@ class ReplayCase(unittest.TestCase):
         """Set this device's sitting aside, then take the newer record. Returns the set-aside folder."""
         aside = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
         if point is None:
-            point = replay.common_point(self.mine.home, self.other.home)
-        replay.set_aside(self.mine.home, point, aside, store_home=self.other.home)
+            point = replayaside.common_point(self.mine.home, self.other.home)
+        replayaside.set_aside(self.mine.home, point, aside, store_home=self.other.home)
         take_newer(self.mine, self.other)
         self.newest_seq = self.other.last_seq()
         return aside
@@ -267,9 +267,9 @@ class ReplayCase(unittest.TestCase):
     def brought_back(self, aside, name="2026-12-22T090000Z"):
         """The sitting written to a file and read back into a new set-aside folder, as when it is
         brought in a second time."""
-        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        sitting = replayaside.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
         again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, name)
-        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
+        replayaside.read_sitting_file(sitting["path"], again, home=self.mine.home)
         return again
 
     def replay(self, aside, now=None, **options):
@@ -479,7 +479,7 @@ class TwoDevicesOneDayTest(ReplayCase):
 
 # --- the prototype's two-device scenario -------------------------------------------------------------
 
-class PrototypeScenarioTest(ReplayCase):
+class ManyActionsScenarioTest(ReplayCase):
     def test_six_quizzes_and_the_lesson_are_carried_and_the_mixed_review_is_named(self):
         other, mine = self.other, self.mine
         other.sheet(at(35), "OM")
@@ -568,9 +568,9 @@ class AlreadyThereTest(ReplayCase):
         aside = self.set_aside()
         first = self.replay(aside, now=at(100))
         self.assertEqual(len(first["carried"]), 7)
-        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        sitting = replayaside.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
         again = syncids.sync_path(mine.home, syncids.ASIDE_DIR, "2026-12-22T090000Z")
-        brought = replay.read_sitting_file(sitting["path"], again, home=mine.home)
+        brought = replayaside.read_sitting_file(sitting["path"], again, home=mine.home)
         self.assertTrue(brought["point_in_folder"])
         lines = history_lines(mine.home)
         second = self.replay(again, now=at(200))
@@ -1314,9 +1314,9 @@ class CorrectedPageTest(ReplayCase):
         self.mine.correct(at(45), self.CID, self.CORRECTED)
         aside = self.set_aside()
         self.assertEqual(self.kinds(self.replay(aside, now=at(100))["carried"]), ["lesson notes"])
-        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        sitting = replayaside.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
         again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, "2026-12-22T090000Z")
-        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
+        replayaside.read_sitting_file(sitting["path"], again, home=self.mine.home)
         lines, page = history_lines(self.mine.home), self.digest()
         second = self.replay(again, now=at(200))
         self.assertTrue(second["done"])
@@ -1466,17 +1466,17 @@ class CorrectedPageTest(ReplayCase):
     def sent(self, name, now):
         """Replay this device's sitting, as it stands, on the other device's record."""
         home, folder = self.other.home, os.path.join(self.tmp, "sent-" + name)
-        replay.set_aside(self.mine.home, self.point_of_parting, folder, store_home=home)
-        path = replay.write_sitting_file(folder, os.path.join(self.tmp, "files-" + name))["path"]
+        replayaside.set_aside(self.mine.home, self.point_of_parting, folder, store_home=home)
+        path = replayaside.write_sitting_file(folder, os.path.join(self.tmp, "files-" + name))["path"]
         aside = syncids.sync_path(home, syncids.ASIDE_DIR, name)
-        replay.read_sitting_file(path, aside, home=home)
+        replayaside.read_sitting_file(path, aside, home=home)
         return replay.run(home, aside, now, cur=CUR)
 
     def parted(self, notes=None):
         """The devices part here, with the lesson finished on both when `notes` are given."""
         if notes:
             self.taught_on_both(notes)
-        self.point_of_parting = replay.common_point(self.mine.home, self.other.home)
+        self.point_of_parting = replayaside.common_point(self.mine.home, self.other.home)
         self.other.note(at(39), "Asks for diagrams")
 
     def test_a_correction_made_after_the_lesson_was_brought_over_is_added(self):
@@ -1513,8 +1513,8 @@ class CorrectedPageTest(ReplayCase):
         self.parted(self.ORIGINAL)
         self.mine.correct(at(45), self.CID, self.RIGHT)
         folder = os.path.join(self.tmp, "short")
-        replay.set_aside(self.mine.home, self.point_of_parting, folder, store_home=self.other.home)
-        path = replay.write_sitting_file(folder, os.path.join(self.tmp, "short-file"))["path"]
+        replayaside.set_aside(self.mine.home, self.point_of_parting, folder, store_home=self.other.home)
+        path = replayaside.write_sitting_file(folder, os.path.join(self.tmp, "short-file"))["path"]
         for later in (lambda: self.mine.correct(at(50), self.CID, self.CORRECTED),
                       lambda: self.mine.lesson(at(60), self.CID, self.EXTRA)):
             later()
@@ -1522,7 +1522,7 @@ class CorrectedPageTest(ReplayCase):
         self.assertEqual(self.body(self.other), self.EXTRA, "the lesson taught again, and nothing under it")
         page, lines = self.digest(self.other), history_lines(self.other.home)
         aside = syncids.sync_path(self.other.home, syncids.ASIDE_DIR, "2026-12-21T210000Z")
-        replay.read_sitting_file(path, aside, home=self.other.home)
+        replayaside.read_sitting_file(path, aside, home=self.other.home)
         reply = replay.run(self.other.home, aside, at(150), cur=CUR)
         self.assertEqual((reply["carried"], reply["not_carried"]), ([], []))
         self.assertEqual((self.digest(self.other), history_lines(self.other.home)), (page, lines))
@@ -2516,7 +2516,7 @@ class RefusalTest(ReplayCase):
         twin = stranger.copy_to(os.path.join(self.tmp, "stranger-twin", "Etta"))
         stranger.note(at(40), "Someone else")
         aside = os.path.join(self.tmp, "aside", "t1")
-        replay.set_aside(stranger.home, point, aside, store_home=twin.home)
+        replayaside.set_aside(stranger.home, point, aside, store_home=twin.home)
         lines = history_lines(self.mine.home)
         with self.assertRaises(EttaError) as caught:
             self.replay(aside)
@@ -2539,14 +2539,6 @@ class RefusalTest(ReplayCase):
         for limit in (0, -1, 1.5, True):
             with self.assertRaises(ValueError):
                 self.replay(aside, limit=limit)
-
-    def test_the_interface_of_section_12_is_whole_here(self):
-        self.assertIs(replay.common_point, replayaside.common_point)
-        self.assertIs(replay.set_aside, replayaside.set_aside)
-        self.assertIs(replay.write_sitting_file, replayaside.write_sitting_file)
-        self.assertIs(replay.read_sitting_file, replayaside.read_sitting_file)
-        self.assertTrue(callable(replay.run))
-        self.assertEqual(replay.REPLAY_FILE, syncids.REPLAY_FILE)
 
 
 # --- saved answers, preferences and requests --------------------------------------------------------
@@ -3178,7 +3170,7 @@ class OpenQuizOnBothTest(ReplayCase):
         started = self.replayed()
         self.assertEqual([event["type"] for event in started], ["quiz_new"], "stopped before the answers were put back")
         self.assertEqual(started[0]["payload"]["replayed_quiz"], "q-20261221-104000-alg_003")
-        self.assertNotIn(started[0]["origin"], [event["origin"] for event in replay.aside_events(aside)])
+        self.assertNotIn(started[0]["origin"], [event["origin"] for event in replayaside.aside_events(aside)])
         reply = self.replay(aside)
         self.assertTrue(reply["done"])
         self.assertEqual(reply["not_carried"], [])
@@ -3234,7 +3226,7 @@ class OpenQuizOnBothTest(ReplayCase):
         with open(store.history_paths(self.mine.home)[-1], "ab") as handle:
             handle.write(b'{"seq": 99, "type": "quiz_sa\n')
         aside = self.set_aside(point=point)
-        self.assertEqual(replay.read_aside(aside)["unreadable_lines"], 1)
+        self.assertEqual(replayaside.read_aside(aside)["unreadable_lines"], 1)
         reply = self.replay(aside)
         self.assertEqual(self.kinds(reply["carried"]), ["setting", "quiz in progress"])
         self.assertEqual(store.read_pending(self.mine.home)["saved_answers"], {"q1": "a"})

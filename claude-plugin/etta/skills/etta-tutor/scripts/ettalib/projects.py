@@ -119,7 +119,7 @@ def brief(home, state, cur, pid, now):
     project = cur.project(pid)
     today = clock.today(state.get("settings"), now)
     item = next(item for item in listing(state, cur, today, home) if item["id"] == pid)
-    _refuse_locked(cur, project, item)
+    _refuse_locked(project, item)
 
     folder = "%s/%s" % (PROJECTS_DIR, pid)
     required = [{"id": cid, "title": cur.meta(cid)["title"]} for cid in project["required_concepts"]]
@@ -627,7 +627,7 @@ def _records(state):
     return {pid: rec for pid, rec in records.items() if isinstance(rec, dict)} if isinstance(records, dict) else {}
 
 
-def _refuse_locked(cur, project, item):
+def _refuse_locked(project, item):
     if item["status"] != "locked":
         return
     names = ", ".join(item["missing"])

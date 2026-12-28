@@ -364,7 +364,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
 
     def test_struggle_flag_with_the_detour(self):
         struggle = self.build("lesson")["struggle"]
-        self.assertEqual(struggle, session.struggling(self.state, self.cur, TARGET, TODAY))
+        self.assertEqual(struggle, session.struggling(self.state, self.cur, TARGET))
         self.assertTrue(struggle["flag"])
         self.assertEqual([step["id"] for step in struggle["detour"]], ["alg_006", "alg_007"])
         self.assertNotIn("struggle", self.build("lesson", cid="alg_007"))

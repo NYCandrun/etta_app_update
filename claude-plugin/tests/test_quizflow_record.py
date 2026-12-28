@@ -8,7 +8,7 @@ from unittest import mock
 
 from test_quizflow_support import (
     CUR, FIRST, FIRST_TITLE, KEY_EXPLANATION, KEY_MISCONCEPTION, KEY_NUMBER, KEY_RUBRIC,
-    OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day, fib,
+    OPENED_BY_FIRST, SECOND, START, TODAY, QuizCase, answers_for, choice_quiz, completed_row, day,
     free, judgments_for, later, mc, sheet, standard_quiz)
 from ettalib import constants as C
 from ettalib import brief, gamify, lessons, mastery, placement, quizflow, session, sm2, store
@@ -1885,7 +1885,7 @@ class Report(QuizCase):
 # The fields each record and event holds, no more and no fewer. test_typed.py holds the classes of
 # ettalib/typed.py to these lists: change the two together.
 CHECK_THE_READERS = ("this is read back by name. Before changing the list here, check the readers: "
-                     "replay.py (the list at the end of its description, and what it reads), and quizlog.py for "
+                     "replay.py, and quizlog.py for "
                      "the log, the results and the changes; then make the same change in ettalib/typed.py")
 EVERY_RECORD = ("answers", "concept", "created_at", "date", "felt", "hash", "kind", "log", "passed", "questions",
                 "quiz_id", "recorded_at", "results", "review", "score", "title")

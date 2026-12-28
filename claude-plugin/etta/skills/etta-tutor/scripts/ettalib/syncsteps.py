@@ -474,7 +474,6 @@ RATE = "rate"
 STORE_FULL = "store_full"
 NO_ACCESS = "no_access"
 UNKNOWN = "unknown"
-REFUSAL_KINDS = (VERSION_CONFLICT, TOO_LARGE, TOO_MANY_DOCUMENTS, RATE, STORE_FULL, NO_ACCESS, UNKNOWN)
 
 REFUSAL_WORDS = {
     VERSION_CONFLICT: "another device saved first",
@@ -534,8 +533,8 @@ _KEYWORDS = (
 
 
 def classify_refusal(first_line):
-    """One of REFUSAL_KINDS for the first line of a store's error: by the error code it names, else by an
-    HTTP status, else by the words used."""
+    """The kind of refusal (a key of REFUSAL_WORDS) for the first line of a store's error: by the error code it names,
+    else by an HTTP status, else by the words used."""
     line = _first_line(first_line).lower()
     if not line:
         return UNKNOWN

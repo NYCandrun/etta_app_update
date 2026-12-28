@@ -25,7 +25,6 @@ class Page(object):
         store_options.setdefault("start", tutor.now_text())
         self.store = sim_store.FakeStore(saved_dir=tutor.box.path("store", "computer"), **store_options)
         self.slug = self.store.slug
-        self.devices = {}
 
     def device(self, name="computer", kind="code", home=None, choose=None, **surface_options):
         if name == "computer":
@@ -33,7 +32,6 @@ class Page(object):
         else:
             surface = self.store.surface(name, saved_dir=self.tutor.box.path("store", name), **surface_options)
         made = Device(self.tutor, self.store, surface, kind, home, choose)
-        self.devices[name] = made
         return made
 
     def note(self, what):
@@ -52,7 +50,6 @@ class Device(object):
         self.home = home
         self.choose = choose            # the learner's name, when the page keeps several
         self.said = []
-        self.last = None
         self.choice = None              # the answer when the engine asks which copy to keep
         self.env = None
         self.before_call = None         # a function given each read or write step just before it is made
@@ -133,7 +130,6 @@ class Device(object):
     def follow(self, reply):
         """Carry out each step until "ready", a failed command or a stopped sitting. Returns the last reply."""
         for _ in range(MOST_STEPS):
-            self.last = reply
             kind = reply.get("step")
             if reply.get("stopped") or getattr(reply, "exit", 0) != 0 or kind in (None, "ready"):
                 return reply

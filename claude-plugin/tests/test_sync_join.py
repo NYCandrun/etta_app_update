@@ -23,7 +23,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import constants as C  # noqa: E402
 from ettalib import lessons, partkeys, quizflow, replay, replayaside, store  # noqa: E402
-from ettalib import syncids, syncjoin, syncpack, syncstate, transfer  # noqa: E402
+from ettalib import syncids, syncjoin, syncstate, transfer  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_quizflow_support import CUR, answers_for, completed_row, judgments_for, standard_quiz  # noqa: E402

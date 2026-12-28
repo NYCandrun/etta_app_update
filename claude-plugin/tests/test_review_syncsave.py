@@ -476,7 +476,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
 
     def test_the_names_written_out_in_etta_py_are_the_sync_modules_own(self):
         self.assertEqual(etta.SYNC_APPLY_FILE, syncstate.APPLY_FILE)
-        self.assertEqual(etta.SYNC_LOAD_UNFINISHED, syncstate.LOAD_UNFINISHED)
         parser = etta.build_parser()
         for name in etta.RUN_WHILE_LOAD_UNFINISHED:
             self.assertEqual(parser.parse_args(["sync", "status"] if name == "sync" else [name]).command, name)

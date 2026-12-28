@@ -317,10 +317,10 @@ class CommonPointTest(ReplayCase):
         self.other.note(at(50), "Same words, same second")
         self.assertEqual(history_lines(self.mine.home)[-1], history_lines(self.other.home)[-1])
         self.assertNotEqual(history_lines(self.mine.home)[-2], history_lines(self.other.home)[-2])
-        found = replay.find_common_point(self.mine.home, self.other.home)
+        found = replayaside.find_common_point(self.mine.home, self.other.home)
         self.assertEqual(found["seq"], self.point, "the last number before the histories differ")
         self.assertEqual(found["by"], "history")
-        self.assertEqual(replay.common_point(self.other.home, self.mine.home), self.point)
+        self.assertEqual(replayaside.common_point(self.other.home, self.mine.home), self.point)
         compared = syncjoin.compare(self.mine.home, self.other.home)
         self.assertNotEqual(compared["case"], "same-history")
         aside = self.set_aside()
@@ -337,7 +337,7 @@ class CommonPointTest(ReplayCase):
         with open(first, "wb") as handle:
             handle.write(data.replace(lines[0], lines[0].replace(b'"Ada"', b'"Bea"'), 1))
         self.assertNotEqual(history_lines(self.mine.home)[0], lines[0])
-        self.assertIsNone(replay.common_point(self.mine.home, self.other.home))
+        self.assertIsNone(replayaside.common_point(self.mine.home, self.other.home))
 
     def test_a_chain_entry_of_the_head_after_a_difference_is_not_the_common_point(self):
         self.mine.set(at(40), "daily_goal_minutes", 30)
@@ -346,9 +346,9 @@ class CommonPointTest(ReplayCase):
         self.other.note(at(50), "Same words, same second")
         seq = self.other.last_seq()
         head = {"seq": seq, "tip": syncids.tip_hash(history_lines(self.other.home)[-1]), "chain": []}
-        self.assertEqual(replay.find_common_point(self.mine.home, None, head=head)["seq"], seq,
+        self.assertEqual(replayaside.find_common_point(self.mine.home, None, head=head)["seq"], seq,
                          "with the head alone there is nothing earlier to compare")
-        self.assertEqual(replay.common_point(self.mine.home, self.other.home, head=head), self.point)
+        self.assertEqual(replayaside.common_point(self.mine.home, self.other.home, head=head), self.point)
 
 
 # --- sync unlink keeps a set-aside sitting it cannot write as a sitting file -------------------------

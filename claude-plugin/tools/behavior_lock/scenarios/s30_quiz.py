@@ -5,7 +5,7 @@ import json
 
 from lockkit import quizkit
 from lockkit.play import scenario
-from lockkit.quizkit import choices, fib, free, mc, standard, wrong
+from lockkit.quizkit import choices, mc, standard, wrong
 
 from ._common import steady
 

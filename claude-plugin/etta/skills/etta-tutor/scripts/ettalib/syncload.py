@@ -241,8 +241,7 @@ def start(home, slug=None, rec=None, created_at=None, whole=False, now=None):
         "mode": mode, "slug": slug, "rec": rec, "created_at": created_at, "linked": link is not None,
         "started_at": _now_text(now), "round": 1, "heads": [], "queue": [], "current": None,
         "phase": None, "docs": {}, "listed": False, "reads": 0, "bytes": 0, "parts": {}, "failed": {},
-        "kept": {}, "kept_failed": {}, "reread": [], "fetch": None, "why_whole": None,
-        "inputs_removed": [], "inputs_kept": [],
+        "kept": {}, "kept_failed": {}, "fetch": None, "why_whole": None,
     })
     if mode == MODE_WHOLE:
         step = _begin_listing(load)
@@ -278,11 +277,6 @@ def _read_load(home):
     return load
 
 
-def in_progress(home):
-    load = _read_load(home)
-    return load is not None and load.get("phase") != PHASE_DONE
-
-
 def current_step(home):
     load = _read_load(home)
     if load is None or load.get("phase") == PHASE_DONE:
@@ -312,8 +306,6 @@ def take(home, saved, cursor=None, now=None):
         read = _keep_documents(home, load, saved)
         outcome = syncsteps.remove_used(read, load["rec"], keep_inside=[home])
         removed, kept = outcome["inputs_removed"], outcome["inputs_kept"]
-        load["inputs_removed"].extend(removed)
-        load["inputs_kept"].extend(kept)
     load["reads"] += 1
     current = load["current"]
     if cursor is not None:
@@ -511,7 +503,6 @@ def _switch_to_whole(home, load):
     load["round"] = 1
     load["heads"] = []
     load["fetch"] = None
-    load["reread"] = []
     step = _begin_listing(load)
     _save_load(home, load)
     return {"step": step, "round": 1, "why_whole": load["why_whole"]}

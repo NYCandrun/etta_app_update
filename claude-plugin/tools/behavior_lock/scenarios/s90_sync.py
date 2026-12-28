@@ -9,7 +9,7 @@ from lockkit import quizkit
 from lockkit.quizkit import wrong
 from lockkit.syncplay import Page
 
-from ._common import PROJECT_DRAFT, steady, study_day, test_out_of
+from ._common import steady, study_day, test_out_of
 from .s50_views import PARABOLA
 
 PAGE_LINK = "https://claude.ai/public/artifacts/11111111-2222-3333-4444-555555555555"

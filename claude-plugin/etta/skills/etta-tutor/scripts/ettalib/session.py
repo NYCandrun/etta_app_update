@@ -47,7 +47,6 @@ SIMULATED_PACE = {
     60: {"every_day": (1.0, 255), "four_days": (1.9, 145)},
 }
 PACE_SIMULATED_DAYS = 300
-PACE_YEAR_DAYS = 365
 PACE_FOUR_DAYS = 4
 PACE_ABOUT_YEARS = 0.1
 NAMED_TIME_SLACK = 2            # minutes a plan may run over a time the learner named
@@ -345,7 +344,7 @@ def _after_the_plan(state, cur, today, first, domain=None):
     return item
 
 
-def struggling(state, cur, cid, today=None):
+def struggling(state, cur, cid):
     """Is the learner stuck on this concept ("flag"), and which prerequisites to revisit first ("detour")? A
     plateau is a concept never completed in many quizzes, or missed on several days since it was. The flag is
     advice for the tutor: the plan is the same with and without it."""

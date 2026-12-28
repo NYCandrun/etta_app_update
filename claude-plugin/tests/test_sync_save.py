@@ -1246,7 +1246,7 @@ WROTE_EXPECTED, WROTE_OTHER = "wrote, the version expected", "wrote, another ver
 WROTE_NO_CALL = "wrote, no call named"
 WROTE_CONFIRMED_CALL, WROTE_OTHER_CALL = "wrote, a confirmed call named", "wrote, another call named"
 WROTES = (WROTE_EXPECTED, WROTE_OTHER, WROTE_NO_CALL, WROTE_CONFIRMED_CALL, WROTE_OTHER_CALL)
-REFUSALS = tuple("refused, " + kind for kind in syncsteps.REFUSAL_KINDS)
+REFUSALS = tuple("refused, " + kind for kind in syncsteps.REFUSAL_WORDS)
 LOST, LOST_AGAIN, LOST_NO_KEYS = "lost", "lost again", "lost, no retry keys"
 LOSTS = (LOST, LOST_AGAIN, LOST_NO_KEYS)
 CHECK = "check"
@@ -1744,7 +1744,7 @@ class EveryStateByEveryReply(SaveTest):
     # --- the tables and the fields, as the module declares them -------------------------------------
 
     def test_the_tables_cover_every_kind_the_engine_knows(self):
-        self.assertEqual(sorted(REFUSAL_LINES), sorted(syncsteps.REFUSAL_KINDS))
+        self.assertEqual(sorted(REFUSAL_LINES), sorted(syncsteps.REFUSAL_WORDS))
         self.assertEqual(set(syncsave.WHYS), set([syncsave.WHY_CHECK, syncsave.WHY_LOST, syncsave.WHY_MISMATCH])
                          | set(REFUSAL_WHYS))
         self.assertEqual(set(syncsave.CALL_STATES), set([syncsave.CALL_WAITING, syncsave.CALL_SENT,

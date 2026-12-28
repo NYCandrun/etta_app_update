@@ -1641,30 +1641,11 @@ class FigureTests(unittest.TestCase):
         curve = chart.figure("h", {"domain": [0, 100], "funcs": [{"expr": "x"}]}, "q8", store=StubStore())["table"]
         self.assertLessEqual(len(curve.split("\n")), 2 + 7)
 
-    def test_accepts_a_parsed_spec_raw_json_text_or_a_dict(self):
+    def test_accepts_json_text_or_a_dict(self):
         store = StubStore()
         expected = chart.figure("h", self.SPEC, "a", store=store)["table"]
-        self.assertEqual(chart.figure("h", chart.parse_spec(self.SPEC), "b", store=store)["table"], expected)
         self.assertEqual(chart.figure("h", json.dumps(self.SPEC), "c", store=store)["table"], expected)
-        data = chart.parse_spec(ALL_KINDS["scatter"])
-        self.assertEqual(chart.figure("h", data, "d", store=store)["table"], chart.value_table(data))
-        self.assertEqual(len(set(store.written.values())), 1 + 1)   # the same picture three times, and the scatter
-
-    def test_a_parsed_spec_is_drawn_as_it_is(self):
-        store = StubStore()
-        spec = chart.parse_spec({"title": r"$\theta$", "kind": "line", "categories": ["a"],
-                                 "data": [{"points": [[0, 1], [1, 2]]}]})
-        chart.figure("h", spec, "q1", store=store)
-        self.assertIn(">θ</title>", store.written[("h", "charts/q1.svg")])
-
-    def test_raw_data_dressed_up_as_parsed_is_still_checked(self):
-        fake = {"type": "data", "kind": "line", "data": [{"points": [[0, 1], [1, "2"]]}]}
-        with self.assertRaises(EttaError) as caught:
-            chart.figure("h", fake, "q1", store=StubStore())
-        self.assertEqual(caught.exception.code, "E_BAD_CHART")
-        huge = {"type": "data", "kind": "line", "data": [{"points": [[float(i), 1.0] for i in range(3000)]}]}
-        with self.assertRaises(EttaError):
-            chart.figure("h", huge, "q1", store=StubStore())
+        self.assertEqual(len(set(store.written.values())), 1)
 
     def test_strict_about_anything_dropped(self):
         cases = [({"funcs": [{"expr": "x"}, {"expr": "sec(x)"}]}, "function 2 dropped"),

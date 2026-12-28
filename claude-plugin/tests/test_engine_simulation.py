@@ -254,7 +254,7 @@ class SimulatedPaceTable(unittest.TestCase):
                 seed = goal * 10 + len(weekdays)
                 with self.subTest(goal=goal, week=week):
                     right = run(cur, goal, weekdays, 1.0, seed)
-                    simulated_years = right["finished_on_day"] / float(session.PACE_YEAR_DAYS)
+                    simulated_years = right["finished_on_day"] / 365.0
                     self.assertLessEqual(abs(years - simulated_years), PACE_TOLERANCE * simulated_years,
                                          "always right: the table says %s years, the run %.2f"
                                          % (years, simulated_years))

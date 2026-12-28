@@ -619,7 +619,7 @@ def cmd_quiz_submit(call):
     args = call.args
     if not args.file and not args.blank_rest:
         # This shows the judging lists for the answers already submitted.
-        return with_sync(call, quizflow.judging(call.home, call.state, call.now), recorded=False)
+        return with_sync(call, quizflow.judging(call.home, call.now), recorded=False)
     answers = read_json(args.file) if args.file else {}
     out = quizflow.submit(call.home, call.state, call.cur, answers, call.now, blank_rest=args.blank_rest)
     return with_sync(call, out, recorded=False)
@@ -1247,7 +1247,6 @@ def dash_values(argv, parser):
 
 
 SYNC_APPLY_FILE = store.SYNC_APPLY_FILE
-SYNC_LOAD_UNFINISHED = store.SYNC_LOAD_UNFINISHED
 # `sync` finishes the load, and the others save nothing to the record meanwhile.
 RUN_WHILE_LOAD_UNFINISHED = ("sync", "open", "doctor", "selfcheck")
 

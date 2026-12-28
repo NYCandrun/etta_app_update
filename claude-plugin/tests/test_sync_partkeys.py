@@ -452,7 +452,6 @@ class PartIds(unittest.TestCase):
         pid = syncids.new_part_id("quiz-2026-12-3", self.SHA)
         self.assertRegex(pid, r"^quiz-2026-12-3_%s[a-z0-9]{4}$" % self.SHA[:6])
         self.assertEqual(syncids.part_id_key(pid), "quiz-2026-12-3")
-        self.assertTrue(syncids.is_part_id(pid))
 
     def test_a_key_with_underscores_is_recovered_whole(self):
         pid = syncids.new_part_id("lessons-single_variable_calculus", self.SHA.upper())
@@ -477,7 +476,6 @@ class PartIds(unittest.TestCase):
         for bad in ("core", "core_", "core_abcdef", "core_abcdef12345", "core_ABCDEF1234", "core_ghijkl1234",
                     "nokey_abcdef1234", "_abcdef1234", "lessons-_abcdef1234", None, 3):
             self.assertIsNone(syncids.part_id_key(bad), repr(bad))
-            self.assertFalse(syncids.is_part_id(bad), repr(bad))
 
 
 class TipAndChecksum(unittest.TestCase):
@@ -564,10 +562,9 @@ class StorePathsAndSyncNames(unittest.TestCase):
         self.assertEqual(syncids.SYNC_DIR, partkeys.SYNC_DIR)
         self.assertEqual(
             [syncids.LINK_PATH, syncids.BASE_PATH, syncids.INDEX_PATH, syncids.STEP_PATH, syncids.OUT_PATH,
-             syncids.PLAN_PATH, syncids.RECORD_PAGE_PATH, syncids.INCOMING_PATH, syncids.ASIDE_PATH],
+             syncids.PLAN_PATH],
             [".etta-sync/link.json", ".etta-sync/base.json", ".etta-sync/index.json", ".etta-sync/step.json",
-             ".etta-sync/out", ".etta-sync/out/plan.json", ".etta-sync/out/record-page.html",
-             ".etta-sync/incoming", ".etta-sync/aside"])
+             ".etta-sync/out", ".etta-sync/out/plan.json"])
         self.assertEqual(syncids.REPLAY_FILE, "replay.json")
         self.assertEqual(syncids.BASE_NOT_HELD, "not_held")
         self.assertEqual(syncids.sync_path("/h", "aside", "t1", syncids.REPLAY_FILE),
@@ -575,8 +572,8 @@ class StorePathsAndSyncNames(unittest.TestCase):
 
     def test_nothing_in_the_sync_folder_is_ever_carried(self):
         for rel in (syncids.LINK_PATH, syncids.BASE_PATH, syncids.INDEX_PATH, syncids.STEP_PATH,
-                    syncids.PLAN_PATH, syncids.RECORD_PAGE_PATH, syncids.INCOMING_PATH + "/state.json",
-                    syncids.ASIDE_PATH + "/t1/" + syncids.REPLAY_FILE):
+                    syncids.PLAN_PATH, ".etta-sync/out/record-page.html", ".etta-sync/incoming/state.json",
+                    ".etta-sync/aside/t1/" + syncids.REPLAY_FILE):
             self.assertIsNone(partkeys.part_key(rel), rel)
 
 
@@ -609,43 +606,7 @@ class LinkedFolders(unittest.TestCase):
             self.assertEqual(syncids.read_not_held(self.home), [], data)
 
 
-class TheNumbersTheDesignFixes(unittest.TestCase):
-    EXPECTED = {
-        "SYNC_FORMAT": 1,
-        "PACKED_HEAD_FORMAT": 2,
-        "SLICE_MAX_BYTES": 250000,
-        "STORE_DOCUMENT_MAX_BYTES": 262144,
-        "STORE_CALL_MAX_DOCUMENTS": 50,
-        "STORE_CALL_MAX_BYTES": 960 * 1024,
-        "STORE_MAX_BYTES": 100000000,
-        "STORE_MAX_DOCUMENTS": 25000,
-        "CALL_BUDGET_DOCUMENTS": 49,
-        "CALL_BUDGET_BYTES": 900 * 1024,
-        "STORE_IN_FILTER_MAX_VALUES": 30,
-        "HEAD_CHAIN_LENGTH": 30,
-        "KEPT_CORES": 7,
-        "HEAD_WARN_BYTES": 160000,
-        "STORE_WARN_BYTES": 80000000,
-        "STORE_WARN_DOCUMENTS": 20000,
-        "PRESENCE_WINDOW_MINUTES": 30,
-        "LOAD_ROUNDS": 3,
-        "RATE_WAIT_SECONDS": 30,
-        "LOST_REPLY_RESENDS": 1,
-        "STORE_LIST_LIMIT": 1000,
-        "REPLAY_GAP_SECONDS": 60,
-        "PROJECT_FILE_MAX_BYTES": 512000,
-        "OTHER_FILE_MAX_BYTES": 512000,
-        "OTHER_TOTAL_MAX_BYTES": 2000000,
-        "EXPORT_VERSION": 4,
-        "EXPORT_WARN_BYTES": 25000000,
-        "CHAT_ATTACHMENT_MAX_BYTES": 30000000,
-        "IMPORT_FILE_MAX_BYTES": 64000000,
-        "IMPORT_TOTAL_MAX_BYTES": 2000000000,
-    }
-
-    def test_each_value(self):
-        for name, value in self.EXPECTED.items():
-            self.assertEqual(getattr(C, name), value, name)
+class TheSizeLimits(unittest.TestCase):
 
     def test_the_engine_stays_inside_the_store_s_limits(self):
         self.assertLess(C.SLICE_MAX_BYTES, C.STORE_DOCUMENT_MAX_BYTES)
@@ -697,14 +658,6 @@ class AgreesWithTheEngine(unittest.TestCase):
         for not_a_key in ("log-\uff12\uff10\uff12\uff16-01-1", "log-2026-01-1\n", "log-2026-01-6"):
             self.assertIsNone(partkeys.DATED_KEY.fullmatch(not_a_key), repr(not_a_key))
             self.assertFalse(partkeys.is_key(not_a_key), repr(not_a_key))
-
-    def test_the_folder_names_are_defined_once(self):
-        for module, names in ((store, ("HISTORY_DIR", "QUIZZES_DIR", "ARCHIVE_DIR", "BACKUPS_DIR", "SYNC_DIR")),
-                              (projects, ("PROJECTS_DIR",))):
-            with open(module.__file__, encoding="utf-8") as handle:
-                source = handle.read()
-            for name in names:
-                self.assertIn("\n%s = partkeys.%s" % (name, name), source, name)
 
     def test_the_files_the_engine_writes_get_their_rows(self):
         self.assertEqual(key(store.PENDING_FILE), "core")

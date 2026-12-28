@@ -230,7 +230,7 @@ class NewRecord(MovesTest):
 
     def test_a_new_learner_without_study_keeps_no_copy_and_a_chat_copy_gets_the_chat_words(self):
         sandbox = os.path.join(self.tmp, "sandbox")
-        cai = D.new_learner(syncstate.new_working_copy(sandbox), "Cai", self.at(2))
+        cai = D.new_learner(os.path.join(sandbox, "etta-records", "new"), "Cai", self.at(2))
         first = synccmds.link(cai, self.fake.slug, new=True, surface="chat", now=self.at(3))
         self.assertIsNone(first["before_link"])
         self.assertIn("keep it, so a new chat can find your record", first["when_ready"])
@@ -1785,7 +1785,7 @@ class StatusAndPage(MovesTest):
         self.assertEqual(out["serve_as"], "index.html")
         self.assertEqual(out["declare"], {"db": {"rules": [{"path": "etta", "read": "owner", "write": "owner"}]}})
         self.assertIn("Ada Lovelace", out["description"])
-        self.assertEqual(out["file"], syncstate.record_page_file(self.home))
+        self.assertEqual(out["file"], syncstate.out_file(self.home, "record-page.html"))
         with open(out["file"]) as handle:
             html = handle.read()
         self.assertNotIn("<script", html.lower())

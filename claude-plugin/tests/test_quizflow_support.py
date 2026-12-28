@@ -25,7 +25,6 @@ SCRIPTS = _paths.SCRIPTS_DIR
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
-from ettalib import constants as C  # noqa: E402
 from ettalib import curriculum, quizflow, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 

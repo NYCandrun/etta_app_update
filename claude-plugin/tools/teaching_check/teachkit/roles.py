@@ -66,7 +66,7 @@ class Session(object):
 
     def __init__(self, folder, model, claude="claude", cwd=None, home=None, tmp=None):
         self.model, self.claude = model, claude
-        self.session_id, self.started, self.spent, self.calls = str(uuid.uuid4()), False, 0.0, 0
+        self.session_id, self.started, self.spent = str(uuid.uuid4()), False, 0.0
         self.total = 0.0
         self.cwd = cwd or os.path.join(folder, "cwd")
         home, tmp = home or os.path.join(folder, "home"), tmp or os.path.join(folder, "tmp")
@@ -84,7 +84,6 @@ class Session(object):
         command = [self.claude, "-p", "--model", self.model, "--output-format", "stream-json", "--verbose",
                    "--setting-sources", "", "--strict-mcp-config", "--max-budget-usd", "%.2f" % max(budget, 0.01)]
         command += ["--resume" if self.started else "--session-id", self.session_id] + self.options()
-        self.calls += 1
         try:
             done = subprocess.run(command, input=message.encode("utf-8"), stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, cwd=self.cwd, env=self.env, timeout=CALL_TIMEOUT_SECONDS)

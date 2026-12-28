@@ -122,10 +122,6 @@ def plan_file(home):
     return os.path.join(out_dir(home), syncids.PLAN_FILE)
 
 
-def record_page_file(home):
-    return os.path.join(out_dir(home), syncids.RECORD_PAGE_FILE)
-
-
 def incoming_dir(home):
     return os.path.join(sync_dir(home), syncids.INCOMING_DIR)
 
@@ -187,16 +183,6 @@ def records_root(sandbox):
     if not isinstance(sandbox, str) or not sandbox:
         raise ValueError("a sandbox working folder is a path, not %r" % (sandbox,))
     return os.path.join(os.path.abspath(sandbox), RECORDS_DIR)
-
-
-def working_copy(sandbox, rec):
-    if not syncids.is_record_id(rec):
-        raise ValueError("%r is not a record id" % (rec,))
-    return os.path.join(records_root(sandbox), rec)
-
-
-def new_working_copy(sandbox):
-    return os.path.join(records_root(sandbox), NEW_COPY_NAME)
 
 
 def working_copy_name(home):

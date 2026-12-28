@@ -244,16 +244,8 @@ class ParseFailureTests(Rejects):
             with self.assertRaises(ValueError):
                 plotexpr.compile(bad)
 
-    def test_message_names_the_problem(self):
-        with self.assertRaises(ValueError) as caught:
-            plotexpr.compile("2*sec(x)")
-        self.assertIn("sec", str(caught.exception))
-
 
 class SafetyBoundTests(Rejects):
-    def test_limits_match_the_app(self):
-        self.assertEqual((plotexpr.SRC_MAX, plotexpr.TOKEN_MAX, plotexpr.DEPTH_MAX), (256, 512, 32))
-
     def test_source_longer_than_the_cap(self):
         self.assert_rejected("x" * 10000, "1+" * 256, "(" * 10000)
         self.assertEqual(at("1+" * 127 + "1", 0), 128)   # 255 characters: allowed

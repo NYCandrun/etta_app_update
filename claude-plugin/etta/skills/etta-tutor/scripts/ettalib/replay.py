@@ -21,15 +21,6 @@ from . import syncids, typed
 from . import constants as C
 from .errors import EttaError
 
-common_point = replayaside.common_point
-find_common_point = replayaside.find_common_point
-set_aside = replayaside.set_aside
-write_sitting_file = replayaside.write_sitting_file
-read_sitting_file = replayaside.read_sitting_file
-read_aside = replayaside.read_aside
-aside_events = replayaside.aside_events
-aside_files_dir = replayaside.aside_files_dir
-
 # --- names ---------------------------------------------------------------------------------------
 
 REPLAY_FILE = syncids.REPLAY_FILE

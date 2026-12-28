@@ -284,30 +284,23 @@ def _warnings(report, packed_head):
     if report["not_held"]:
         warnings.append("This folder does not hold %s, which failed its check when the record was loaded. A "
                         "computer folder that still holds it can repair the shared record: there, run `sync next`, "
-                        "then `sync verify`." % _and([item["what"] for item in report["not_held"]]))
+                        "then `sync verify`." % _join_words([item["what"] for item in report["not_held"]]))
     if report["held_back"]:
         warnings.append("Work this device recorded in %s is in this folder only: that part failed its check when "
                         "the record was loaded, and no save from here carries it."
-                        % _and([item["what"] for item in report["held_back"]]))
+                        % _join_words([item["what"] for item in report["held_back"]]))
     for item in report["kept_shared"]:
         one = len(item["paths"]) == 1
         warnings.append("%s in this folder cannot be read, so saves leave %s as the shared record holds them: the "
                         "copy there is kept, and nothing this device changed in that part is saved until the %s "
                         "repaired or removed. `doctor` says how to repair %s."
-                        % (_and(item["paths"]), item["what"], "file is" if one else "files are",
+                        % (_join_words(item["paths"]), item["what"], "file is" if one else "files are",
                            "it" if one else "them"))
     if report["sittings_waiting"]:
         warnings.append("Work set aside on this device (%s) is waiting to be added back to the shared record: run "
                         "`sync next`." % ("1 sitting" if report["sittings_waiting"] == 1
                                           else "%d sittings" % report["sittings_waiting"]))
     return warnings
-
-
-def _and(items):
-    items = list(items)
-    if len(items) <= 1:
-        return "".join(items)
-    return "%s and %s" % (", ".join(items[:-1]), items[-1])
 
 
 def last_whole_export(home, now=None, state=None):
@@ -385,12 +378,11 @@ _PAGE_SENTENCE = ("This private page keeps an Etta learner record for its owner;
                   "Claude Code to study with it.")
 
 
-def page(home, name_file=None, name=None):
+def page(home, name_file=None):
     """`sync page`: write the record page into .etta-sync/out/ and say how to publish it. The learner's name goes only
     into the description, which only the owner sees."""
     home = _etta_home(home, "sync page")
-    if name is None and name_file is not None:
-        name = _read_name(name_file)
+    name = _read_name(name_file) if name_file is not None else None
     if name is None:
         name = (store.load(home).get("learner") or {}).get("name")
     name = " ".join(str(name or "").split())[:NAME_MAX_CHARS]
@@ -1548,17 +1540,17 @@ def _verify_words(report, chat=False):
     if failed:
         words.append("%s of your shared record didn't pass %s check: %s."
                      % ("One part" if len(failed) == 1 else "%d parts" % len(failed),
-                        "its" if len(failed) == 1 else "their", _and(failed)))
+                        "its" if len(failed) == 1 else "their", _join_words(failed)))
     if unchecked:
         words.append("%s of your shared record could not be checked on this device: %s. %s"
-                     % ("One part" if len(unchecked) == 1 else "%d parts" % len(unchecked), _and(unchecked),
+                     % ("One part" if len(unchecked) == 1 else "%d parts" % len(unchecked), _join_words(unchecked),
                         parts["unchecked"][0]["reason"] if parts["unchecked"] else kept["unchecked"]))
         if not failed and parts["passed"]:
             words.append("The other part passed its check." if parts["passed"] == 1
                          else "The other %d parts passed their check." % parts["passed"])
     if report["repair"]:
         words.append("This folder holds %s intact, so I'm saving a fresh copy to your shared record."
-                     % _and(report["repair"]["what"]))
+                     % _join_words(report["repair"]["what"]))
     for item in report["cannot_repair"]:
         words.append("I can't repair %s from here: %s." % (item["what"], item["reason"]))
     if kept["failed"]:

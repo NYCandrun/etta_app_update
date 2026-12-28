@@ -110,7 +110,6 @@ class Places(FolderTest):
         self.assertEqual(syncstate.sync_dir(self.home), sync)
         self.assertEqual(syncstate.out_dir(self.home), os.path.join(sync, "out"))
         self.assertEqual(syncstate.plan_file(self.home), os.path.join(sync, "out", "plan.json"))
-        self.assertEqual(syncstate.record_page_file(self.home), os.path.join(sync, "out", "record-page.html"))
         self.assertEqual(syncstate.out_file(self.home, "head.json"), os.path.join(sync, "out", "head.json"))
         self.assertEqual(syncstate.incoming_dir(self.home), os.path.join(sync, "incoming"))
         self.assertEqual(syncstate.aside_root(self.home), os.path.join(sync, "aside"))
@@ -156,16 +155,11 @@ class ChatWorkingCopies(FolderTest):
         rec = syncids.record_id(self.learner()["created_at"])
         sandbox = os.path.join(self.tmp, "sandbox")
         self.assertEqual(syncstate.records_root(sandbox), os.path.join(sandbox, "etta-records"))
-        self.assertEqual(syncstate.working_copy(sandbox, rec), os.path.join(sandbox, "etta-records", rec))
-        self.assertEqual(syncstate.new_working_copy(sandbox), os.path.join(sandbox, "etta-records", "new"))
-        self.assertEqual(syncstate.working_copy_name(syncstate.working_copy(sandbox, rec)), rec)
-        self.assertEqual(syncstate.working_copy_name(syncstate.new_working_copy(sandbox)), "new")
+        self.assertEqual(syncstate.working_copy_name(os.path.join(sandbox, "etta-records", rec)), rec)
+        self.assertEqual(syncstate.working_copy_name(os.path.join(sandbox, "etta-records", "new")), "new")
 
     def test_only_record_ids_and_new_are_working_copy_names(self):
         sandbox = os.path.join(self.tmp, "sandbox")
-        for bad in ("NOTANID", "abc", "", None, "../x"):
-            with self.assertRaises(ValueError, msg=repr(bad)):
-                syncstate.working_copy(sandbox, bad)
         with self.assertRaises(ValueError):
             syncstate.records_root("")
         self.assertIsNone(syncstate.working_copy_name(self.home))
@@ -175,9 +169,9 @@ class ChatWorkingCopies(FolderTest):
 
     def test_open_with_the_records_folder_as_root_finds_every_learner(self):
         sandbox = os.path.join(self.tmp, "sandbox")
-        first = store.init_home(syncstate.new_working_copy(sandbox), {}, {"name": "Ada"}, now=NOW)
+        first = store.init_home(os.path.join(sandbox, "etta-records", "new"), {}, {"name": "Ada"}, now=NOW)
         rec = syncids.record_id(first["created_at"])
-        second_home = syncstate.working_copy(sandbox, syncids.record_id(clock.iso(later(5))))
+        second_home = os.path.join(sandbox, "etta-records", syncids.record_id(clock.iso(later(5))))
         store.init_home(second_home, {}, {"name": "Ben"}, now=later(5))
         found = store.discover([syncstate.records_root(sandbox)])
         self.assertEqual(sorted(item["learner"] for item in found), ["Ada", "Ben"])

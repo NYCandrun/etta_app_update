@@ -258,7 +258,7 @@ def new(home, state, cur, concept, kind, raw, now, accept_warnings=True):
         if kind == "testout" and cur.kind(concept) == "capstone":
             warnings.extend(_capstone_testout_warnings(state, cur, concept, questions))
     digest = quizschema.content_hash(questions)
-    unread = _refuse_stale(home, state, planned or ([concept] if concept else []), digest, title,
+    unread = _refuse_stale(home, state, planned or ([concept] if concept else []), digest,
                            questions, today)
     if unread and fresh:
         warnings.append(_unread_warning(unread))
@@ -438,7 +438,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
     return title
 
 
-def _refuse_stale(home, state, concepts, digest, title, questions=(), today=None):
+def _refuse_stale(home, state, concepts, digest, questions=(), today=None):
     """Refuse (E_STALE_QUIZ) questions whose answers the review of an earlier quiz has shown the learner: the same
     word for word, or with the same numbers or options and the same answer.
 
@@ -870,7 +870,7 @@ def submit(home, state, cur, answers, now, blank_rest=False):
     return out
 
 
-def judging(home, state, now):
+def judging(home, now):
     """The tutor's judging lists again: what `quiz submit` with no file returns."""
     pending = _submitted(home, now)
     questions = store.unseal(pending["sealed"])
@@ -1463,7 +1463,7 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
             _count_milestone(state, quiz_day)
         earned = _award_xp(state, cur, quiz, cids, quiz_day, today, first)
     else:
-        _note_failed_testout(state, cur, quiz, cids, quiz_day)
+        _note_failed_testout(state, cur, quiz, cids)
         if first:
             event_type = "testout_failed"
     gamify.touch_streak(state, quiz_day)
@@ -1538,7 +1538,7 @@ def _graded_payload(quiz: typed.QuizRecord, cids, first) -> typed.GradedPayload:
     return payload
 
 
-def _note_failed_testout(state, cur, quiz: typed.EitherQuiz, cids, quiz_day):
+def _note_failed_testout(state, cur, quiz: typed.EitherQuiz, cids):
     """Keep a failed test-out's mistakes and the sitting on the row. A capstone's mistakes go to the concepts its
     questions name (_keep_tagged_mistakes)."""
     for cid in cids:
@@ -1888,7 +1888,7 @@ def _outcome(state, cur, quiz: typed.QuizRecord, was, cid, now_status, counted, 
     if look is not None:
         out["outlook"] = look
     out["retry"] = _retry(state, cur, cid, today, look)
-    struggle = session.struggling(state, cur, cid, today)
+    struggle = session.struggling(state, cur, cid)
     if struggle["flag"]:
         out["struggle"] = struggle
     if counted and session.missed_twice_today(row, today):

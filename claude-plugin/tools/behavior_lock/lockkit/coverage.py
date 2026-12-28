@@ -117,7 +117,7 @@ def reached(recording, tree):
                         value = word.split("=", 1)[1] if "=" in word else (rest[index + 1] if index + 1 < len(rest) else None)
                         if known[option] is not None or (path, option) in VALUE_SETS:
                             values[(path, option, value)] = values.get((path, option, value), 0) + 1
-                        index += 1 if "=" in word or _is_switch(tree, path, option) else 2
+                        index += 1 if "=" in word or _is_switch(option) else 2
                         continue
                     if positional_index < len(tree[path]["positionals"]):
                         dest = tree[path]["positionals"][positional_index]
@@ -137,13 +137,11 @@ def reached(recording, tree):
     return commands, options, values, codes, where
 
 
-SWITCHES = {}
-
-
-def _is_switch(tree, path, option):
+def _is_switch(option):
     """True for an option that takes no value. The parser walk does not say, so they are listed here."""
     return option in ("--tomorrow", "--preference", "--testout", "--clear", "--blank-rest", "--all", "--apply",
-                      "--start", "--lost", "--check", "--closing", "--new")
+                      "--start", "--lost", "--check", "--closing", "--new", "--accept-warnings",
+                      "--skip-prerequisites", "--same-learner")
 
 
 def _without_shared(argv):

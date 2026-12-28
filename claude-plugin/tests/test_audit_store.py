@@ -1460,8 +1460,6 @@ class EveryStopPoint(unittest.TestCase):
 
     PROJECT = "alg_proj_03"
     WHEN = "2026-12-21T10:05:00Z"
-    # (command, the write that is refused): the issue that owns it, for stop points that break rule 5 or 6.
-    KNOWN = {}
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-stop-points-")
@@ -1591,12 +1589,7 @@ class EveryStopPoint(unittest.TestCase):
                 doctor = self.run_etta(home, "doctor", now="2026-12-21T10:07:00Z")[1]
                 self.assertIs(doctor["healthy"], True, "rule 4: %s" % (doctor,))
                 self.assertEqual(temporary_files(home), [])
-                same = self.left(home) == want
-                issue = self.KNOWN.get((name, where))
-                if issue:
-                    self.assertFalse(same, "this stop point now holds: take its entry out of KNOWN (%s)" % issue)
-                else:
-                    self.assertEqual(self.left(home), want, "rules 5 and 6")
+                self.assertEqual(self.left(home), want, "rules 5 and 6")
         self.assertGreaterEqual(checked, at_least, "the command no longer goes through the writes this test fails")
         return checked
 
@@ -1622,13 +1615,6 @@ class EveryStopPoint(unittest.TestCase):
 
     def test_an_export(self):
         self.sweep("export", ("export",), 1)
-
-    def test_every_known_exception_is_a_stop_point_that_exists(self):
-        home = self.new_home()
-        reached = self.stopped(home, ("project", "record", self.PROJECT, "--file", self.inputs["result"]), 0)[2]
-        for name, where in self.KNOWN:
-            self.assertEqual(name, "project record")
-            self.assertIn(where, reached)
 
 
 if __name__ == "__main__":

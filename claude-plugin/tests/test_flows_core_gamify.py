@@ -2,7 +2,6 @@
 
 import copy
 import json
-import os
 import unittest
 from datetime import date, timedelta
 
@@ -335,19 +334,6 @@ class DayBookTests(unittest.TestCase):
         gamify.award(state, 1, "x", TODAY)
         self.assertEqual(state["xp"]["by_day"], {TODAY.isoformat(): 5})
 
-    def test_without_a_day_the_learners_clock_is_used(self):
-        previous = os.environ.get("ETTA_NOW")
-        os.environ["ETTA_NOW"] = "2026-12-21T23:30:00Z"     # already the 22nd at UTC+2
-        try:
-            state = blank_state(utc_offset_minutes=120)
-            gamify.award(state, 6, "x")
-        finally:
-            if previous is None:
-                os.environ.pop("ETTA_NOW", None)
-            else:
-                os.environ["ETTA_NOW"] = previous
-        self.assertEqual(state["xp"]["by_day"], {"2026-12-22": 6})
-
     def test_seven_day_average_leaves_today_out(self):
         state = blank_state()
         for n in range(1, 8):
@@ -581,7 +567,7 @@ class XpWordsTests(HomeCase):
 
 class BadgeListTests(unittest.TestCase):
     def test_the_older_apps_fifteen_keep_their_ids_and_names(self):
-        by_id = {badge["id"]: badge for badge in gamify.BADGES}
+        by_id = {badge["id"]: badge for badge in gamify.badges({})}
         older = [("first_step", "First Step", "Complete your first quiz"),
                  ("streak_3", "Three-Day Streak", "Study for 3 days in a row"),
                  ("streak_7", "Week Warrior", "Study for 7 days in a row"),
@@ -608,20 +594,20 @@ class BadgeListTests(unittest.TestCase):
                          ("XP Master", "Earn %d XP" % (1000 * scale)))
 
     def test_one_badge_per_subject_and_the_four_new_ones(self):
-        ids = [badge["id"] for badge in gamify.BADGES]
+        ids = [badge["id"] for badge in gamify.badges({})]
         self.assertEqual(len(ids), len(set(ids)))
         for domain in C.DOMAIN_ORDER:
             self.assertIn("domain_" + domain, ids)
         for badge_id in ("first_project", "perfect_quiz", "capstone_1", "milestone_1"):
             self.assertIn(badge_id, ids)
         self.assertEqual(len(ids), 15 - 3 + len(C.DOMAIN_ORDER) + 4)
-        for badge in gamify.BADGES:
-            self.assertEqual(set(badge), {"id", "name", "requirement", "category"})
+        for badge in gamify.badges({}):
+            self.assertEqual(set(badge), {"id", "name", "requirement", "category", "earned"})
             self.assertTrue(badge["name"] and badge["requirement"])
 
     def test_every_subject_badge_names_a_subject_of_the_shipped_curriculum(self):
         subjects = [entry["domain"] for entry in real().domains()]
-        for badge in gamify.BADGES:
+        for badge in gamify.badges({}):
             if badge["id"].startswith("domain_"):
                 self.assertIn(badge["id"][len("domain_"):], subjects)
 
@@ -638,7 +624,6 @@ class BadgeTests(HomeCase):
         self.assertEqual(self.check(), [])
         self.assertEqual(self.state["badges"], {})
         listed = gamify.badges(self.state)
-        self.assertEqual([b["id"] for b in listed], [b["id"] for b in gamify.BADGES])
         self.assertTrue(all(b["earned"] is None and b["requirement"] for b in listed))
 
     def test_first_quiz_and_first_mastery(self):

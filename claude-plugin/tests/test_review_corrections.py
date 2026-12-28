@@ -63,28 +63,6 @@ def folder(home):
     return out
 
 
-def apart_from_the_sources(files):
-    """{path: content}, without the "source" and "also" of every kept mistake and without the state's checksum."""
-    def plain(value):
-        if isinstance(value, dict):
-            return {key: ([{name: field for name, field in mistake.items() if name not in ("source", "also")}
-                           for mistake in item] if key == "mistakes" else plain(item))
-                    for key, item in value.items() if key != "checksum"}
-        if isinstance(value, list):
-            return [plain(item) for item in value]
-        return value
-
-    out = {}
-    for rel, text in files.items():
-        if rel.endswith(".jsonl"):
-            out[rel] = [plain(json.loads(line)) for line in text.splitlines()]
-        elif rel.endswith(".json"):
-            out[rel] = plain(json.loads(text))
-        else:
-            out[rel] = text
-    return out
-
-
 def sit(device, when, cid, quiz, wrong, judgments, kind="standard"):
     """Take a whole quiz on a device: new, submit and record, a minute apart. Returns its id."""
     new = device.command(when, lambda state: quizflow.new(device.home, state, CUR, cid, kind,
@@ -300,14 +278,6 @@ class ARecordWithoutItsLog(OneDevice):
         with_log = quizflow.review(self.device.home, self.quiz_id)
         without_its_log(self.device, self.quiz_id)
         self.assertEqual(quizflow.review(self.device.home, self.quiz_id), with_log)
-
-    def test_the_stored_folder_of_an_engine_without_the_log_is_gone(self):
-        self.assertFalse(os.path.exists(os.path.join(_paths.FIXTURES_DIR, "quiz_before_log.json")))
-        for name in ("patterns_in", "_earlier_format_entries", "_amend_changes", "_relabel_changes",
-                     "_first_result", "_judgment_repeating", "_judgment_for", "_first_marks",
-                     "_labels_as_changes", "_owed_by_questions", "_owed_by_entry"):
-            self.assertFalse(hasattr(quizlog, name), name)
-        self.assertFalse(hasattr(quizflow, "_catch_up_relabels"))
 
 
 # --- a wrong key, credited at first grading by either route -------------------------------------
@@ -1523,9 +1493,9 @@ class ACorrectionAddedInPartAndReplayedAgain(ReplayCase):
         aside = self.set_aside()
         first = self.replay(aside)
         self.assertIn("(except q9, which your other device had already corrected in another way", first["say"])
-        sitting = replay.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
+        sitting = replayaside.write_sitting_file(aside, os.path.join(self.tmp, "exports"))
         again = syncids.sync_path(self.mine.home, syncids.ASIDE_DIR, "2026-12-22T090000Z")
-        replay.read_sitting_file(sitting["path"], again, home=self.mine.home)
+        replayaside.read_sitting_file(sitting["path"], again, home=self.mine.home)
         reply = self.replay(again, now=at(300))
         self.assertNothingSaidTwice(reply)
         self.assertEqual(reply["already"], 1)

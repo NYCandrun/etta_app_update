@@ -314,7 +314,6 @@ class Slices(TempFolder):
         docs = syncpack.slot_documents(stream, REC, pid, 4, "pabc", 3)
         self.assertGreater(len(docs), 1)
         for number, doc in enumerate(docs, start=1):
-            self.assertEqual(sorted(doc), sorted(syncpack.SLOT_FIELDS))
             self.assertEqual(sorted(doc), sorted(["etta", "rec", "key", "pid", "i", "n", "gen", "plan", "base",
                                                   "codec", "sha", "slice_sha", "blob"]))
             self.assertEqual((doc["etta"], doc["rec"], doc["key"], doc["pid"]), (1, REC, stream["key"], pid))

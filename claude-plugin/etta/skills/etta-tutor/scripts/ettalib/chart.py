@@ -1484,10 +1484,10 @@ def make(home, spec_obj, name=None, store=None):
 
 def figure(home, spec, stem, store=None):
     """A quiz question's figure: write charts/<stem>.svg in the learner home and return {"path", "table"};
-    the caller adds the path to "dirty". `spec` is the raw chart (a dict or JSON text) or what parse_spec
-    returned for it. E_BAD_PATH when `stem` cannot be a file name."""
+    the caller adds the path to "dirty". `spec` is the raw chart (a dict or JSON text). E_BAD_PATH
+    when `stem` cannot be a file name."""
     stem = _checked_stem(stem)
-    parsed = spec if _is_parsed(spec) else parse_spec(spec, strict=True)
+    parsed = parse_spec(spec, strict=True)
     if store is None:
         from . import store
     written = store.write_text(home, "charts/%s.svg" % stem, render_svg(parsed))
@@ -1536,36 +1536,3 @@ def spec_hash(spec):
     text = json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
 
-
-def _is_parsed(obj):
-    """True for a spec parse_spec produced. JSON cannot carry a function plot's compiled functions; a data
-    chart must have every value in its parsed form. The size limit is doubled because parsing can lengthen
-    a spec a little (2 -> 2.0)."""
-    if not isinstance(obj, dict) or obj.get("type") not in ("function", "data"):
-        return False
-    texts = [obj.get(key) for key in ("title", "xlabel", "ylabel") if key in obj]
-    if obj["type"] == "function":
-        funcs = obj.get("funcs")
-        return (isinstance(funcs, list) and bool(funcs) and _finite_pair(obj.get("domain")) is not None
-                and ("range" not in obj or _finite_pair(obj["range"]) is not None)
-                and all(isinstance(f, dict) and callable(f.get("fn")) and isinstance(f.get("expr"), str)
-                        and isinstance(f.get("label", ""), str) for f in funcs)
-                and all(isinstance(text, str) for text in texts))
-    data = obj.get("data")
-    if obj.get("kind") not in CHART_KINDS or not isinstance(data, list) or not data:
-        return False
-    size = _json_size(obj, 2 * BODY_MAX_BYTES)
-    if size is None or size > 2 * BODY_MAX_BYTES:
-        return False
-    if "categories" in obj:
-        categories = obj["categories"]
-        texts += categories if isinstance(categories, list) else [None]
-    for series in data:
-        if not isinstance(series, dict) or not isinstance(series.get("points"), list) or not series["points"]:
-            return False
-        texts.append(series.get("label", ""))
-        for point in series["points"]:
-            if not (isinstance(point, list) and len(point) == 2
-                    and all(isinstance(v, float) and math.isfinite(v) for v in point)):
-                return False
-    return all(isinstance(text, str) for text in texts)

@@ -111,8 +111,6 @@ class AFolderThatMayTakeAFreshCopy(unittest.TestCase):
         self.assertIs(sync.only_sync_state(os.path.join(self.tmp, "a-file")), False)
 
     def test_linking_asks_the_same_function(self):
-        self.assertFalse(hasattr(synccmds, "_only_sync_state"))
-        self.assertFalse(hasattr(sync, "_only_sync_state"))
         with mock.patch.object(sync, "only_sync_state", return_value=False) as asked:
             with self.assertRaises(EttaError) as caught:
                 synccmds.link(self.folder, SLUG, record=syncids.record_id("2026-12-21T10:00:00Z"))
@@ -379,11 +377,9 @@ class WholeLoad(LoadCase):
     def test_a_load_can_be_canceled_and_its_step_printed_again(self):
         phone = self.phone()
         out = syncload.start(phone, slug=SLUG, rec=self.rec, created_at=self.created_at)
-        self.assertTrue(syncload.in_progress(phone))
         self.assertEqual(syncload.current_step(phone), out["step"])
         self.assertEqual(out["step"]["collection"], syncids.parts_collection(self.rec))
         self.assertTrue(syncload.cancel(phone))
-        self.assertFalse(syncload.in_progress(phone))
         self.assertIsNone(syncload.current_step(phone))
         with self.assertRaises(ValueError):
             syncload.take(phone, None)

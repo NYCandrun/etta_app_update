@@ -67,9 +67,6 @@ class FakeCurriculum:
     def kind(self, cid):
         return "concept"
 
-    def domain_prereqs(self, domain):
-        return []
-
     def meta(self, cid):
         return {"id": cid, "title": "Title of " + cid, "domain": self._domain[cid],
                 "module": "m1", "module_title": "Module", "tier": 1,

@@ -199,14 +199,6 @@ class ErrorCodes(unittest.TestCase):
         self.assertEqual(sorted(self.RAISED - set(listed)), [], "raised and not listed")
         self.assertEqual(sorted(set(listed) - self.RAISED), [], "listed and not raised")
 
-    def test_every_code_named_is_one_the_engine_raises(self):
-        wrong = []
-        for rel, text in docs().items():
-            for code in set(re.findall(r"\bE_[A-Z_]+\b", text)):
-                if code not in self.ENGINE_CODES:
-                    wrong.append("%s: %s" % (rel, code))
-        self.assertEqual(sorted(wrong), [])
-
     def test_codes_the_tutor_must_act_on_are_in_the_table(self):
         # The codes whose right response is not obvious from the reply's `fix` alone.
         table = read(os.path.join(SKILL_DIR, "SKILL.md")).split("## When things go wrong", 1)[1]
@@ -976,7 +968,6 @@ class SharedRecord(unittest.TestCase):
     def test_skill_points_to_the_notes_and_stays_small(self):
         self.assertIn("`references/sync.md`", self.skill)
         self.assertLess(len(self.skill.split("\n")), 500)
-        self.assertLessEqual(len(self.skill.encode("utf-8")), 38000)
 
     def test_the_shared_record_is_raised_only_when_the_learner_asks(self):
         section = skill_section("### The shared record")

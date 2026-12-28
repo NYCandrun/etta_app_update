@@ -79,8 +79,6 @@ XZ_PRESET = 6
 ZLIB_LEVEL = 9
 INDEX_END = b"\n"       # JSON text never holds a raw line break
 
-SLOT_FIELDS = ("etta", "rec", "key", "pid", "i", "n", "gen", "plan", "base", "codec", "sha", "slice_sha",
-               "blob")
 HEAD = "head"           # the name Damaged uses for the head itself
 PLAN_ID_PREFIX = "p"
 PLAN_ID_RANDOM_CHARS = 9
@@ -295,7 +293,7 @@ def pack_files(key, files, deleted=(), codec=None):
     stream. `deleted` is for the reserved key "loose" only.
 
     Returns {"key", "codec", "sha" (SHA-256 of the compressed bytes), "text" (base64), "files" (how
-    many), "raw_bytes" (before compression), "index" (each file's entry, in path order), "deleted"}."""
+    many), "index" (each file's entry, in path order), "deleted"}."""
     if not partkeys.is_key(key):
         raise ValueError("%r is not a part key" % (key,))
     codec = codec or default_codec()
@@ -324,7 +322,7 @@ def pack_files(key, files, deleted=(), codec=None):
     raw = document_text(index).encode("ascii") + INDEX_END + b"".join(data for _, data in entries)
     blob = compress(raw, codec)
     return {"key": key, "codec": codec, "sha": sha256_hex(blob), "text": base64.b64encode(blob).decode("ascii"),
-            "files": len(entries), "raw_bytes": len(raw), "index": [entry for entry, _ in entries],
+            "files": len(entries), "index": [entry for entry, _ in entries],
             "deleted": gone}
 
 

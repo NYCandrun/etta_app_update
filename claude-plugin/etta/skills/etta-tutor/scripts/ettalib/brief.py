@@ -93,7 +93,7 @@ def build(state, cur, cid, purpose, today, home=None, for_concept=None):
     # A prerequisite never started that keeps this concept locked is already named under learner.blocked_by.
     shaky = [item for item in _shaky_prerequisites(state, cur, cid, today)
              if not (item["reason"] == "not started" and item["id"] in info["blocked_by"])]
-    struggle = session.struggling(state, cur, cid, today)
+    struggle = session.struggling(state, cur, cid)
     # `places` is where _capstone_places keeps its answers, for _learner and _route to share.
     situation = {"relearn": relearn, "reteach": reteach, "refresh": refresh, "capstone": capstone,
                  "last": last, "for": for_concept, "today": today, "after_check": after_check,

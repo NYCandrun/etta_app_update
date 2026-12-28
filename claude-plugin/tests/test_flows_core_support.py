@@ -140,10 +140,6 @@ def small_placement():
                      {"probe": "trig_002", "min_rung": 2}]}
 
 
-SMALL_IDS = ["alg_%03d" % n for n in range(1, 13)] + ["trig_%03d" % n for n in range(1, 6)] + \
-    ["precalc_001", "precalc_002"]
-
-
 def write_curriculum(folder, files=None, placement=None):
     """Write a curriculum (and its placement table) under folder/data; returns it loaded."""
     files = small_files() if files is None else files

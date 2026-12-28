@@ -31,14 +31,14 @@ _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 # --- arithmetic that gives NaN or an infinity instead of raising ----------------------------------
 
-def _or_nan(fn, overflow=INF):
+def _or_nan(fn):
     def safe(v):
         try:
             return fn(v)
         except ValueError:
             return NAN
         except OverflowError:
-            return overflow
+            return INF
     return safe
 
 

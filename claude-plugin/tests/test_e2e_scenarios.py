@@ -6,7 +6,6 @@ concepts they need.
 """
 
 import json
-import math
 import os
 import shutil
 import sys
@@ -38,17 +37,6 @@ def subject_name(domain):
     return next(entry["display_name"] for entry in CUR.domains() if entry["domain"] == domain)
 
 
-def opening(n):
-    """The first `n` concepts in course order whose prerequisites all come before them."""
-    chosen = []
-    for cid in CUR.ids():
-        if len(chosen) == n:
-            break
-        if all(pid in chosen for pid in CUR.prereqs(cid)):
-            chosen.append(cid)
-    return chosen
-
-
 def iso(moment):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -63,7 +51,6 @@ class Tutor:
         self.scratch = os.path.join(case.tmp, "scratch-" + os.path.basename(os.path.dirname(home)))
         os.makedirs(self.scratch, exist_ok=True)
         self.files = 0
-        self.log = []                 # every command run: (argv, reply)
 
     # --- time -------------------------------------------------------------------------------
 
@@ -101,10 +88,8 @@ class Tutor:
                 os.environ.pop("ETTA_NOW", None)
             else:
                 os.environ["ETTA_NOW"] = saved
-        self.log.append((argv, reply))
         context = "%s\n%s" % (" ".join(argv), json.dumps(reply, ensure_ascii=False)[:3000])
         self.case.assertEqual(got, code, context)
-        json.dumps(reply, ensure_ascii=False)          # always one JSON object
         if code == 0:
             folder = home or self.home
             for relpath in reply.get("dirty", []):

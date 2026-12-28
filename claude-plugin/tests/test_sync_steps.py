@@ -19,7 +19,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _paths.SCRIPTS_DIR)
 
 from ettalib import constants as C  # noqa: E402
-from ettalib import syncids, syncpack  # noqa: E402
+from ettalib import syncids  # noqa: E402
 from ettalib import syncsteps as S  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
@@ -635,24 +635,6 @@ class RetryKeys(unittest.TestCase):
 
 class CallBudget(unittest.TestCase):
 
-    def check(self, calls, documents, limit=None):
-        limit = S.call_limit(limit)
-        flat = [item for call in calls for item in call]
-        self.assertEqual(sorted(item["path"] for item in flat), sorted(item["path"] for item in documents))
-        self.assertEqual(len(flat), len(documents))
-        self.assertEqual(calls[-1][-1]["path"], HEAD)
-        for call in calls:
-            self.assertGreaterEqual(len(call), 1)
-            self.assertLessEqual(len(call), limit["documents"])
-            self.assertLessEqual(sync_retired.call_bytes(call), limit["bytes"])
-        if all(len(call) == 1 for call in calls) and len(calls) > 1:
-            return "one document a call"
-        for call in calls[:-1]:
-            for item in call:
-                self.assertEqual(item["expect_version"], S.NEW, item["path"])
-                self.assertNotIn(item["path"], (HEAD, ENTRY))
-        return "normal"
-
     def test_the_budget_is_49_documents_and_900_kib(self):
         self.assertEqual(S.call_limit(), {"documents": 49, "bytes": 921600})
         self.assertEqual(S.call_limit(), {"documents": C.CALL_BUDGET_DOCUMENTS, "bytes": C.CALL_BUDGET_BYTES})
@@ -671,123 +653,6 @@ class CallBudget(unittest.TestCase):
                        {"bytes": None}, {"bytes": 2.5}, {"documents": float("nan")}, "ten", [], None):
             with self.subTest(learned=learned):
                 self.assertEqual(S.call_limit(learned), {"documents": 49, "bytes": 921600})
-
-    def test_a_save_after_a_quiz_is_one_call(self):
-        documents = [make_doc(slot(1), 250000, expect=3), make_doc(slot(2), 148000, expect=3),
-                     make_doc(slot(3), 56000), make_doc(slot(4), 182000), make_doc(slot(5), 100000),
-                     make_doc(HEAD, 35000, expect=41)]
-        calls = sync_retired.plan_calls(documents)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual([item["path"] for item in calls[0]],
-                         [slot(3), slot(4), slot(5), slot(1), slot(2), HEAD])
-        self.assertEqual(self.check(calls, documents), "normal")
-
-    def test_a_save_of_only_the_head_is_one_call(self):
-        documents = [make_doc(HEAD, 35000, expect=2)]
-        self.assertEqual(sync_retired.plan_calls(documents), [documents])
-
-    def test_a_first_save_puts_the_head_and_directory_entry_in_the_commit_call(self):
-        big = [make_doc(slot(n), 250000) for n in range(40)]
-        small = [make_doc(slot(100 + n), 50000) for n in range(5)]
-        documents = big + small + [make_doc(ENTRY, 300), make_doc(HEAD, 35000)]
-        calls = sync_retired.plan_calls(documents)
-        self.assertEqual(self.check(calls, documents), "normal")
-        # 250,000 bytes each: at most three to a call.
-        self.assertEqual(len(calls), 14)
-        self.assertEqual([item["path"] for item in calls[-1][-2:]], [ENTRY, HEAD])
-        for call in calls[:-1]:
-            self.assertNotIn(ENTRY, [item["path"] for item in call])
-
-    def test_reused_slots_are_written_only_in_the_commit_call(self):
-        documents = [make_doc(slot(n), 250000) for n in range(6)] + \
-                    [make_doc(slot(10 + n), 120000, expect=2 + n) for n in range(3)] + [make_doc(HEAD, 60000, expect=8)]
-        calls = sync_retired.plan_calls(documents)
-        self.assertEqual(self.check(calls, documents), "normal")
-        self.assertGreater(len(calls), 1)
-        last = [item["path"] for item in calls[-1]]
-        for n in range(3):
-            self.assertIn(slot(10 + n), last)
-
-    def test_the_commit_call_takes_as_many_new_slots_as_fit(self):
-        documents = [make_doc(slot(n), 200000) for n in range(8)] + [make_doc(HEAD, 100000, expect=3)]
-        calls = sync_retired.plan_calls(documents)
-        self.assertEqual(len(calls[-1]), 5)            # four slots beside the head: 900,000 bytes
-        self.assertEqual(len(calls), 2)
-
-    def test_a_smaller_learned_limit_is_kept_to(self):
-        documents = [make_doc(slot(n), 30000) for n in range(40)] + [make_doc(HEAD, 35000, expect=3)]
-        for limit in ({"documents": 10}, {"bytes": 300000}, {"documents": 3, "bytes": 270000}):
-            with self.subTest(limit=limit):
-                calls = sync_retired.plan_calls(documents, limit)
-                self.assertEqual(self.check(calls, documents, limit), "normal")
-
-    def test_one_document_a_call_sends_slices_first_and_the_head_last(self):
-        documents = [make_doc(HEAD, 35000), make_doc(slot(1), 250000), make_doc(ENTRY, 300),
-                     make_doc(slot(2), 10000, expect=5), make_doc(slot(3), 90000)]
-        calls = sync_retired.plan_calls(documents, {"documents": 1})
-        self.assertEqual(self.check(calls, documents, {"documents": 1}), "one document a call")
-        self.assertEqual([call[0]["path"] for call in calls], [slot(1), slot(3), slot(2), ENTRY, HEAD])
-
-    def test_when_the_reused_slots_do_not_fit_beside_the_head_each_document_goes_alone(self):
-        documents = [make_doc(slot(n), 1000, expect=2) for n in range(4)] + [make_doc(slot(9), 1000),
-                                                                             make_doc(HEAD, 1000, expect=6)]
-        calls = sync_retired.plan_calls(documents, {"documents": 3})
-        self.assertEqual(self.check(calls, documents, {"documents": 3}), "one document a call")
-        self.assertEqual([call[0]["path"] for call in calls], [slot(9), slot(0), slot(1), slot(2), slot(3), HEAD])
-
-    def test_the_engine_carries_one_planner_of_a_saves_calls(self):
-        for name in ("plan_calls", "write_steps", "call_bytes", "room_beside_head", "document_from_file"):
-            self.assertFalse(hasattr(S, name), name)
-        self.assertTrue(callable(S.write_step) and callable(S.call_limit) and callable(syncpack.plan_save))
-        limit = S.call_limit()
-        documents = [make_doc(slot(n), 1000) for n in range(60)] + [make_doc(HEAD, 35000, expect=4)]
-        calls = sync_retired.plan_calls(documents)
-        self.assertEqual((len(calls[-1]) - 1, limit["documents"] - 1), (48, 48))
-
-    def test_a_plan_must_hold_one_head_of_one_record(self):
-        bad = [
-            [],
-            [make_doc(slot(1), 10)],
-            [make_doc(HEAD, 10), make_doc(HEAD, 10)],
-            [make_doc(HEAD, 10), make_doc(syncids.head_path(OTHER_REC), 10)],
-            [make_doc(HEAD, 10), make_doc(syncids.slot_path(OTHER_REC, "s123456789"), 10)],
-            [make_doc(HEAD, 10), make_doc("other/abc/p/s1", 10)],
-            [make_doc(HEAD, C.STORE_DOCUMENT_MAX_BYTES + 1)],
-            [make_doc(HEAD, -1)],
-            [dict(make_doc(HEAD, 10), bytes=None)],
-            [dict(make_doc(HEAD, 10), expect_version=0)],
-        ]
-        for documents in bad:
-            with self.subTest(documents=[item["path"] for item in documents]):
-                with self.assertRaises(ValueError):
-                    sync_retired.plan_calls(documents)
-
-    def test_random_plans_keep_every_rule(self):
-        rng = random.Random(11)
-        for _ in range(400):
-            documents = [make_doc(slot(n), rng.choice([rng.randrange(1, 250001), 250000]),
-                                  expect=rng.choice([S.NEW, S.NEW, rng.randrange(1, 40)]))
-                         for n in rng.sample(range(1000), rng.randrange(0, 90))]
-            documents.append(make_doc(HEAD, rng.randrange(500, 200000),
-                                      expect=rng.choice([S.NEW, rng.randrange(1, 99)])))
-            if rng.random() < 0.3:
-                documents.append(make_doc(ENTRY, rng.randrange(100, 1000)))
-            rng.shuffle(documents)
-            limit = rng.choice([None, {"documents": rng.randrange(1, 50)}, {"bytes": rng.randrange(1, 921600)},
-                                {"documents": rng.randrange(1, 6), "bytes": rng.randrange(262144, 600000)}])
-            calls = sync_retired.plan_calls(documents, limit)
-            mode = self.check(calls, documents, limit)
-            if mode == "normal":
-                commit = [item["path"] for item in calls[-1]]
-                for item in documents:
-                    if item["expect_version"] != S.NEW or item["path"] == ENTRY:
-                        self.assertIn(item["path"], commit)
-            else:
-                commit_group = [item for item in documents if item["expect_version"] != S.NEW
-                                or item["path"] in (HEAD, ENTRY)]
-                budget = S.call_limit(limit)
-                self.assertTrue(len(commit_group) > budget["documents"]
-                                or sync_retired.call_bytes(commit_group) > budget["bytes"] or budget["documents"] == 1)
 
 
 class LimitsLearnedFromRefusals(unittest.TestCase):
@@ -988,8 +853,7 @@ class Refusals(unittest.TestCase):
         self.assertIsNone(S.refusal_code("Forbidden"))
 
     def test_every_kind_has_plain_words(self):
-        self.assertEqual(set(S.REFUSAL_WORDS), set(S.REFUSAL_KINDS))
-        self.assertEqual(len(S.REFUSAL_KINDS), 7)
+        self.assertEqual(len(S.REFUSAL_WORDS), 7)
         for kind, words in S.REFUSAL_WORDS.items():
             self.assertNotIn("_", words, kind)
             self.assertEqual(words, words.strip())

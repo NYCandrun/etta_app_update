@@ -11,7 +11,7 @@ from test_quizflow_support import (
     QuizCase, answers_for, apart_from_same_place, choice_quiz, completed_row, day, fib, judgments_for,
     later, mc, same_place, sheet, standard_quiz, varied)
 from ettalib import constants as C
-from ettalib import brief, gamify, mastery, placement, quizflow, quizschema, session, sm2, store
+from ettalib import brief, mastery, placement, quizflow, quizschema, session, sm2, store
 
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 LINE = {"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]}

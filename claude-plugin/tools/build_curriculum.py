@@ -26,14 +26,7 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def _find_skill():
     base = os.path.dirname(TOOLS_DIR)
-    candidates = [os.path.join(base, "etta-tutor"),
-                  os.path.join(base, "etta", "skills", "etta-tutor")]
-    if os.environ.get("ETTA_SKILL_DIR"):
-        return os.path.abspath(os.environ["ETTA_SKILL_DIR"])
-    for path in candidates:
-        if os.path.isdir(path):
-            return path
-    return candidates[0]
+    return os.path.abspath(os.environ.get("ETTA_SKILL_DIR") or os.path.join(base, "etta", "skills", "etta-tutor"))
 
 
 SKILL_DIR = _find_skill()

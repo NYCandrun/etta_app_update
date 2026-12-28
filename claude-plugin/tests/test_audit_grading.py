@@ -16,7 +16,7 @@ from ettalib import grading, mathq, quizlog, quizschema  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_cli import FIRST, CliCase, at  # noqa: E402
-from test_quizflow_support import answers_for, judgments_for, one_transfer, standard_quiz  # noqa: E402
+from test_quizflow_support import answers_for, one_transfer, standard_quiz  # noqa: E402
 
 
 # --- building questions --------------------------------------------------------------------

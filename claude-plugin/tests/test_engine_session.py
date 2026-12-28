@@ -1680,7 +1680,7 @@ class Struggling(unittest.TestCase):
 
     def flag(self, **row):
         state = make_state({"alg_002": row})
-        return session.struggling(state, CHAIN, "alg_002", TODAY)["flag"]
+        return session.struggling(state, CHAIN, "alg_002")["flag"]
 
     def test_flag_rests_on_evidence_not_on_quiz_count(self):
         enough = [0] * C.STRUGGLE_MIN_ANSWERS
@@ -1688,7 +1688,7 @@ class Struggling(unittest.TestCase):
         self.assertFalse(self.flag(attempts=5, window=enough[1:], mastery=0.0, streak=0))
         self.assertFalse(self.flag(attempts=1, window=enough, mastery=C.STRUGGLE_MAX_MASTERY, streak=0))
         self.assertFalse(self.flag(attempts=1, window=enough, mastery=0.0, streak=1))
-        self.assertFalse(session.struggling(make_state(), CHAIN, "alg_002", TODAY)["flag"])
+        self.assertFalse(session.struggling(make_state(), CHAIN, "alg_002")["flag"])
 
     def test_a_first_quiz_that_goes_badly_flags_at_once(self):
         window = [0] * 8 + [3, 2]          # 1 of 10 right
@@ -1698,7 +1698,7 @@ class Struggling(unittest.TestCase):
         # A plateau: many quizzes between 30% and 80% on one concept.
         def struggle(**row):
             return session.struggling(make_state({"alg_001": done(mastery=0.9), "alg_002": row}),
-                                      CHAIN, "alg_002", TODAY)
+                                      CHAIN, "alg_002")
         mixed = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1]
         stuck = dict(attempts=C.PLATEAU_MIN_QUIZZES, window=mixed, mastery=0.7, streak=1)
         self.assertEqual((C.PLATEAU_MIN_QUIZZES, C.PLATEAU_MIN_ANSWERS), (6, 10))
@@ -1711,7 +1711,7 @@ class Struggling(unittest.TestCase):
         low = struggle(**dict(stuck, mastery=0.2, streak=0))
         self.assertEqual(low, {"flag": True, "detour": []})
         weak = session.struggling(make_state({"alg_001": done(mastery=0.5), "alg_002": stuck}),
-                                  CHAIN, "alg_002", TODAY)
+                                  CHAIN, "alg_002")
         self.assertEqual((weak["reason"], [step["id"] for step in weak["detour"]]), ("plateau", ["alg_001"]))
 
     def test_a_completed_concept_that_keeps_slipping_is_a_plateau_too(self):
@@ -1721,7 +1721,7 @@ class Struggling(unittest.TestCase):
             slipped = dict(attempts=8, window=[1, 0, 1, 1, 0, 1, 1, 0, 1, 1], mastery=0.7, streak=1,
                            completed_on=days_ago(60), recent=quizzes)
             state = make_state({"alg_001": done(mastery=0.9), "alg_002": dict(slipped, **row)})
-            return session.struggling(state, CHAIN, "alg_002", TODAY)
+            return session.struggling(state, CHAIN, "alg_002")
         stuck = {"flag": True, "reason": "plateau", "quizzes": 8, "detour": []}
         self.assertEqual(struggle((0, "review", False), (1, "review", True), (3, "review", False)), stuck)
         self.assertEqual(struggle((0, "review", False), (2, "retry", False), (2, "review", False)), stuck)
@@ -1744,7 +1744,7 @@ class Struggling(unittest.TestCase):
         row = done(mastery=0.7, due_in=0, streak=0, attempts=C.PLATEAU_MIN_QUIZZES - 1, window=[1, 0] * 5)
         before = session.build(make_state({"alg_001": done(mastery=0.9), "alg_002": row}), CHAIN, TODAY)
         flagged = make_state({"alg_001": done(mastery=0.9), "alg_002": dict(row, attempts=40)})
-        self.assertEqual(session.struggling(flagged, CHAIN, "alg_002", TODAY)["reason"], "plateau")
+        self.assertEqual(session.struggling(flagged, CHAIN, "alg_002")["reason"], "plateau")
         self.assertEqual(session.build(flagged, CHAIN, TODAY), before)
 
     def test_detour_lists_unverified_then_weak_prerequisites(self):
@@ -1762,14 +1762,14 @@ class Struggling(unittest.TestCase):
             "alg_005": done(mastery=0.1),
             "alg_006": {"attempts": 4, "mastery": 0.2, "streak": 0, "window": [0] * 8},
         })
-        result = session.struggling(state, cur, "alg_006", TODAY)
+        result = session.struggling(state, cur, "alg_006")
         self.assertTrue(result["flag"])
         self.assertEqual(result["detour"], [
             {"id": "alg_003", "title": "Title of alg_003", "reason": "unverified"},
             {"id": "alg_001", "title": "Title of alg_001", "reason": "weak"},
             {"id": "alg_004", "title": "Title of alg_004", "reason": "weak"},
         ])
-        self.assertEqual(session.struggling(state, cur, "alg_001", TODAY),
+        self.assertEqual(session.struggling(state, cur, "alg_001"),
                          {"flag": False, "detour": []})
 
 

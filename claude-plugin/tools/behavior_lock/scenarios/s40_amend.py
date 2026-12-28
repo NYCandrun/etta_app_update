@@ -2,7 +2,7 @@
 
 from lockkit import quizkit
 from lockkit.play import scenario
-from lockkit.quizkit import choices, standard, wrong
+from lockkit.quizkit import standard, wrong
 
 from ._common import steady
 

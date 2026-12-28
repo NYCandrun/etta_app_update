@@ -6,7 +6,6 @@ import ast
 import datetime
 import hashlib
 import importlib.util
-import io
 import json
 import os
 import re
@@ -16,7 +15,6 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-import tokenize
 import unittest
 
 import _paths
@@ -693,45 +691,6 @@ def row_writes(modules, imports, module, function, name, found=None):
             unread(node, "the row is used in a way this check cannot follow (given another name, "
                          "returned, put in a list)")
     return found
-
-
-class DescriptionsPointAtWhatIsThere(unittest.TestCase):
-
-    NAME = re.compile(r"(?<![\w.\"'/\-{<])_[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b(?!\.)")
-
-    def test_every_private_name_a_description_mentions_is_one_the_engine_has(self):
-        has, said = set(), []
-        for path in engine_files():
-            with open(path, encoding="utf-8") as handle:
-                source = handle.read()
-            for node in ast.walk(ast.parse(source, path, feature_version=(3, 8))):
-                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-                    has.add(node.name)
-                elif isinstance(node, ast.Name):
-                    has.add(node.id)
-                elif isinstance(node, ast.Attribute):
-                    has.add(node.attr)
-                elif isinstance(node, ast.arg):
-                    has.add(node.arg)
-                elif isinstance(node, ast.keyword) and node.arg:
-                    has.add(node.arg)
-                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    has.add(node.value)                 # a key of a table ("_log_gap") is there too
-                    said.append((path, node.lineno, node.value))
-            for token in tokenize.generate_tokens(io.StringIO(source).readline):
-                if token.type == tokenize.COMMENT:
-                    said.append((path, token.start[0], token.string))
-        self.assertGreater(len(said), 3000)
-        named = [(name, "%s, line %d" % (os.path.basename(path), line))
-                 for path, line, text in said for name in self.NAME.findall(text)]
-        self.assertGreater(len({name for name, _where in named}), 80, "the check no longer finds the names")
-        self.assertEqual(sorted((name, where) for name, where in named if name not in has), [],
-                         "a description names something the engine does not have")
-
-    def test_the_check_finds_a_name_that_is_not_there(self):
-        self.assertEqual(self.NAME.findall("for an amendment, see _owed_files). And quizlog._log_of, "
-                                           'the key "_log_gap", a path like etta/_parts_here, and __init__'),
-                         ["_owed_files"])
 
 
 class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):

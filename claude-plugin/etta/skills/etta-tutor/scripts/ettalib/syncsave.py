@@ -32,7 +32,6 @@ MOVED = "moved"
 CANNOT = "cannot"
 NOTHING = "nothing"
 THEN = "then"
-ACTIONS = (WRITE, READ_HEAD, WAIT, CONFIRMED, MOVED, CANNOT, NOTHING, THEN)
 
 CANNOT_STORE_FULL = "store_full"
 CANNOT_NO_ACCESS = "no_access"

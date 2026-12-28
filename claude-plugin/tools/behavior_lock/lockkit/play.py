@@ -50,10 +50,6 @@ class Reply(dict):
         return self.get("code")
 
 
-def parse_iso(text):
-    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-
-
 class Tutor(object):
 
     def __init__(self, sandbox):
@@ -65,7 +61,6 @@ class Tutor(object):
         self.files = 0
         self.sheets = 0
         self.surprises = 0
-        self.last = None
 
     # --- time ---------------------------------------------------------------------------------
 
@@ -78,19 +73,6 @@ class Tutor(object):
 
     def wait(self, days=0, hours=0, minutes=0, seconds=0):
         self.clock += timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds)
-
-    def at(self, text):
-        moment = parse_iso(text)
-        if moment <= self.clock:
-            raise ValueError("the clock only moves forward: %s is not after %s" % (text, self.clock))
-        self.clock = moment
-
-    @property
-    def today(self):
-        return self.clock.date().isoformat()
-
-    def date(self, n):
-        return (START + timedelta(days=n)).date().isoformat()
 
     def now_text(self):
         return self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -223,7 +205,6 @@ class Tutor(object):
         if accept and words[:2] == ["quiz", "new"] and reply.get("code") == "E_QUIZ_WARNINGS":
             words = words[:2] + ["--accept-warnings"] + words[2:]
             reply = self._engine(words + common if late else common + words, options)
-        self.last = reply
         if carry and self.device is not None and reply.exit == 0 and isinstance(reply.get("sync"), dict):
             self.device.carry(reply)
         return reply

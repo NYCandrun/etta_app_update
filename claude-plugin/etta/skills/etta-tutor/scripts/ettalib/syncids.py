@@ -1,6 +1,6 @@
 """Identifiers of the shared learner record, and the names of its paths and of the files in .etta-sync/.
 
-Check text read from the store or from a file with is_record_id, is_slot_id or is_part_id before using it.
+Check text read from the store or from a file with is_record_id, is_slot_id or part_id_key before using it.
 """
 
 import base64
@@ -73,10 +73,6 @@ def new_part_id(key, content_sha256, rng=None):
         raise ValueError("a part id needs the content's SHA-256 in hexadecimal, not %r" % (content_sha256,))
     return "%s%s%s%s" % (key, PART_ID_SEPARATOR, content_sha256[:PART_HASH_CHARS].lower(),
                          random_text(PART_RANDOM_CHARS, rng))
-
-
-def is_part_id(text):
-    return part_id_key(text) is not None
 
 
 def part_id_key(part_id):
@@ -197,9 +193,6 @@ INDEX_PATH = SYNC_DIR + "/" + INDEX_FILE
 STEP_PATH = SYNC_DIR + "/" + STEP_FILE
 OUT_PATH = SYNC_DIR + "/" + OUT_DIR
 PLAN_PATH = OUT_PATH + "/" + PLAN_FILE
-RECORD_PAGE_PATH = OUT_PATH + "/" + RECORD_PAGE_FILE
-INCOMING_PATH = SYNC_DIR + "/" + INCOMING_DIR
-ASIDE_PATH = SYNC_DIR + "/" + ASIDE_DIR
 
 # The base.json field that lists the part keys this folder does not hold, because their part failed its check on
 # load. Saves leave those keys' entries in the head untouched.
