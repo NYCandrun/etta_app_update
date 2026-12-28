@@ -433,7 +433,8 @@ def _profile(state):
 def _route(state, cur, cid, today, places):
     """For `--for explain`: how far the concept is, counted in concepts not yet held (itself included). None
     when nothing is left. "testouts" lists each capstone test-out that would place some of them, with how many
-    ("lessons_saved": what a pass places beyond this route is not counted); "after_testouts" is the lessons left if all of those passed."""
+    ("lessons_saved": what a pass places beyond this route is not counted); "after_testouts" is the lessons left
+    if all of those passed."""
     held = {}
     for each in cur.ancestors(cid) + [cid]:
         held[each] = session.held(state, cur, each, today)
@@ -713,8 +714,8 @@ def _say_what_opens(state, cur, cid, placed, today, plan, notes):
         more = "; and %d more" % (len(opened) - WOULD_UNLOCK_SHOWN) if len(opened) > WOULD_UNLOCK_SHOWN else ""
         said = "A pass would open: %s%s." % ("; ".join(opened[:WOULD_UNLOCK_SHOWN]), more)
         if _kind(cur, cid) != "capstone":
-            said += (" With more than %s wrong it may need one more passed quiz first, which can be a short retry the "
-                     "same day." % session.NUMBER_WORDS[C.TESTOUT_SLIPS])
+            said += (" With more than %s wrong it may need one more passed quiz first, which can be a short retry "
+                     "the same day." % session.NUMBER_WORDS[C.TESTOUT_SLIPS])
         notes.append(said)
 
 
