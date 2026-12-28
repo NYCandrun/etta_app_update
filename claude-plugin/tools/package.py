@@ -6,34 +6,10 @@
 Writes, into --out (default: dist/ beside tools/):
 
     etta.plugin        the plugin: a zip whose root holds the plugin folder's contents
-                       (.claude-plugin/plugin.json, commands/, agents/, skills/, README.md)
     etta-plugin.zip    the same bytes under a .zip name, for upload forms that want one
-    etta-tutor.skill   the skill alone: a zip whose root is the etta-tutor folder, the
-                       layout skill-creator's package_skill.py produces
-    .gitignore         ignores everything in the folder but itself
+    etta-tutor.skill   the skill alone: a zip whose root is the etta-tutor folder
 
-The same input always gives the same bytes: entries sorted by path, one fixed
-timestamp, fixed permissions (644, and 755 for scripts/etta.py), fixed compression.
-__pycache__, node_modules, *.pyc, *.pyo and .DS_Store are left out (and evals/ at the
-skill root, as package_skill.py does). Only files under the plugin folder go in.
-
-Nothing is written unless every check passes; the build then exits 1 and says why:
-  - the plugin has a top-level bin/ (Cowork refuses such a plugin);
-  - .claude-plugin/plugin.json is missing, is not JSON or has no "name";
-  - SKILL.md fails the skill validator: a built-in check always runs, and skill-creator's
-    quick_validate.py runs after it when --validator or $ETTA_SKILL_VALIDATOR names its
-    path. With neither, or with --validator none, the built-in check runs alone and the
-    build says so;
-  - the front matter of SKILL.md, a command or an agent is not plain YAML a strict parser
-    reads (an unquoted value holding ": " or " #", or starting with a YAML indicator):
-    Claude Code tolerates it, but a stricter host may drop the description or the file;
-  - development files would be included (a tests/, tools/, docs/ or dist/ folder, a
-    test_*.py file, a symbolic link, or an output folder inside the plugin);
-  - the curriculum data is missing or differs from a fresh build of tools/curriculum_src
-    (tools/build_curriculum.py, run into a temporary folder; the shipped data is never
-    rebuilt here).
-
-Standard library only; run as python3 -B.
+The same input always gives the same bytes. Nothing is written unless every check passes.
 """
 
 import argparse
@@ -75,7 +51,7 @@ COMPRESS_LEVEL = 9
 EXCLUDE_DIRS = {"__pycache__", "node_modules"}
 EXCLUDE_FILES = {".DS_Store"}
 EXCLUDE_GLOBS = ("*.pyc", "*.pyo")
-SKILL_ROOT_EXCLUDE_DIRS = {"evals"}                  # as package_skill.py
+SKILL_ROOT_EXCLUDE_DIRS = {"evals"}                  # as skill-creator's package_skill.py
 DEV_DIRS = {"tests", "tools", "docs", "dist"}        # never shipped, at any depth
 DEV_FILE_GLOBS = ("test_*.py",)
 REQUIRED = (".claude-plugin/plugin.json", "README.md", SKILL_REL + "/SKILL.md",
@@ -83,17 +59,12 @@ REQUIRED = (".claude-plugin/plugin.json", "README.md", SKILL_REL + "/SKILL.md",
             SKILL_REL + "/data/curriculum/index.json")
 REQUIRED_DIRS = ("commands", "agents", SKILL_REL + "/references", SKILL_REL + "/scripts/ettalib")
 
-# The rules skill-creator's quick_validate.py applies (one SKILL.md in the skill, and the
-# front matter below), plus two from the platform notes
-# (docs/design/research/slice_cowork-platform.md): the name equals the folder's name and
-# contains neither "anthropic" nor "claude".
+# As in skill-creator's quick_validate.py.
 ALLOWED_KEYS = {"name", "description", "license", "allowed-tools", "metadata", "compatibility"}
 NAME_MAX, DESCRIPTION_MAX, COMPATIBILITY_MAX = 64, 1024, 500
 
 
 class Refused(Exception):
-    """The build cannot go ahead. `problems` lists every reason found."""
-
     def __init__(self, problems):
         super().__init__("; ".join(problems))
         self.problems = list(problems)
@@ -189,8 +160,7 @@ def check_manifest(plugin_dir):
 
 
 def engine_version(plugin_dir):
-    """The engine's own version (SKILL_VERSION in ettalib/constants.py), or None when the
-    file is not there to read (the layout check reports a missing engine itself)."""
+    """SKILL_VERSION in ettalib/constants.py, or None when it cannot be read."""
     path = os.path.join(plugin_dir, *(SKILL_REL + "/scripts/ettalib/constants.py").split("/"))
     try:
         with open(path, encoding="utf-8") as handle:
@@ -228,13 +198,8 @@ YAML_INDICATORS = "[]{}&*!|>%@`,#?:-'\""     # a plain YAML scalar may not start
 
 
 def frontmatter_problems(plugin_dir):
-    """Front-matter lines a strict YAML parser would refuse or misread ([] when all are plain).
-
-    Every line between the --- markers must be `key: value`, where the value is either
-    quoted (matching quotes at both ends) or a plain scalar: not starting with an
-    indicator character, and holding no ": " or " #" and no ":" at its end. That is the
-    subset Etta's files need; it is checked here because PyYAML is not standard library.
-    """
+    """Front-matter lines a strict YAML parser would refuse or misread. Claude Code tolerates them, but a
+    stricter host may drop the description or the file."""
     problems = []
     for pattern in FRONTMATTER_FILES:
         for path in sorted(glob.glob(os.path.join(plugin_dir, *pattern.split("/")))):
@@ -264,8 +229,8 @@ def frontmatter_problems(plugin_dir):
 
 
 def extra_skill_files(skill_dir):
-    """Every SKILL.md the skill package would hold besides the one at its root, as sorted
-    paths relative to the skill. An upload is refused for a skill with more than one."""
+    """Every SKILL.md the skill package would hold besides the one at its root, as paths relative to the
+    skill. An upload with more than one is refused."""
     extra = []
     for folder, dirs, names in os.walk(skill_dir):
         at_root = os.path.samefile(folder, skill_dir)
@@ -278,7 +243,7 @@ def extra_skill_files(skill_dir):
 
 
 def builtin_validate(skill_dir):
-    """Problems with SKILL.md under the validator's rules ([] when it passes)."""
+    """Problems with SKILL.md under the validator's rules."""
     path = os.path.join(skill_dir, "SKILL.md")
     try:
         with open(path, "rb") as handle:
@@ -317,9 +282,8 @@ def builtin_validate(skill_dir):
 
 
 def validate_skill(skill_dir, validator, by_option=True):
-    """Run the built-in check, then the outside validator when one is named (`validator`
-    is its path, "none", or None when nothing was named; `by_option` is False when the
-    environment named it). Returns a line for the report; raises Refused on failure."""
+    """Run the built-in check, then the outside validator (`validator`: its path, "none", or None when
+    nothing was named; `by_option` is False when the environment named it). Returns a line for the report."""
     problems = builtin_validate(skill_dir)
     if problems:
         raise Refused(["SKILL.md fails validation: " + p for p in problems])
@@ -344,7 +308,7 @@ def validate_skill(skill_dir, validator, by_option=True):
 # --- the curriculum is the build of its source ----------------------------------------------
 
 def check_curriculum(skill_dir):
-    """(number of data files, the build's notes) when the shipped data is a fresh build."""
+    """(number of data files, the build's notes). Refused when the shipped data is not a fresh build."""
     data = os.path.join(skill_dir, "data")
     shipped_dir = os.path.join(data, "curriculum")
     if not os.path.isdir(shipped_dir) or not os.path.isfile(os.path.join(data, "placement.json")):

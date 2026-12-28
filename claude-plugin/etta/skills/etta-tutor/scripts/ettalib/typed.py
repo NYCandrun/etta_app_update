@@ -1,17 +1,13 @@
-"""The dictionaries of a quiz, declared: a question, the quiz in progress, a result, a quiz record, an
-entry of its log, and the payload of each quiz event.
-
-These are annotations, for a reader and a type checker: the engine checks no value against a class
-here. What it checks of a quiz record when the file is read is in store.quiz_record_fault. The learner's
-state and a history event's own fields are in shape.py.
+"""The dictionaries of a quiz, declared for a reader and a type checker: the engine checks nothing against them.
 
 A field of a class with `total=False` may be missing. Where some fields are always there, they are in a
-class of their own whose name ends in "Always". `Optional[...]` is a field that is there and may hold None.
+class of their own whose name ends in "Always". The learner's state and a history event's own fields are in
+shape.py.
 """
 
 from typing import Any, Dict, List, Optional, TypedDict, Union
 
-# A concept's row in the state: its fields are ROW in shape.py.
+# A concept's row: ROW in shape.py.
 Row = Dict[str, Any]
 # Text that store.seal packed.
 Sealed = str
@@ -52,8 +48,7 @@ class _QuestionAlways(TypedDict):
 
 
 class Question(_QuestionAlways, total=False):
-    """A question in its canonical form, answer key included (quizschema.validate). Sealed in the
-    quiz in progress and stored whole in the quiz record: never shown to the learner."""
+    """A question with its answer key (quizschema.validate): never shown to the learner."""
     concept_id: str                     # only where a question names its concept
     options: List[Option]               # multiple_choice
     blanks: List[str]                   # fill_in_blank: the ways of writing the one answer
@@ -76,7 +71,7 @@ class _PublicQuestionAlways(TypedDict):
 
 
 class PublicQuestion(_PublicQuestionAlways, total=False):
-    """The only view of a question a learner may see (quizschema.redact): nothing of the key."""
+    """The only view of a question a learner may see (quizschema.redact)."""
     options: List[PublicOption]
     figure: Figure
 
@@ -111,8 +106,7 @@ DamagedQuiz = Dict[str, Optional[bool]]
 # --- what the tutor sends ------------------------------------------------------------------
 
 class Judgment(TypedDict, total=False):
-    """The tutor's judgment of one answer, as sent to `quiz record`. A value may be of any kind
-    until grading has checked it."""
+    """The tutor's judgment of one answer, as sent to `quiz record`, before grading checks it."""
     score: Any                          # a free response: from 0 to 1
     verdict: Any                        # an answer the key could not decide: "correct" or "incorrect"
     override: Any                       # a wrong objective answer counted right after all
@@ -125,8 +119,7 @@ class Judgment(TypedDict, total=False):
 
 
 class Change(TypedDict, total=False):
-    """The tutor's change to one recorded answer, as sent to `quiz amend`: a correction
-    (quizflow.CORRECTION_KEYS) or a relabel (quizflow.RELABEL_KEYS). Unchecked, as a Judgment is."""
+    """The tutor's correction or relabel of one recorded answer, as sent to `quiz amend`, unchecked."""
     basis: Any
     verdict: Any
     score: Any
@@ -167,8 +160,7 @@ class Graded(_GradedAlways, LoweringMarks, total=False):
 
 
 class Result(Graded):
-    """One entry of a quiz record's "results", in question order. A correction or a relabel
-    changes it in place."""
+    """One entry of a quiz record's "results", in question order. A correction or a relabel changes it in place."""
     id: str
     learner_answer: str
     correct_answer: Optional[str]       # None for a free response
@@ -188,7 +180,7 @@ class _ScoreAlways(TypedDict):
 
 class Score(_ScoreAlways, total=False):
     """A quiz's score over the answers that count."""
-    partial_credit: List[PartialCredit]     # written answers that earned part of their credit
+    partial_credit: List[PartialCredit]
 
 
 # --- the quiz record -----------------------------------------------------------------------
@@ -196,11 +188,11 @@ class Score(_ScoreAlways, total=False):
 class _LogEntryAlways(TypedDict):
     n: int                              # from 1; entry 1 is always the recording
     command: str                        # "record", "amend" or "relabel"
-    at: str                             # when the command was saved
+    at: str
 
 
 class LogEntry(_LogEntryAlways, total=False):
-    """One entry of a quiz record's "log" (quizlog): never edited or removed."""
+    """One entry of a quiz record's "log": never edited or removed."""
     judgments: Dict[str, Judgment]      # "record": {question id: the judgment as sent}
     felt: Optional[str]                 # "record": None, "ok" or "hard"
     results: Dict[str, Graded]          # "record": {question id: the first result}
@@ -264,8 +256,7 @@ class _GrantAlways(TypedDict):
 
 
 class Grant(_GrantAlways, total=False):
-    """One grant of XP as a quiz record keeps it (gamify.award). The last three fields are on the
-    bonus for a completed module or subject."""
+    """One grant of XP (gamify.award). The fields below are on the bonus for a completed module or subject."""
     title: str
     placed: int                         # how many of its concepts are placed and were never quizzed
     of: int                             # how many concepts it has
@@ -290,7 +281,7 @@ class _QuizBeingGradedAlways(TypedDict):
     title: str
     date: str                           # the learner's local day of `quiz record`; a correction keeps it
     created_at: str                     # when `quiz new` ran
-    recorded_at: str                    # when `quiz record` ran
+    recorded_at: str
     hash: str                           # quizschema.content_hash of the questions
     felt: Optional[str]                 # None, "ok" or "hard"
     questions: List[Question]
@@ -317,8 +308,7 @@ class _QuizSometimes(TypedDict, total=False):
 
 
 class QuizBeingGraded(_QuizBeingGradedAlways, _QuizSometimes, total=False):
-    """A quiz record while `quiz record` builds it. Once it has the four fields below it is a
-    QuizRecord (quizflow._whole). Never stored in this form."""
+    """A quiz record while `quiz record` builds it, never stored. With the fields below it is a QuizRecord."""
     score: Score
     passed: bool
     log: List[LogEntry]
@@ -333,23 +323,18 @@ class _QuizRecordAlways(_QuizBeingGradedAlways):
 
 
 class QuizRecord(_QuizRecordAlways, _QuizSometimes, total=False):
-    """quizzes/YYYY-MM/<quiz id>.json: one recorded quiz, written at `quiz record` and again at
-    each correction and relabel (quizflow._save_files)."""
+    """quizzes/YYYY-MM/<quiz id>.json: one recorded quiz, written again at each correction and relabel."""
 
 
-# For a helper that both `quiz record` and `quiz amend` call. It may read "score", "passed", "log"
-# and "review" only where its caller has set them.
+# For a helper of both `quiz record` and `quiz amend`: "score", "passed", "log" and "review" may be missing.
 EitherQuiz = Union[QuizBeingGraded, QuizRecord]
 
-# A record that may lack fields, so its readers use .get: an empty table where the folder holds no
-# record that can be read (replay._record_here), or a record cut down to some of its questions
-# (quizflow._earlier_quizzes).
+# A record that may lack fields, or an empty table where none could be read.
 PartialRecord = Dict[str, Any]
 
 
 # --- the payloads of the quiz events -------------------------------------------------------
-# The classes below are the "payload" of each event in the day's history file (EVENT in shape.py). Inside a
-# replay store.commit adds the two fields of Replayed to any of them.
+# The "payload" of each event in the history. A replay adds the fields of Replayed to any of them.
 
 class Replayed(TypedDict, total=False):
     replayed_from: str
@@ -393,9 +378,7 @@ class _QuizDroppedPayloadAlways(TypedDict):
 
 
 class QuizDroppedPayload(_QuizDroppedPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_discard event (dropped by `quiz discard` or by a replay) and of a
-    quiz_expired event (left too long, then replaced by a new quiz or plan). For a file that could not
-    be read, a quiz_discard leaves out "kind" and "concept", and a quiz_expired holds None for both."""
+    """The payload of a quiz_discard event, or of a quiz_expired event (left too long, then replaced)."""
     kind: Optional[str]
     concept: Optional[str]
     damaged: bool                       # True, only for a file that could not be read
@@ -429,11 +412,10 @@ class _GradedPayloadAlways(TypedDict):
 
 
 class GradedPayload(_GradedPayloadAlways, Replayed, total=False):
-    """The payload of a quiz_record, a testout_failed (a test-out not passed) or a quiz_amend event.
-    The last three fields are on a quiz_amend only."""
+    """The payload of a quiz_record, testout_failed or quiz_amend event. The last three fields are a quiz_amend's."""
     concepts: List[str]                 # a sheet only: the concepts graded by this command
     amended: Dict[str, WasAmended]      # EVERY question amended so far, not only this correction's
-    log_n: int                          # the log entry this event committed (quizlog.event_fields)
+    log_n: int                          # the log entry this event committed
     changes: Dict[str, Change]          # that entry's changes
 
 

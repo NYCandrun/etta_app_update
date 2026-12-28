@@ -1,21 +1,4 @@
-"""Tests for the places where the fixes to the audit's findings meet one another.
-
-Each area's fix has its own test file (test_audit_grading, test_audit_quiz, test_audit_quiz_b,
-test_audit_store, test_audit_sync, test_audit_transfer, test_audit_progress and
-test_audit_projects). The tests here cover what no single area could:
-
-- answers submitted before the answer checker was corrected and recorded after it. `quiz
-  submit` seals the checker's verdicts into the quiz in progress, and a quiz can wait there
-  for any length of time, so `quiz record` and the lists `quiz submit` shows again check the
-  answers afresh; an answer that was credited then and is marked wrong now is not recorded
-  until the tutor has looked at it;
-- the replay of a set-aside sitting together with the changes to grading, to recording and
-  to the concept's row: on an unchanged record a replayed quiz gives the score, the credit,
-  the marks and the rows the device itself recorded. That is checked for a passed test-out
-  that a correction turned into a fail (its placements are taken back in the replay too),
-  for answers the corrected checker reads differently, and for a check, whose day is now
-  kept on the concept's row.
-"""
+"""Answers submitted under an older answer checker, and replays compared on the whole concept row."""
 
 import copy
 import json
@@ -42,13 +25,11 @@ from test_sync_replay import at  # noqa: E402
 # --- answers submitted before the checker was corrected ------------------------------------------
 
 class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
-    """The quiz in progress holds the verdicts of the checker that took the answers in. Here
-    those are rewritten to what the checker gave before its faults were fixed (it credited
-    every answer of the audit's sheet), as in a folder whose quiz was submitted before the
-    skill was updated and is recorded after."""
+    """The quiz in progress holds the verdicts of the checker that took the answers in. Here they are
+    rewritten to what an older checker gave: it credited every answer of the audit's sheet."""
 
     def seal_as_credited(self, *ids):
-        """Rewrite the sealed verdicts of the quiz in progress: these answers were credited."""
+        """Rewrite the quiz in progress's sealed verdicts for these questions to "correct"."""
         path = os.path.join(self.home, "pending", "quiz.json")
         with open(path, encoding="utf-8") as handle:
             pending = json.load(handle)
@@ -67,14 +48,12 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.submit(AUDIT_ANSWERS)
         self.seal_as_credited("q1", "q2", "q3", "q4", "q5", "q6")
 
-        # The lists are worked out now, not read from the file.
         lists = self.lists_again()
         self.assertEqual((lists["auto_correct"], lists["blank"]), (["q6"], ["q3"]))
         self.assertEqual(self.ids(lists["to_verify"]), ["q1", "q2"])
         self.assertEqual(self.ids(lists["to_judge"]), ["q4", "q5"])
 
-        # Recording with no judgments is refused: four answers still need the tutor. The
-        # blank does not; it is wrong whoever reads it.
+        # q3 is blank: wrong whoever reads it, so it needs no judgment.
         refused = self.refused("E_MISSING_JUDGMENT", "quiz", "record", now=cli_at(4))
         for qid in ("q1 was credited when the answers were submitted", "q2 was credited",
                     "q4 could not be checked automatically", "q5 could not be checked automatically"):
@@ -82,7 +61,7 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertNotIn("q3", refused["message"])
         self.assertNotIn("q6", refused["message"])
 
-        # A verdict for the two the checker cannot read is not yet a look at the other two.
+        # These two verdicts do not count as a look at q1 and q2.
         unread = {"q4": {"verdict": "incorrect"}, "q5": {"verdict": "incorrect"}}
         refused = self.refused_file("E_MISSING_JUDGMENT", "record", "judgments.json", {"judgments": unread})
         self.assertIn("q1 was credited", refused["message"])
@@ -100,9 +79,8 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
                                   "q4": ("incorrect", 0.0), "q5": ("incorrect", 0.0), "q6": ("correct", 1.0)})
 
     def test_an_answer_that_was_right_all_along_is_credited_by_the_tutor(self):
-        # The old checker matched an option in any letter case. "No Solution" for the option
-        # "no solution" is right, and now needs the tutor to say so; it is never marked wrong
-        # behind the tutor's back.
+        # The old checker matched an option in any letter case. "No Solution" is right, so the tutor is asked and
+        # it is never just marked wrong.
         sheet = [choice("How many solutions has 0x = 5?", ["one", "no solution", "two", "every number"],
                         "no solution")] + AUDIT_SHEET[1:]
         self.open_quiz(sheet)
@@ -117,8 +95,7 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertIs(result["passed"], True)
 
     def test_answers_this_engine_took_in_are_recorded_as_before(self):
-        # Nothing changes for a quiz submitted and recorded by the same engine: an answer the
-        # key marks wrong needs no judgment to be recorded, and right answers need none at all.
+        # An answer the key marks wrong needs no judgment to be recorded.
         self.open_quiz(AUDIT_SHEET)
         submitted = self.submit(dict(RIGHT_ANSWERS, q2="6"))
         self.assertEqual(self.ids(submitted["to_verify"]), ["q2"])
@@ -127,8 +104,7 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(result["score"], {"correct": 5, "total": 6, "percent": 83})
 
     def test_an_answer_the_corrected_checker_now_credits_is_credited(self):
-        # The other direction: "1 1/2" for 1.5 was marked wrong and is right. The old verdict
-        # in the file does not stand in its way.
+        # The old checker marked "1 1/2" for 1.5 wrong.
         sheet = [fill("What is 3 divided by 2?", "1.5")] + AUDIT_SHEET[1:]
         self.open_quiz(sheet)
         self.submit(dict(RIGHT_ANSWERS, q1="1 1/2"))
@@ -144,12 +120,11 @@ class SubmittedBeforeTheCheckerWasCorrected(SheetCase):
         self.assertEqual(self.record()["score"], {"correct": 6, "total": 6, "percent": 100})
 
 
-# --- a replayed quiz gives what the device recorded, with every area's fix in place ---------------
+# --- a replayed quiz gives what the device recorded -------------------------------------------------------
 
 class ReplayedWithEveryFix(ReplayedResultCase):
-    """ReplayedResultCase compares the score, the marks, the events, the XP and the fields of
-    every concept's row that carry credit. Here the whole row is compared, apart from the
-    fields that name a quiz (a replayed quiz has a new id), and onboarding with it."""
+    """Compares each concept's whole row, apart from the fields that name a quiz (a replayed quiz has a
+    new id), and the onboarding."""
 
     NAMES_A_QUIZ = ("last_quiz", "last_testout", "quiz_ids", "seeded_by")
 
@@ -183,8 +158,8 @@ class ReplayedWithEveryFix(ReplayedResultCase):
         return new["quiz_id"], submitted
 
     def test_a_pass_that_a_correction_made_a_fail_is_taken_back_in_the_replay_too(self):
-        # Eight of ten passes and places the prerequisites; one right answer then turns out
-        # to repeat an earlier question, which leaves seven of nine: not a pass.
+        # Eight of ten passes and places the prerequisites; then one right answer turns out to repeat an earlier
+        # question, which leaves seven of nine.
         quiz_id = self.sit(at(40), "alg_010", "testout", wrong=("q2", "q3"))
         self.assertTrue(self.outcome(quiz_id)["passed"])
         placed = [cid for cid in CUR.ids() if store.row(store.load(self.mine.home), cid).get("seeded_by") == quiz_id]

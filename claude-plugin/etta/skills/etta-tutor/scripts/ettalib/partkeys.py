@@ -1,38 +1,5 @@
-"""Which part of the shared learner record each file of an Etta folder belongs to.
-
-The shared record keeps a learner's folder as parts: the files of one key, packed together. The export
-zip carries the same files. Both choose them here. part_key(path) names the part from the path alone:
-
-  core               etta.json, state.json, state.json.bak and everything in pending/
-  log-YYYY-MM-W      a history day file, history/YYYY-MM/YYYY-MM-DD.jsonl, by the
-                     file's own date
-  quiz-YYYY-MM-W     a quiz record, quizzes/YYYY-MM/q-YYYYMMDD-....json, by the date
-                     in the quiz id
-  report-YYYY-MM-W   a quiz report, quizzes/YYYY-MM/q-YYYYMMDD-....md, and a quiz
-                     figure, charts/q-YYYYMMDD-....svg, by the date in the quiz id
-  lessons-<subject>  everything in lessons/<subject>/
-  charts             every other .svg file directly in charts/ (the named charts)
-  project-<id>       everything in projects/<id>/
-  views              dashboard.html and PROGRESS.md
-  archive            everything in archive/ (the engine writes nothing there, but an
-                     older record may hold a file)
-  other              any other file
-
-W is the week of the month, 1 to 5 (week_of_month). A dated name whose date does not exist (a June 31)
-is an `other` file.
-
-Never carried: anything in backups/, exports/, .etta-sync/ or a __pycache__ folder; a temporary file (a
-name ending in .tmp or starting with .etta-); a link or a special file; and a name that holds a
-backslash or is not valid UTF-8, because "\\" counts as "/" in a path and an import would refuse the
-whole export that held it.
-
-Rules that must hold:
-
-  - Nothing here writes, removes or renames a file, or follows a link.
-  - A file or folder that cannot be read stops the walk (E_BAD_FILE). It is never skipped, because a
-    save would then drop it from the shared record.
-  - The rules that leave a path out are tried before those that give it a key.
-  - The answers depend only on the paths and sizes, never on the order files were found in.
+"""Which part of the shared learner record each file of an Etta folder belongs to. The export zip carries the
+same files. Nothing here changes a file or follows a link.
 """
 
 import datetime
@@ -51,8 +18,8 @@ CHARTS = "charts"
 VIEWS = "views"
 ARCHIVE = "archive"
 OTHER = "other"
-LOOSE = "loose"                 # reserved: part_key never gives it, but such a part can be unpacked
-LOG = "log"                     # log, quiz and report keys are dated: log-YYYY-MM-W
+LOOSE = "loose"                 # part_key never gives it, but such a part can be unpacked
+LOG = "log"                     # log, quiz and report keys are dated: log-YYYY-MM-<week of the month>
 QUIZ = "quiz"
 REPORT = "report"
 LESSONS_PREFIX = "lessons-"
@@ -61,9 +28,8 @@ PROJECT_PREFIX = "project-"
 _FIXED_KEYS = (CORE, CHARTS, VIEWS, ARCHIVE, OTHER, LOOSE)
 
 # --- the names of Etta's own folders and files ---------------------------------------
-# In lower case, and compared without regard to case, because on Windows and macOS "History" and
-# "history" are the same folder. The patterns below them match exactly what the engine writes.
-# store.py and dashboard.py spell the names of their own files again: they must agree with these.
+# Lower case: names are compared without regard to case, as Windows and macOS do.
+# store.py and dashboard.py repeat some of these names, and must agree.
 
 _CORE_FILES = ("etta.json", "state.json", "state.json.bak")
 _VIEW_FILES = ("dashboard.html", "progress.md")
@@ -86,15 +52,13 @@ _DAY_FILE = re.compile(r"(\d{4})-(\d{2})-(\d{2})\.jsonl", re.A)
 _QUIZ_FILE = re.compile(r"q-(\d{4})(\d{2})(\d{2})-.*\.(json|md)", re.S | re.A)
 _QUIZ_FIGURE = re.compile(r"q-(\d{4})(\d{2})(\d{2})-.*\.svg", re.S | re.A)
 _CHART_ENDING = ".svg"
-# A quiz id: q-YYYYMMDD-HHMMSS-<concept or kind>[-n]. The groups are the year, the month and the day.
+# q-YYYYMMDD-HHMMSS-<concept or kind>[-n]
 QUIZ_ID = re.compile(r"q-(\d{4})(\d{2})(\d{2})-\d{6}-[A-Za-z0-9_-]+\Z", re.A)
-# A dated part key, for .fullmatch.
 DATED_KEY = re.compile(r"(log|quiz|report)-(\d{4})-(\d{2})-([1-5])", re.A)
 _DRIVE = re.compile(r"[A-Za-z]:")
 
 
 def _size_text(n):
-    """512000 -> "512 KB", 2000000 -> "2 MB" (thousands and millions of bytes)."""
     if n % 1000000 == 0:
         return "%d MB" % (n // 1000000)
     if n % 1000 == 0:
@@ -104,7 +68,7 @@ def _size_text(n):
 
 # --- why a file stays on its own device ------------------------------------------------
 
-# Files a size limit keeps on this device ("left_out").
+# For "left_out".
 REASON_PROJECT_FILE_TOO_LARGE = ("a project file larger than %s; Etta carries project files up to that size"
                                  % _size_text(C.PROJECT_FILE_MAX_BYTES))
 REASON_OTHER_FILE_TOO_LARGE = ("larger than %s, the most Etta carries for a file that is not one of its own"
@@ -112,7 +76,7 @@ REASON_OTHER_FILE_TOO_LARGE = ("larger than %s, the most Etta carries for a file
 REASON_OTHER_FILES_FULL = ("files that are not Etta's own already take the %s Etta carries for them"
                            % _size_text(C.OTHER_TOTAL_MAX_BYTES))
 
-# Paths that are never carried ("not_carried").
+# For "not_carried".
 REASON_BACKUPS = "daily safety copies of the record, kept on each device"
 REASON_EXPORTS = "exported copies, kept on the device that made them"
 REASON_SYNC_STATE = "this folder's link to the shared record, kept on this device"
@@ -128,27 +92,25 @@ REASON_NAME_NOT_CARRIED = ("its name holds a backslash or is not valid UTF-8 tex
 # --- one path -------------------------------------------------------------------------
 
 def part_key(relpath):
-    """The key of the part that carries the file at `relpath` (relative to the Etta folder; "\\"
-    counts as "/"), or None when it is never carried. Size limits are applied by `choose`."""
+    """The key of the part that carries this file, or None when it is never carried. Size limits are applied by
+    `choose`."""
     return _classify(relpath)[0]
 
 
 def why_not_carried(relpath):
-    """Why this path is never carried, in plain words, or None when part_key gives it a key."""
+    """The reason in words, or None for a carried path."""
     return _classify(relpath)[1]
 
 
 def clean_path(relpath):
-    """The path with "\\" made "/" and empty and "." names dropped, or None when it is not a plain
-    relative path of a file inside the folder."""
+    """The path with "\\" made "/" and empty and "." names dropped, or None when it is not a plain relative path."""
     parts = _split(relpath)
     return None if parts is None else "/".join(parts)
 
 
 def belongs_to(relpath, key):
-    """Whether a file at this path may be unpacked from the part with this key (from `loose`, any
-    carried path). An unpacker checks this for every file, so that a damaged or foreign part cannot
-    write outside its own files, into .etta-sync/ say."""
+    """Whether a part with this key may hold a file at this path. An unpacker checks every file, so that a damaged
+    or foreign part cannot write outside its own files."""
     found = part_key(relpath)
     if found is None or not is_key(key):
         return False
@@ -156,7 +118,6 @@ def belongs_to(relpath, key):
 
 
 def week_of_month(day):
-    """1 for days 1 to 7, 2 for 8 to 14, 3 for 15 to 21, 4 for 22 to 28, 5 for 29 to 31."""
     day = int(day)
     if not 1 <= day <= 31:
         raise ValueError("a day of the month is 1 to 31, not %r" % (day,))
@@ -164,15 +125,14 @@ def week_of_month(day):
 
 
 def dated_key(kind, day):
-    """The key of a kind ("log", "quiz" or "report") for a date: "quiz-2026-12-3" for December 20."""
+    """Such as "quiz-2026-12-3" for December 20."""
     if kind not in (LOG, QUIZ, REPORT):
         raise ValueError("a dated key is log, quiz or report, not %r" % (kind,))
     return "%s-%04d-%02d-%d" % (kind, day.year, day.month, week_of_month(day.day))
 
 
 def is_key(key):
-    """Whether this text is a key part_key can give (or `loose`). Keys read from the store are
-    data: check them with this before using them."""
+    """Whether part_key can give this key, or it is `loose`. Check a key read from the store with this before use."""
     if not isinstance(key, str):
         return False
     if key in _FIXED_KEYS:
@@ -287,8 +247,7 @@ def _key_of(parts):
 
 
 def _name(folder):
-    # One folder name can reach two devices in two Unicode spellings (macOS decomposes accented
-    # letters); the key uses one, so both devices name the same part.
+    # macOS decomposes accented letters; two devices must give one folder the same key.
     return unicodedata.normalize("NFC", folder)
 
 
@@ -315,13 +274,13 @@ def _real_date(year, month, day):
 def carried_files(home):
     """Every file of an Etta folder that the shared record and the export carry, by key.
 
-    Returns {
+    {
       "parts":       {key: [{"path", "size", "mtime_ns"}, ...]}, keys and paths sorted;
       "left_out":    [{"path", "key", "size", "reason"}]: files a size limit keeps on this device;
-      "not_carried": [{"path", "reason"}]: what is never carried. A folder is listed once, with "/"
-                     at the end, and not looked inside.
+      "not_carried": [{"path", "reason"}]; a folder is listed once, with "/" at the end
     }
-    Raises E_BAD_FILE for a file or folder that cannot be read."""
+    A file or folder that cannot be read raises E_BAD_FILE: a save that skipped it would drop it from the shared
+    record."""
     files, not_carried = _scan(home)
     chosen = choose(files)
     chosen["not_carried"] = sorted(chosen["not_carried"] + not_carried, key=lambda item: item["path"])
@@ -329,11 +288,8 @@ def carried_files(home):
 
 
 def choose(files):
-    """Apply part_key and the size limits to `files`, dicts with at least "path" and "size". Returns
-    what carried_files does.
-
-    `other` files are taken in path order. One that would take them past OTHER_TOTAL_MAX_BYTES in all
-    is left out, and a smaller one later in the order may still fit."""
+    """Apply part_key and the size limits to `files`, dicts with at least "path" and "size". Returns what
+    carried_files does."""
     parts, left_out, not_carried = {}, [], []
     other_bytes = 0
     for item in sorted(files, key=lambda entry: entry["path"]):
@@ -354,8 +310,7 @@ def choose(files):
 
 
 def _size_limit_reason(key, size, other_bytes):
-    """Why a size limit keeps a file on its own device, or None. `other_bytes` is what the `other`
-    files carried so far take."""
+    """The reason, or None. `other_bytes` is the total of the `other` files carried so far."""
     if key.startswith(PROJECT_PREFIX) and size > C.PROJECT_FILE_MAX_BYTES:
         return REASON_PROJECT_FILE_TOO_LARGE
     if key != OTHER:
@@ -368,7 +323,7 @@ def _size_limit_reason(key, size, other_bytes):
 
 
 def _scan(home):
-    """(every ordinary file the walk reaches, what it leaves out), in the shapes carried_files gives."""
+    """(every ordinary file, what is not carried), in the shapes carried_files gives."""
     files, not_carried = [], []
     pending = [(home, "")]
     while pending:
@@ -388,8 +343,8 @@ def _scan(home):
 
 
 def _place_entry(entry, rel, plain, files, not_carried, pending):
-    """Put one entry of a folder in `files`, in `pending` (a folder to look inside) or in
-    `not_carried`. `rel` is its path as shown; `plain` is whether its name can be carried."""
+    """Add one entry to `files`, `pending` (folders still to read) or `not_carried`. `rel` is its path as shown;
+    `plain` is whether its name can be carried."""
     if entry.is_symlink():
         not_carried.append({"path": rel, "reason": REASON_LINK})
         return
@@ -422,13 +377,12 @@ def _plain_name(name):
 
 
 def _readable(name):
-    """A name that is not valid UTF-8, made safe to print: U+FFFD stands for each part that cannot
-    be read (Python holds such a part as a lone surrogate)."""
+    """The name with U+FFFD for each part that is not valid UTF-8, which Python holds as a lone surrogate."""
     return "".join("\ufffd" if 0xD800 <= ord(char) <= 0xDFFF else char for char in name)
 
 
 def _entries(folder, prefix):
-    """The entries of one folder, by name. A folder that vanished during the walk has none."""
+    """The entries by name; none for a folder that vanished during the walk."""
     try:
         with os.scandir(folder) as found:
             return sorted(found, key=lambda entry: entry.name)

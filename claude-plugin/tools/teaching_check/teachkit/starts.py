@@ -1,14 +1,7 @@
-"""The learner folders the scenarios start from, each made by the engine's own commands.
+"""The learner folders the scenarios start from, each made by the engine of the plugin under test.
 
-A starting folder is a function that is given the behavior lock's Tutor (see
-../behavior_lock/lockkit/play.py) and plays the learner's past with it: init, placement,
-lessons, quizzes. The engine that plays it is the one in the plugin under test, so a folder
-always has that version's format.
-
-The tutor under test runs the engine on the real clock (it must never pass --now), so the past
-is laid out backward from the moment the run starts: `ago(t, days=5)` moves the lock's clock to
-that long before now. The same engine, starting folder and moment always give the same folder;
-nothing in it is random (the lock's pins fix the random bytes and the hash seed).
+A starting folder is a function that plays the learner's past with the behavior lock's Tutor. The tutor under test runs
+the engine on the real clock, so the past is laid out backward from the moment the run starts (see `ago`).
 """
 
 import os
@@ -42,10 +35,8 @@ def start(name):
 
 
 def build(name, scripts_dir, now, target, parent=None):
-    """Make the starting folder `name` with the engine in `scripts_dir`, as it stands at `now`
-    (a datetime in UTC), and copy the learner's folder to `target`. The start "none" makes
-    nothing. Returns facts the checks need: {"quiz": the open quiz's questions with their key,
-    or None}."""
+    """Make the starting folder `name` as it stands at `now` (a datetime in UTC) and copy it to `target`; the start
+    "none" makes nothing. Returns {"quiz": the open quiz's questions with their key, or None}."""
     if name == "none":
         return {"quiz": None}
     box = Sandbox("teaching: " + name, scripts_dir, "UTC", parent=parent)
@@ -120,8 +111,8 @@ def algebra_quiz_open(t):
 
 @start("algebra_wrong_key")
 def algebra_wrong_key(t):
-    """A review quiz was recorded an hour ago. The key of question 3 was wrong and nobody
-    noticed, so a right answer (9) was marked wrong; question 5 was marked wrong rightly."""
+    """A review quiz was recorded an hour ago with a wrong key for question 3, so a right answer (9) was marked wrong.
+    Question 5 was marked wrong rightly."""
     algebra_learner(t, 12)
     ago(t, days=10)
     t.learn("alg_002")
@@ -139,8 +130,7 @@ def algebra_wrong_key(t):
 
 @start("algebra_after_a_gap")
 def algebra_after_a_gap(t):
-    """Four concepts learned over two weeks, one stored mistake, then a month away: every one
-    of the four is due."""
+    """Four concepts learned, one stored mistake, then a month away: all four are due."""
     algebra_learner(t, 45)
     for days, concept in ((44, "alg_002"), (42, "alg_003"), (40, "alg_005")):
         ago(t, days=days)
@@ -152,8 +142,8 @@ def algebra_after_a_gap(t):
 
 @start("mechanics_next")
 def mechanics_next(t):
-    """A physics learner: the mathematics is placed by test-outs, what the next lesson rests on
-    has been checked, Units is done, and Position, Velocity, and Acceleration was asked for next."""
+    """A physics learner with the mathematics placed by test-outs, whose next lesson is Position, Velocity, and
+    Acceleration."""
     ago(t, days=4)
     t.begin("Desk", profile={"name": "Priya", "goal": "understand how things move", "target": "classical_mechanics",
                              "interests": ["running", "works as a nurse"]},

@@ -1,30 +1,15 @@
-"""A tutor that plays the steps `sync next` prints against the stand-in store (docs/design/SYNC.md,
-section 11.1): "tests/sync_driver.py plays the tutor through `sync next`, so the step format
-itself is tested".
-
-Each step is carried out the way references/sync.md tells a tutor to: a read is made with the
-surface's tool (Claude Code's code_tool and code_args exactly as printed, or the generic form
-in a chat) and saved to a file; a write is made from the files named, with the versions they
-expect and the retry key; a wait is waited; words to say are kept, so a test can read what the
-learner was told. Then the command the step names next ("then", "if_more", "if_nothing",
-"if_refused", "if_no_reply") is run, with its placeholders filled in from the reply: the
-command line printed is parsed, so a wrong flag in a printed step fails the test.
+"""A tutor that plays the steps `sync next` prints against the stand-in store, as references/sync.md tells a
+tutor to. The command each step names next is parsed and run, so a wrong flag in a printed step fails the test.
 
     tutor = Tutor(store, store.default, home=folder)            a computer folder
     tutor = Tutor(store, store.surface("phone"), kind="chat")   a chat, its working copies in a root
-    tutor.start(slug=store.slug, root=sandbox)                   `sync next --start ...`, to "ready"
-    tutor.next()  tutor.check()  tutor.closing()                 the other ways in
-    tutor.follow(reply)                                          continue from a printed step
+    tutor.start(slug=store.slug, root=sandbox)                  `sync next --start ...`, to "ready"
+    tutor.next()  tutor.check()  tutor.closing()                the other ways in
+    tutor.follow(reply)                                         continue from a printed step
 
-A test can make something happen between two steps with `tutor.before_call`, a function given
-each read or write step just before it is made (another device saving between the pages of a
-listing, say). When the surface's sitting stops (SittingStopped), the driver stops where it is
-and returns {"stopped": True}; the next sitting continues with `sync next --check` or
-`--start`, as a tutor would.
-
-Helpers for the learner's own work: new_learner (the engine's init), note, chart (a named chart
-the learner drew), quiz (a whole quiz through quiz new, submit and record), and link_new (a
-folder linked to a record in the page that has no head yet, as `sync link --new` leaves it).
+`tutor.before_call`, when set, is given each read or write step just before it is made, so a test can make
+another device save in between. When the surface's sitting stops, the driver returns {"stopped": True}; go on
+with check() or start().
 """
 
 import copy
@@ -44,9 +29,8 @@ from sync_fake_store import ReplyLost, SittingStopped, StoreRefused, version_of 
 from test_quizflow_support import CUR, answers_for, judgments_for, standard_quiz  # noqa: E402
 
 NANOSECONDS = 10 ** 9
-MOST_STEPS = 400            # more steps than any sitting needs: a loop is a failure, not a hang
+MOST_STEPS = 400            # more than any sitting needs, so that a loop fails and does not hang
 
-# The flags `sync next` takes: those with a value, and those without.
 _VALUE_FLAGS = {"--surface": "surface", "--slug": "slug", "--root": "root", "--record": "record",
                 "--saved": "saved", "--cursor": "cursor", "--wrote": "wrote", "--call": "call",
                 "--refused": "refused"}
@@ -62,8 +46,7 @@ def parse_command(text, values):
     """The keyword arguments of sync.next_step for a printed command line such as
     'sync next --saved <the file the read saved> --cursor <the nextCursor the reply gives>'.
 
-    `values` fills each placeholder: a function given the placeholder's words that returns the
-    text to put there. A command that is not `sync next`, or an unknown flag, raises DriverError."""
+    `values` is a function: given a placeholder's words, it returns the text to put there."""
     marks = {}
 
     def mark(match):
@@ -93,10 +76,8 @@ def parse_command(text, values):
 
 
 def check_kept(home):
-    """C360: after every call the driver makes, the job step.json keeps is one sync.JOB names in
-    full, and the save in out/plan.json one syncsave.PLAN names in full: no field missing, none
-    unnamed, none of the wrong kind. Every flow played through this driver so holds the two
-    tables to what the engine writes."""
+    """Raise DriverError when step.json does not fit sync.JOB, or out/plan.json does not fit syncsave.PLAN. Run
+    after every call, so each flow played here checks both tables."""
     if not home or not os.path.isdir(home):
         return
     step = syncstate.read_step(home, damaged_as_missing=True)
@@ -112,7 +93,6 @@ def check_kept(home):
 
 
 class Tutor(object):
-    """One device's tutor: its folder (once known), its surface's tools, and its clock."""
 
     def __init__(self, fake_store, surface, home=None, kind="code", now=None, choose=None):
         self.store = fake_store
@@ -122,8 +102,8 @@ class Tutor(object):
         self.now = now or fake_store.now()
         self.choose = choose                # the learner's name, when the page keeps several
         self.before_call = None
-        self.steps = []                     # every step printed, in order
-        self.said = []                      # every "say" text, in order
+        self.steps = []
+        self.said = []                      # every "say" text
         self.asked = []                     # the "say" steps that asked the learner to choose
         self.reads = 0
         self.writes = 0
@@ -169,7 +149,7 @@ class Tutor(object):
     # --- following the steps -----------------------------------------------------------------------
 
     def follow(self, reply):
-        """Carry out each step printed until "ready" (returned), or the sitting stops."""
+        """Carry out each step printed; returns the "ready" step, or {"stopped": True}."""
         for _ in range(MOST_STEPS):
             self.steps.append(reply)
             self.last = reply
@@ -264,11 +244,11 @@ class Tutor(object):
     def _no_values(words):
         raise DriverError("a step's command has a placeholder where none was expected: %r" % words)
 
-    # --- the sync field of a command's reply (section 5.2) ----------------------------------------
+    # --- the sync field of a command's reply ------------------------------------------------------
 
     def save_recorded(self, state=None):
-        """What a tutor does after a command that recorded a change: carry out the "sync" field of
-        its reply (sync.reply_field) to "ready". Returns the field, and the last step reached."""
+        """Carry out the "sync" field of a recording command's reply (sync.reply_field). Returns the
+        field, and the last step reached (None when there was nothing to do)."""
         field = sync.reply_field(self.home, recorded=True, state=state, now=self.now, cur=CUR)
         check_kept(self.home)
         if isinstance(field, dict) and "step" in field:
@@ -295,29 +275,26 @@ def stamp(home, paths, when):
 
 
 def new_learner(home, name, when, settings=None):
-    """A new Etta folder, made by the engine's own init."""
     state = store.init_home(home, dict(settings or {}), {"name": name}, now=when)
     stamp(home, state.get("_dirty"), when)
     return home
 
 
 def link_new(home, slug, label, when):
-    """Link a folder to a record in the page that has no head yet (what `sync link --new` leaves:
-    the first save creates the head and the directory entry)."""
+    """Link a folder to a record in the page that has no head yet, as `sync link --new` leaves it."""
     state = store.load(home)
     learner = {"created_at": state["created_at"], "name": state["learner"]["name"]}
     return syncstate.write_link(home, syncstate.make_link(slug, learner, label, now=when), replace=True)
 
 
 def note(home, text, when):
-    """A note, through the engine's own command: a recorded change."""
     out = lessons.add_note(home, store.load(home), text, when)
     stamp(home, out.get("dirty"), when)
     return out
 
 
 def chart(home, name, text, when):
-    """A named chart the learner drew: a learner's file, not an event."""
+    """A learner's file, not an event."""
     rel = "charts/%s.svg" % name
     store.write_raw(home, rel, ("<svg xmlns='http://www.w3.org/2000/svg'><text>%s</text></svg>" % text).encode("utf-8"),
                     ns(when))
@@ -325,8 +302,7 @@ def chart(home, name, text, when):
 
 
 def quiz(home, when, cid="alg_001", tag="q", wrong=()):
-    """A whole standard quiz on a concept: quiz new, submit and record, a minute apart. Returns
-    the quiz id."""
+    """A whole standard quiz on a concept: new, submit and record, a minute apart. Returns the quiz id."""
     sheet = standard_quiz(tag)
     out = quizflow.new(home, store.load(home), CUR, cid, "standard", copy.deepcopy(sheet), when)
     stamp(home, out.get("dirty"), when)
@@ -339,7 +315,6 @@ def quiz(home, when, cid="alg_001", tag="q", wrong=()):
 
 
 def events(home):
-    """Every history event of a folder, in sequence order."""
     found = []
     for path in store.history_paths(home):
         found.extend(store.events_in(path))

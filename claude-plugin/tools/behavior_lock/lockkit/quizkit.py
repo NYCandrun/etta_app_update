@@ -1,29 +1,20 @@
 """The quiz files, answers and judgments a tutor writes, and a learner who answers them.
 
-A quiz is a list of question dictionaries in the engine's own format. Every sheet has a
-number, and every question a problem number of its own (100 times the sheet's number plus
-its place on the sheet) that is written in its prompt: the engine refuses a question it has
-asked this learner before (by the numbers in its prompt, its options and its answer), so
-every question must be new.
+The engine refuses a question it has asked this learner before, so every prompt holds a problem number of its own: 100
+times the sheet's number plus its place on the sheet.
 
-How the learner does on a sheet is given as marks, {question id: mark}. A question with no
-mark is answered right. The marks:
+How the learner does is given as marks, {question id: mark}. A question with no mark is answered right. The marks:
 
-    "wrong"         the wrong answer a known misconception gives (the option that names it,
-                    or the fill-in's common wrong answer); judged with that error pattern
-    "slip"          another wrong answer; judged with a pattern and a note of the tutor's own
+    "wrong"         the wrong answer a known misconception gives, judged with that error pattern
+    "slip"          another wrong answer, judged with a pattern and a note of the tutor's own
     "blank"         left blank
     0.0 to 1.0      the score of a free response (0.7 or more counts as right)
     "key_error"     a wrong answer by the key that the tutor overrides: the key was wrong
-    "equivalent"    a right answer in a form the checker does not accept (the option's text in
-                    capitals, a number in e-notation), which the tutor overrides or confirms
+    "equivalent"    a right answer in a form the checker does not accept, which the tutor overrides or confirms
     "odd_wrong"     an answer the checker cannot read, which the tutor judges wrong
     "text"          a multiple-choice question answered with the option's exact text
     "repeat"        answered right, and set aside by the tutor as a repeat of an earlier question
     "not_transfer"  answered right, and marked by the tutor as not really a transfer question
-
-A Learner turns a skill between 0 and 1 into marks with the scenario's own dice (Tutor.pick),
-so the same scenario always gets the same answers.
 """
 
 ORDINALS = ("first", "second", "third", "fourth")
@@ -88,9 +79,6 @@ def free(sheet, k, transfer=False, concept_id=None):
 # --- sheets -------------------------------------------------------------------------------------
 
 def standard(sheet):
-    """Ten questions: q1 to q5 multiple choice, q6 and q7 fill-in (q7 with a tolerance), q8 a
-    free response, q9 and q10 multiple-choice transfer questions. Every fourth sheet shows a
-    figure with q2."""
     quiz = [mc(sheet, k, chart=FIGURE if (k == 2 and sheet % 4 == 0) else None) for k in range(1, 6)]
     quiz += [fib(sheet, 6), fib(sheet, 7, tolerance=0.01), free(sheet, 8)]
     quiz += [mc(sheet, k, transfer=True, difficulty=3) for k in (9, 10)]
@@ -98,8 +86,7 @@ def standard(sheet):
 
 
 def choices(sheet, n, transfers=1, concept_ids=None):
-    """`n` questions, the last `transfers` of them transfer questions: multiple choice, except
-    that the second is a fill-in. `concept_ids` names the concept each question tests."""
+    """`n` multiple-choice questions, the second a fill-in instead, the last `transfers` of them transfer questions."""
     quiz = []
     for k in range(1, n + 1):
         cid = concept_ids[(k - 1) % len(concept_ids)] if concept_ids else None
@@ -216,7 +203,7 @@ def judgments_for(quiz, marks=None):
 
 
 def wrong(*numbers, **more):
-    """Marks: these question numbers wrong, as {"q3": "wrong", ...}; `how` gives another mark."""
+    """Marks for these question numbers: {"q3": "wrong", ...}; `how` gives another mark."""
     how = more.get("how", "wrong")
     return dict(("q%d" % number, how) for number in numbers)
 
@@ -227,11 +214,11 @@ class Learner(object):
     """How a simulated learner answers.
 
     skill        the chance of answering a question right on an ordinary concept
-    hard_share   the share of concepts this learner finds hard (chosen by the dice, per concept)
-    hard_skill   the chance of a right answer on a hard concept's first quiz; each later quiz on
-                 the same concept adds `gain` to it, up to `skill`
+    hard_share   the share of concepts this learner finds hard
+    hard_skill   the chance of a right answer on a hard concept's first quiz; each later quiz on it adds `gain`,
+                 up to `skill`
     retries      take the same-day retry a result offers
-    felt_every   say that a quiz felt hard on every so many review quizzes (0: never)
+    felt_every   say how a review felt after every so many of them (0: never)
     spice        add the rarer marks now and then (an override, a set-aside, a not-transfer)
     """
 
@@ -249,7 +236,7 @@ class Learner(object):
         return min(self.skill, self.hard_skill + self.gain * self.quizzes.get(cid, 0))
 
     def marks(self, tutor, cid, kind):
-        """Marks for the usual sheet of this kind, which will be the tutor's next sheet."""
+        """Marks for the tutor's next sheet, which must be the usual one for this kind."""
         count = KINDS[kind][0]
         chance = self.chance(tutor, cid)
         self.quizzes[cid] = self.quizzes.get(cid, 0) + 1
@@ -298,7 +285,7 @@ class Learner(object):
         return None
 
     def lesson(self, tutor):
-        """How the lesson went: the options of `lesson done`."""
+        """The options of Tutor.learn for how the lesson went."""
         roll = tutor.pick(self.name, "lesson", tutor.sheets) % 4
         if roll == 0:
             return {}

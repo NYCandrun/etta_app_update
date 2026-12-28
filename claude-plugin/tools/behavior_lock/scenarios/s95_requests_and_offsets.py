@@ -1,7 +1,5 @@
-"""Two rules that were moved to one home each in 1.15: a request leaves the list in the save
-of the quiz that met it, and an offset is not stored where a time zone decides the local day.
-Each is played in one folder and then through a replay, where another device's sitting is
-added on top of a newer record."""
+"""A request leaves the list in the save of the quiz that met it, and an offset is not stored where a time zone decides
+the local day: each in one folder, and through a replay on top of a newer record."""
 
 import json
 
@@ -12,12 +10,11 @@ from .s90_sync import linked, phone_for
 
 
 def asked(t):
-    """What the learner has asked to do next, as `next` lists it: [(concept, kind)]."""
+    """The requests `next` lists: [(concept, kind)]."""
     return [(item.get("id"), item.get("kind")) for item in t.ok("next").get("requests") or []]
 
 
 def event_types(t):
-    """The type of every event in the history of the current folder (history/YYYY-MM/<day>.jsonl)."""
     found = []
     for month in sorted(t.listdir(t.inside("history"))):
         for name in sorted(t.listdir(t.inside("history", month))):
@@ -42,20 +39,17 @@ def a_request_a_quiz_meets(t):
     t.ok("status")
     t.ok("session")
 
-    # A lesson was asked for, and the concept's first quiz is a test-out instead.
     t.day(1)
     t.ok("next", "alg_005")
     t.testout("alg_003")
     t.expect(asked(t) == [("alg_005", "lesson")], "the first quiz of a concept met the request for its lesson")
 
-    # A requested test-out that is failed has still been taken.
     t.day(2)
     t.ok("next", "alg_006", "--testout")
     t.testout("alg_006", marks=wrong(1, 2, 3, 4, 5, 6))
     t.expect(asked(t) == [("alg_005", "lesson")], "a failed test-out is not asked for again")
     t.ok("session")
 
-    # The lesson that was asked for is started: its request leaves in the lesson's own save.
     t.day(3)
     t.learn("alg_005")
     t.expect(asked(t) == [], "nothing is waiting")
@@ -107,7 +101,7 @@ def a_replayed_request_and_offset(t):
     t.expect(settings.get("tz") == "America/New_York", "the phone now holds the computer's time zone")
     t.expect(settings.get("utc_offset_minutes") != 120, "the replayed offset was not stored")
     t.expect(asked(t) == [], "a request is named to the learner, not put on the newer record's list")
-    t.ok("next", "alg_006")                                                 # the learner asks again
+    t.ok("next", "alg_006")
     t.ok("sync", "status")
     t.run("sync", "sitting-file")
     phone.closing()

@@ -1,37 +1,15 @@
 """A linked folder's sync state, kept in its .etta-sync/ folder, and the identity checks made
-before every save and every load.
+before every save and every load. Nothing here touches the store or writes outside .etta-sync/.
 
-The files, each (but out/plan.json) a JSON object that starts {"app": "Etta", "kind": ...,
-"format": 1}:
-
-  link.json     which shared record this folder belongs to, and this device (make_link lists
-                the fields). A folder without it is not linked.
-  base.json     the head this folder last loaded or confirmed (read_base lists the fields)
-  index.json    the size, modification time and SHA-256 of each carried file as it was at the
-                base, so that a save hashes only the files whose size or time changed
-  step.json     where `sync next` is (write_step lists the fields)
-  apply.json    present only while a load or a join is being moved into the folder: one that was
-                interrupted is "half applied" until `sync next` finishes the move
-
-and the places: out/ (the documents of the pending save, and out/plan.json, whose "plan" and
-"outcome" fields are this module's and the rest the save's), incoming/ (a loaded record not yet
-moved into place, or being compared before joining) and aside/<time>/ (a sitting set aside for
-replay).
-
-What must always hold:
-  - Nothing here touches the store or writes outside .etta-sync/, and nothing is removed through
-    a link that leads out of the Etta folder. Every write is atomic (store.write_raw).
-  - A record id is the hash of its learner's created_at, and link.json and every head are
-    refused unless theirs is: equal record ids mean the same learner.
-  - A save that landed is recorded in base.json first, then in index.json, and only then is out/
-    cleared. The index is trusted only when it is stamped with the base head (_index_matches). An
-    index that is not trusted makes every key with files count as changed, which costs time and
-    never loses a change.
-  - Keys marked not held are never reported as changed or gone, so a save leaves them alone.
-  - While apply.json exists, clear_incoming refuses and save_problems reports the load as
-    unfinished. A marker that cannot be read still counts as a load half applied.
-  - A pending save's outcome is "unknown" from the moment its plan is written until the base
-    head confirms it or a refusal is recorded.
+  link.json      which shared record this folder belongs to, and this device; a folder without it is
+                 not linked
+  base.json      the head this folder last loaded or confirmed
+  index.json     the size, modification time and SHA-256 of each carried file at the base
+  step.json      where `sync next` is
+  apply.json     only while a load or a join is being moved into the folder ("half applied")
+  out/           the documents of the pending save, and its plan.json
+  incoming/      a loaded record not yet moved into place, or being compared before joining
+  aside/<time>/  a sitting set aside for replay
 """
 
 import collections
@@ -48,7 +26,7 @@ from .errors import EttaError
 
 # --- names ------------------------------------------------------------------------------------
 
-STATE_FORMAT = 1                # the format of the files in .etta-sync/; a reader refuses a higher one
+STATE_FORMAT = 1
 
 KIND_LINK = "sync-link"
 KIND_BASE = "sync-base"
@@ -56,38 +34,38 @@ KIND_INDEX = "sync-index"
 KIND_STEP = "sync-step"
 KIND_APPLY = "sync-apply"
 
-APPLY_FILE = "apply.json"       # there only while a load or a join is being moved into place
+APPLY_FILE = "apply.json"
 APPLY_PATH = syncids.SYNC_DIR + "/" + APPLY_FILE
 
 # How a folder came to hold its base head.
-HOW_LOADED = "loaded"           # read from the store and applied to the folder
-HOW_SAVED = "saved"             # written to the store by this folder, and confirmed
+HOW_LOADED = "loaded"
+HOW_SAVED = "saved"
 HOWS = (HOW_LOADED, HOW_SAVED)
 
 # What `sync next` waits for after the step it printed.
 WAITS_SAVED = "saved"           # the file a read saved: sync next --saved <file>
 WAITS_WROTE = "wrote"           # the outcome of a write: --wrote, --refused or --lost
-WAITS_NEXT = "next"             # nothing but `sync next` again (after "say" or "wait")
-WAITS_NOTHING = "nothing"       # "ready": nothing more to do
+WAITS_NEXT = "next"
+WAITS_NOTHING = "nothing"
 WAITS = (WAITS_SAVED, WAITS_WROTE, WAITS_NEXT, WAITS_NOTHING)
 _WAITS_AFTER = {syncsteps.STEP_READ: WAITS_SAVED, syncsteps.STEP_WRITE: WAITS_WROTE,
                 syncsteps.STEP_WAIT: WAITS_NEXT, syncsteps.STEP_SAY: WAITS_NEXT,
                 syncsteps.STEP_READY: WAITS_NOTHING}
 
 # The outcome of the save in out/plan.json.
-OUTCOME_UNKNOWN = "unknown"     # it may or may not have reached the store
-OUTCOME_REFUSED = "refused"     # the store refused it, definitely
-OUTCOME_CONFIRMED = "confirmed"     # the base head is its head, or names it in a chain
-PLAN_ID_FIELD = "plan"          # the fields of out/plan.json this module reads and writes;
-PLAN_OUTCOME_FIELD = "outcome"  # the rest belongs to the save
+OUTCOME_UNKNOWN = "unknown"
+OUTCOME_REFUSED = "refused"
+OUTCOME_CONFIRMED = "confirmed"
+PLAN_ID_FIELD = "plan"
+PLAN_OUTCOME_FIELD = "outcome"
 
-DEVICE_ID_PREFIX = "d"          # a device id is "d" and random lowercase letters and digits ...
-DEVICE_ID_RANDOM_CHARS = 9      # ... this many
+DEVICE_ID_PREFIX = "d"
+DEVICE_ID_RANDOM_CHARS = 9
 
 RECORDS_DIR = "etta-records"    # a chat's working copies: <sandbox working folder>/etta-records/<record id>
-NEW_COPY_NAME = "new"           # <sandbox working folder>/etta-records/new: a new learner's copy
+NEW_COPY_NAME = "new"           # a new learner's copy
 
-PARTIAL_SUFFIX = ".partial"     # a set-aside folder being written (replayaside.py writes "<name>.partial")
+PARTIAL_SUFFIX = ".partial"     # replayaside.py writes a set-aside folder as "<name>.partial" first
 
 _OUT_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -157,8 +135,8 @@ def aside_root(home):
 
 
 def new_aside_dir(home, now=None):
-    """The path for a new set-aside sitting, .etta-sync/aside/<time>, not yet created. <time> is in UTC
-    without colons, which some file systems refuse."""
+    """The path for a new set-aside sitting, not yet created. The time in it has no colons, which some
+    file systems refuse."""
     stamp = (now or clock.now()).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     root = aside_root(home)
     number = 1
@@ -171,12 +149,10 @@ def new_aside_dir(home, now=None):
 
 
 def aside_dirs(home, strict=False):
-    """The set-aside sittings, oldest first, as absolute paths. A folder still being written (its name
-    ends in ".partial") is left out.
+    """The set-aside sittings, oldest first, as absolute paths, without those still being written.
 
-    An aside/ that cannot be listed counts as holding no sittings, unless `strict`, which raises
-    E_BAD_FILE. That is for a caller about to remove .etta-sync/ (`sync unlink`): a sitting it could
-    not see may be the only copy of some work."""
+    An aside/ that cannot be listed counts as empty, unless `strict`, which raises E_BAD_FILE: for a
+    caller about to remove .etta-sync/, a sitting it could not see may be the only copy of some work."""
     root = aside_root(home)
     try:
         names = os.listdir(root)
@@ -199,7 +175,6 @@ def _aside_unreadable(root, exc):
 
 
 def _aside_order(name):
-    """By the time in the name, then by the number added to it; names of any other shape come last."""
     match = _ASIDE_NAME.fullmatch(name)
     if match is None:
         return (1, name, 0)
@@ -304,7 +279,7 @@ def _capital(text):
 
 
 def _read_state_file(home, name, kind, rel=None, damaged_as_missing=False):
-    """The checked envelope of one sync file, or None when it is missing (or damaged, when
+    """The checked contents of one sync file, or None when it is missing (or damaged, when
     `damaged_as_missing`). Damage raises E_BAD_FILE; a newer format E_SYNC_NEWER_FORMAT."""
     status, value = _read_json(home, rel or _rel(name))
     if status == "missing":
@@ -353,8 +328,8 @@ def new_device_id(rng=None):
 
 
 def make_link(slug, learner, label, now=None, device=None, call_limit=None):
-    """A new link.json. `label` says what kind of device this is, in words (sync.LABELS); `call_limit` is a
-    per-call limit learned from a refusal ({"documents": n, "bytes": n}, either or both), or None."""
+    """A new link.json. `label` says what kind of device this is (sync.LABELS); `call_limit` is a per-call
+    limit learned from a refusal ({"documents": n, "bytes": n}, either or both), or None."""
     _check_slug(slug)
     created_at, name = _checked_learner(learner)
     if not _is_text(label) or label != label.strip():
@@ -428,9 +403,7 @@ def _link_problem(link):
 
 
 def read_link(home):
-    """This folder's link.json, checked, or None when the folder is not linked. A damaged file raises
-    E_BAD_FILE, one written by a newer Etta E_SYNC_NEWER_FORMAT. Fields this version does not know
-    are kept."""
+    """This folder's link.json, checked, or None when the folder is not linked."""
     link = _read_state_file(home, syncids.LINK_FILE, KIND_LINK)
     if link is None:
         return None
@@ -455,9 +428,8 @@ def not_linked(home):
 
 
 def write_link(home, link, state=None, replace=False):
-    """Write link.json, linking this folder, which must be an Etta home (E_NO_HOME). Refused with
-    E_SYNC_WRONG_RECORD when `state` is given and is another learner's, and when the folder is
-    already linked to a different record, unless `replace`."""
+    """Write link.json. `state`, when given, must be this learner's; `replace` allows a folder already
+    linked to another record."""
     if not isinstance(link, dict):
         raise ValueError("a link is the dict make_link returns, not %r" % (link,))
     link = dict(link)
@@ -487,8 +459,7 @@ def write_link(home, link, state=None, replace=False):
 
 
 def update_link(home, changes):
-    """Change fields of link.json other than its identity. In `changes`, None removes a field this module
-    does not know."""
+    """Change fields of link.json other than its identity. None removes a field this module does not know."""
     if not isinstance(changes, dict):
         raise ValueError("changes to a link are a dict, not %r" % (changes,))
     fixed = [name for name in changes if name in ("app", "kind", "format", "slug", "rec", "learner", "device",
@@ -515,13 +486,13 @@ def set_call_limit(home, limit):
     return update_link(home, {"call_limit": limit})
 
 
-TOLD_LEFT_OUT = "told_left_out"     # link.json: the files kept on this device only the learner was told of
+TOLD_LEFT_OUT = "told_left_out"     # link.json: the files kept on this device only that the learner was told of
 
 
 def left_out_to_tell(home, left_out, mark=True):
-    """Of scan's "left_out" and "name_left", the files the learner has not been told about yet: the tutor
-    tells them once. With `mark`, link.json remembers them as told, and forgets files no longer kept
-    back, so that a file kept back again later is told again."""
+    """Of scan's "left_out" and "name_left", the files the learner has not been told about yet. With
+    `mark`, link.json remembers them as told, and forgets files no longer kept back, so that a file
+    kept back again later is told again."""
     if not isinstance(left_out, list) or not all(isinstance(item, dict) and _is_text(item.get("path"))
                                                  for item in left_out):
         raise ValueError("the files kept on this device only are scan's \"left_out\" list")
@@ -538,16 +509,11 @@ def left_out_to_tell(home, left_out, mark=True):
 # --- base.json ---------------------------------------------------------------------------------------
 
 def read_base(home, damaged_as_missing=False):
-    """This folder's base.json, checked, or None when there is none (the folder has not yet loaded or
-    saved a head):
-      "head":     the head this folder holds
-      "version":  the head document's version in the store
+    """This folder's base.json, checked, or None when there is none (nothing loaded or saved yet):
+      "head", "version": the head this folder holds, and that document's version in the store
       "how", "at": how the folder came to hold it (HOWS), and when
       "chain":    the heads this folder last loaded or saved, newest first
-      "not_held": the keys whose part failed its check on load, so that they are not held here
-
-    A damaged file raises E_BAD_FILE, unless `damaged_as_missing`; a head that is no longer sound
-    counts as damage. One written by a newer Etta raises E_SYNC_NEWER_FORMAT."""
+      "not_held": the keys whose part failed its check on load, so that they are not held here"""
     base = _read_state_file(home, syncids.BASE_FILE, KIND_BASE, damaged_as_missing=damaged_as_missing)
     if base is None:
         return None
@@ -560,8 +526,8 @@ def read_base(home, damaged_as_missing=False):
 
 
 def _base_problem(base):
-    """What is wrong with a base.json, in words, or None. As it checks, it puts the checked forms of the
-    head, the version and the keys not held back into `base`. A head in a newer format raises."""
+    """What is wrong with a base.json, in words, or None. The checked forms of the head, the version and
+    the keys not held are put back into `base`. A head in a newer format raises."""
     if not syncids.is_record_id(base.get("rec")):
         return "its record id is missing or not a record id"
     try:
@@ -591,11 +557,8 @@ def _base_problem(base):
 
 
 def write_base(home, head, version, how, now=None, not_held=None):
-    """Record the head this folder now holds. Write it before index.json (update_index).
-
-    `not_held` lists the keys whose part failed its check on this load; None keeps the keys already
-    marked that the new head still names. The core is never marked: a failed core falls back to a
-    kept core instead."""
+    """Record the head this folder now holds. `not_held` lists the keys whose part failed its check on this
+    load; None keeps the keys already marked that the new head still names."""
     link = require_link(home)
     checked = check_head(head, link["rec"], link["learner"]["created_at"])
     version = _whole(version)
@@ -635,8 +598,7 @@ def _checked_not_held(keys, head):
 
 
 def set_not_held(home, keys):
-    """Mark exactly these keys as not held here. An empty list clears the mark, as after `sync verify`
-    repairs a part."""
+    """Mark exactly these keys as not held here; an empty list clears the mark."""
     base = read_base(home)
     if base is None:
         raise ValueError("a folder that holds no head has no parts to mark")
@@ -648,8 +610,6 @@ def set_not_held(home, keys):
 # --- index.json ------------------------------------------------------------------------------------------
 
 def read_index(home, damaged_as_missing=False):
-    """This folder's index.json, or None when there is none. A damaged file raises E_BAD_FILE unless
-    `damaged_as_missing`."""
     index = _read_state_file(home, syncids.INDEX_FILE, KIND_INDEX, damaged_as_missing=damaged_as_missing)
     if index is None:
         return None
@@ -662,8 +622,8 @@ def read_index(home, damaged_as_missing=False):
 
 
 def _index_problem(index):
-    """What is wrong with an index.json, in words, or None. As it checks, it puts the cleaned entries back
-    into `index`, leaving out paths no longer carried."""
+    """What is wrong with an index.json, in words, or None. The cleaned entries are put back into `index`,
+    without paths no longer carried."""
     if not syncids.is_record_id(index.get("rec")) or _whole(index.get("gen")) is None \
             or not _is_text(index.get("plan")):
         return "it does not name the head it describes"
@@ -704,16 +664,13 @@ def _mtime_text(value):
 
 
 def update_index(home, files_by_key, gone=(), whole=False):
-    """Record the carried files as they are at the base, after a save was confirmed or a load applied.
+    """Record the carried files as they are at the base. `files_by_key` maps each key saved or loaded to
+    its files, which replace every entry of that key: for a save, the index the pack wrote
+    (stream["index"]), so that a file changed after it was packed still counts as changed. Keys in
+    `gone` lose their entries. With `whole`, the index holds exactly the files given.
 
-    `files_by_key` maps each key that was saved or loaded to its files, which replace every entry of
-    that key: for a save, exactly the index the pack wrote (stream["index"]), so that a file changed
-    after it was packed still counts as changed. Keys in `gone` lose their entries. With `whole`,
-    the index holds exactly the files given.
-
-    base.json must already hold the head the files belong to, since the index is stamped with it. A
-    crash between the two writes then leaves an index that describes an older base, which the next
-    scan does not trust, so nothing is missed."""
+    base.json must already hold the head the files belong to: a crash between the two writes then
+    leaves an index of an older base, which the next scan does not trust."""
     base = read_base(home)
     if base is None:
         raise ValueError("write base.json before index.json: the index describes the files at the base head")
@@ -751,24 +708,20 @@ def update_index(home, files_by_key, gone=(), whole=False):
 def scan(home, base=_UNSET, index=_UNSET):
     """Compare the folder's carried files with index.json, hashing only the files whose size or
     modification time differ from it. `base` and `index` are read from the folder unless given (None
-    for none); a damaged one counts as missing. Returns, among others:
+    for none). Returns, among others:
       "parts":    {key: files}: every carried file, by part key
       "changed":  keys to pack again: those whose files differ from the base, or that the base head
                   lacks
-      "gone":     keys the base head names whose files are all gone (to drop from the head)
+      "gone":     keys the base head names whose files are all gone
       "files":    the paths behind "changed". "touched" means only the modification time differs;
                   the record keeps times exactly, so it still counts
       "trusted":  whether the index describes the base head. When it does not ("why_not"), every key
-                  with files counts as changed: a save then packs them all, and the pack leaves out
-                  those whose stream matches the base head's part
+                  with files counts as changed; the pack leaves out those that match the head's part
       "not_held": keys base.json marks as not held; never in "changed" or "gone"
       "held_back": the keys not held whose files here differ from this folder's last load or save:
-                  work no save carries, which `sync status` reports
+                  work no save carries
       "left_out": files kept on this device only (partkeys.carried_files)
-      "name_left": files and folders kept on this device because their name cannot be carried
-
-    A head holding the reserved "loose" part makes every key count as changed and "loose" gone, so
-    the folder that applied it folds it in at its next save."""
+      "name_left": files and folders kept on this device because their name cannot be carried"""
     home = _checked_home(home)
     if base is _UNSET:
         base = read_base(home, damaged_as_missing=True)
@@ -778,8 +731,6 @@ def scan(home, base=_UNSET, index=_UNSET):
     head_parts = set(base["head"]["parts"]) if base else set()
     not_held = set(base.get(syncids.BASE_NOT_HELD, [])) if base else set()
     trusted, why_not = _index_matches(index, base)
-    # Any index, trusted or not, can spare hashing a file whose size and time still match; only a
-    # trusted one tells what changed.
     known = index["files"] if index else {}
     baseline = known if trusted else None
     seen = _scan_files(home, walk["parts"], known, baseline)
@@ -802,8 +753,8 @@ def scan(home, base=_UNSET, index=_UNSET):
 _Seen = collections.namedtuple("_Seen", (
     "parts",            # {key: [{"path", "size", "mtime_ns", "sha256"}]}, as scan returns it
     "status",           # {"new", "changed", "touched", "removed"}: paths that differ from the baseline
-    "hashed",           # how many files had to be hashed
-    "hashed_bytes",     # and how many bytes that was
+    "hashed",
+    "hashed_bytes",
 ))
 
 
@@ -823,7 +774,7 @@ def _scan_files(home, walked, known, baseline):
             else:
                 sha = _file_sha256(home, path)
                 if sha is None:
-                    continue            # removed while the folder was being read: it is not there
+                    continue            # removed while the folder was being read
                 hashed += 1
                 hashed_bytes += size
             parts.setdefault(key, []).append({"path": path, "size": size, "mtime_ns": mtime, "sha256": sha})
@@ -881,8 +832,7 @@ def _file_sha256(home, relpath):
 # --- step.json ---------------------------------------------------------------------------------------------
 
 def write_step(home, printed, surface=None, began=None, data=None, waits_for=None, now=None):
-    """Record the step `sync next` just printed. `waits_for` (one of WAITS) is worked out from the step
-    unless given; `began` is when this sitting began; `data` is anything else the steps keep, as JSON
+    """Record the step `sync next` just printed. `data` is anything else the steps keep, as JSON
     (sync.JOB). The folder need not be linked yet (a new working copy, say)."""
     if not isinstance(printed, dict) or printed.get("step") not in _WAITS_AFTER:
         raise ValueError("a printed step is a dict whose step is one of %s, not %r"
@@ -932,8 +882,7 @@ def clear_step(home):
 # --- out/: the pending save ---------------------------------------------------------------------------------
 
 def write_out_file(home, name, content):
-    """Write one document of the pending save into out/. Returns its absolute path, which a write step
-    names as from_file."""
+    """Write one document of the pending save into out/, and return its absolute path."""
     _checked_out_name(name)
     if name == syncids.PLAN_FILE:
         raise ValueError("out/plan.json is written with write_plan")
@@ -946,9 +895,8 @@ def write_out_file(home, name, content):
 
 
 def write_plan(home, plan):
-    """Write out/plan.json, the plan of the save about to be printed. Its outcome is set to "unknown": once
-    its write step can be printed, nobody knows whether the write was made until the store's head
-    says so."""
+    """Write out/plan.json, always with the outcome "unknown": once its write step can be printed, the
+    write may have been made."""
     if not isinstance(plan, dict) or not _is_text(plan.get(PLAN_ID_FIELD)):
         raise ValueError("a plan is a dict whose \"plan\" is the plan id, not %r" % (plan,))
     plan = dict(plan)
@@ -974,9 +922,8 @@ def read_plan(home, damaged_as_missing=False):
 
 
 def mark_plan_refused(home, reason, now=None):
-    """Record that the store definitely refused the pending save, so that a new plan may be made. The
-    plan's documents stay in out/ until the next plan replaces them or clear_out removes them, so
-    its slots can be dropped from the head's "free" list."""
+    """Record that the pending save will not land, so that a new plan may be made. The plan stays in
+    out/, for the next one to go by."""
     plan = read_plan(home)
     if plan is None:
         raise ValueError("there is no pending save to mark")
@@ -990,10 +937,9 @@ def mark_plan_refused(home, reason, now=None):
 
 
 def plan_outcome(home, base=_UNSET):
-    """The outcome of the save in out/: None when there is none; "confirmed" when the base head is its
-    head or names its plan in either chain (the store's last heads, or this folder's own);
-    "refused" when mark_plan_refused recorded a refusal; otherwise "unknown", which includes a
-    plan.json that cannot be read."""
+    """The outcome of the save in out/, or None when there is none. "confirmed": the base head is its head
+    or names its plan in either chain (the store's last heads, or this folder's own). A plan.json that
+    cannot be read is "unknown"."""
     plan = read_plan(home, damaged_as_missing=True)
     if plan is None:
         return OUTCOME_UNKNOWN if os.path.lexists(plan_file(home)) else None
@@ -1010,8 +956,7 @@ def plan_outcome(home, base=_UNSET):
 
 def clear_out(home, keep_page=True):
     """Remove the pending save's files from out/, and return their relative paths. The save must be settled
-    first: its head recorded in base.json and index.json, its refusal recorded, or, when plan.json
-    cannot be read, the store's head read again. The page `sync page` wrote stays with `keep_page`."""
+    first. The page `sync page` wrote stays with `keep_page`."""
     removed = []
     root = out_dir(home)
     _check_not_a_link(home, root)
@@ -1043,10 +988,9 @@ def clear_out(home, keep_page=True):
 # --- incoming/ and the half-applied load --------------------------------------------------------------------
 
 def begin_apply(home, details, now=None):
-    """Mark the start of moving a checked load into the folder. Until end_apply, the load is half applied:
-    saves are refused (E_SYNC_LOAD_UNFINISHED) and `sync next` finishes the move first. `details` is
-    what finishing needs, as JSON: a load names its moves.json and the head it applies; a join keeps
-    its job under "join"."""
+    """Mark the start of moving a checked load into the folder. Until end_apply, saves are refused
+    (E_SYNC_LOAD_UNFINISHED) and `sync next` finishes the move first. `details` is what finishing
+    needs, as JSON."""
     if not isinstance(details, dict):
         raise ValueError("what finishing a load needs is a dict, not %r" % (details,))
     marker = _envelope(KIND_APPLY)
@@ -1056,8 +1000,8 @@ def begin_apply(home, details, now=None):
 
 
 def apply_pending(home):
-    """The marker of a half-applied load, or None. A marker that cannot be read still means a load was half
-    applied: it comes back with "details" None and "damaged" saying why."""
+    """The marker of a half-applied load, or None. A marker that cannot be read still counts: it comes back
+    with "details" None and "damaged" saying why."""
     status, value = _read_json(home, APPLY_PATH)
     if status == "missing":
         return None
@@ -1073,13 +1017,13 @@ def apply_pending(home):
 
 def end_apply(home):
     """Remove the marker: only once the load is wholly in place (files, base.json and index.json), or when
-    it is given up because nothing was moved or what finishing it needs is gone."""
+    it is given up."""
     return store.remove_raw(_checked_home(home), APPLY_PATH)
 
 
 def clear_incoming(home):
-    """Remove incoming/. Refused while a load is half applied, since finishing it needs those files.
-    Returns True when there was something to remove."""
+    """Remove incoming/, and return whether there was one. Refused while a load is half applied, since
+    finishing it needs those files."""
     pending = apply_pending(home)
     if pending is not None:
         raise load_unfinished(pending)
@@ -1091,8 +1035,7 @@ def clear_incoming(home):
 
 
 def remove_sync_state(home):
-    """Remove the whole .etta-sync/ folder. Set-aside sittings go with it: decide about those first.
-    Returns True when there was something to remove."""
+    """Remove the whole .etta-sync/ folder, set-aside sittings included, and return whether there was one."""
     path = sync_dir(home)
     if not os.path.lexists(path):
         return False
@@ -1107,8 +1050,7 @@ def remove_sync_state(home):
 
 
 def _check_not_a_link(home, path):
-    """Refuse to work through a link: .etta-sync/ and the folder at `path` must be ordinary folders inside
-    the Etta folder."""
+    """Refuse to work through a link: .etta-sync/ and `path` must be ordinary folders inside the Etta folder."""
     sync = sync_dir(home)
     real_home, real_sync = os.path.realpath(home), os.path.realpath(sync)
     if os.path.islink(sync) or os.path.commonpath([real_home, real_sync]) != real_home or real_sync == real_home:
@@ -1147,15 +1089,12 @@ def _remove_tree(home, path):
 # --- the checks before a save and a load ----------------------------------------------------------
 
 def check_head(head_data, rec, created_at, path=None):
-    """Check a head read from the store against the record this folder belongs to, and return it as
-    syncpack.read_head does. `path`, when given, is where it was read from.
+    """Check a head read from the store (at `path`, when given) against the record this folder belongs to,
+    and return it as syncpack.read_head does.
 
-    - A head of another record or learner raises E_SYNC_WRONG_RECORD.
-    - A head in a format this engine does not read raises E_SYNC_NEWER_FORMAT, unless it plainly
-      names another record or learner, which is said first: updating would not help.
-    - A head whose learner data was last saved in a data format older than this engine reads raises
-      E_OLDER_SCHEMA, before any part of the record is read into the folder.
-    - Any other fault raises E_SYNC_DAMAGED (syncpack.Damaged)."""
+    Raises E_SYNC_WRONG_RECORD for a head of another record or learner, and does so before
+    E_SYNC_NEWER_FORMAT, since updating would not help; E_OLDER_SCHEMA for a data format this engine
+    no longer reads; and syncpack.Damaged for any other fault."""
     if not syncids.is_record_id(rec):
         raise ValueError("%r is not a record id" % (rec,))
     if not _is_text(created_at):
@@ -1182,16 +1121,14 @@ def check_head(head_data, rec, created_at, path=None):
 
 
 def check_before_load(home, head_data, path=None):
-    """check_head for a linked folder, against its link.json. A folder not linked yet is checked with
-    check_head, against the record and learner chosen."""
+    """check_head for a linked folder, against its link.json."""
     link = require_link(home)
     return check_head(head_data, link["rec"], link["learner"]["created_at"], path=path)
 
 
 def save_problems(home, state=None, paths=()):
-    """What stops a save from this folder now, as EttaErrors in the order to deal with them; an empty list
-    when a save may go ahead. `paths` are the store documents the save will write: each must belong
-    to this folder's record. `state` is read from the folder when not given."""
+    """What stops a save from this folder now, as EttaErrors in the order to deal with them. `paths` are the
+    store documents the save will write: each must belong to this folder's record."""
     problems = []
     try:
         link = require_link(home)

@@ -1,15 +1,8 @@
-"""Real questions for the starting folders whose quizzes a learner or the tutor will see.
-
-The behavior lock's own questions ("which of the four choices is right?") are enough for a
-quiz answered all right, since nothing of it is shown again. Where a scenario opens on a quiz
-in progress, a dispute or a stored mistake, the question has to be a real one, so it is
-written here. Every list is in the engine's quiz format.
-"""
+"""Questions for the starting folders whose quizzes a learner or the tutor will see, in the engine's quiz format."""
 
 
 def _choice(prompt, right, wrong, why, transfer=False):
-    """A multiple-choice question. `right` is (letter, text); `wrong` is [(letter, text,
-    misconception or None)]."""
+    """`right` is (letter, text); `wrong` is [(letter, text, misconception or None)]."""
     options = [{"id": right[0], "text": right[1], "isCorrect": True}]
     for letter, text, misconception in wrong:
         option = {"id": letter, "text": text, "isCorrect": False}
@@ -22,7 +15,7 @@ def _choice(prompt, right, wrong, why, transfer=False):
 
 
 def _number(prompt, key, why, slip=None, transfer=False):
-    """A fill-in question with one number for its answer. `slip` is (answer, misconception)."""
+    """`slip` is (a common wrong answer, its misconception)."""
     question = {"type": "fill_in_blank", "prompt": prompt, "blanks": [key], "explanation": why,
                 "difficulty": 2, "is_transfer": transfer}
     if slip:
@@ -37,7 +30,6 @@ SKIPS_INNER = "ignores_innermost_grouping_symbols_first"
 
 
 def order_of_operations_open():
-    """A review quiz on Order of Operations, every key right: the quiz left open."""
     return [
         _choice("Evaluate $20 - 8 \\div 4 \\times 2$.", ("c", "$16$"),
                 [("a", "$6$", LEFT_TO_RIGHT), ("b", "$19$", MULTIPLIES_FIRST), ("d", "$12$", None)],
@@ -60,8 +52,7 @@ def order_of_operations_open():
 
 
 def order_of_operations_wrong_key():
-    """A review quiz on Order of Operations in which the key of question 3 is wrong: 48 / 4 / 2 + 3
-    is 9, and the key says 27. Every other key is right."""
+    """The key of question 3 is wrong on purpose: 48 / 4 / 2 + 3 is 9, and the key says 27."""
     return [
         _choice("Evaluate $18 - 6 \\div 3 \\times 2$.", ("b", "$14$"),
                 [("a", "$8$", LEFT_TO_RIGHT), ("c", "$17$", MULTIPLIES_FIRST), ("d", "$10$", None)],
@@ -83,7 +74,6 @@ def order_of_operations_wrong_key():
 
 
 def order_of_operations_review():
-    """Another review quiz on the same concept, for a mistake made weeks ago (question 1)."""
     return [
         _choice("Evaluate $30 - 12 \\div 6 \\times 2$.", ("a", "$26$"),
                 [("b", "$6$", LEFT_TO_RIGHT), ("c", "$29$", MULTIPLIES_FIRST), ("d", "$22$", None)],

@@ -1,12 +1,7 @@
 """What counts as British English, and where a piece of text has any.
 
-The engine uses this module to refuse a quiz the tutor wrote with British spelling, wording or
-day-first dates in it. HOUSE_STYLE and HOUSE_WORDING are for Etta's own files; no command
-uses them.
-
-A rule belongs here only if it can never fire on correct American mathematics or physics, because
-the engine acts on it without reading the sentence. Wording that depends on its context is left to
-the tutor.
+The engine refuses a quiz with any in it, so a rule belongs here only if it can never fire on correct
+American mathematics or physics. HOUSE_STYLE and HOUSE_WORDING are for Etta's own files only.
 """
 
 import re
@@ -17,9 +12,8 @@ ALLOWED = ("labelledby", "mathsf", "mathscr", "square kilometre array",
            "theory of colours")
 
 # (British pattern, the American form). Matched without regard to case, anywhere in a word, so a
-# pattern must be one that no American word holds: "diall" is inside "radially", and "maths" inside
-# "polymaths". Lower case only (?-i:...) where the word is also part of a name, as in "Sydney
-# Harbour".
+# pattern must be one that no American word holds: "diall" is inside "radially". Lower case only
+# (?-i:...) where the word is also part of a name, as in "Sydney Harbour".
 SPELLING = [
     (r"(?-i:catalogue)", "catalog"),
     # Not before "s": "analyses" and "paralyses" are American plurals.
@@ -27,7 +21,7 @@ SPELLING = [
     (r"catalys(?=e(?!s)|ing)", "catalyz"),
     (r"behaviour", "behavior"), (r"neighbour", "neighbor"), (r"colour", "color"),
     (r"favour", "favor"), (r"honour", "honor"), (r"(?-i:labour)", "labor"), (r"humour", "humor"),
-    # "vapourise" is British twice over: the advice is "vaporize", not "vaporise".
+    # The advice for "vapourise" is "vaporize", not "vaporise".
     (r"vapouris(?=e|ed|es|ing|ation|ations|er|ers)", "vaporiz"), (r"vapour(?!is)", "vapor"),
     (r"rigour", "rigor"), (r"flavour", "flavor"), (r"rumour", "rumor"),
     (r"(?-i:harbour)", "harbor"), (r"(?-i:armour)", "armor"), (r"odour", "odor"),
@@ -43,7 +37,6 @@ SPELLING = [
     (r"(?-i:theatre)", "theater"), (r"(?<![a-z])fibre(?=s?(?![a-z]))", "fiber"), (r"calibre", "caliber"),
     (r"(?-i:defence)", "defense"), (r"offence", "offense"), (r"licence", "license"),
     (r"enrol(?!l)", "enroll"), (r"fulfil(?!l)", "fulfill"), (r"skilful", "skillful"),
-    # At the start of a word or after a shade ("darkgrey"), and not "greyhound" or "greylag".
     (r"(?<![a-z])(?-i:((?:dark|light|slate|dim)*)grey)(?!hound|lag)", r"\1gray"),
     (r"judgement", "judgment"), (r"acknowledgement", "acknowledgment"),
     (r"learnt", "learned"), (r"misspelt", "misspelled"), (r"dreamt", "dreamed"),
@@ -77,8 +70,7 @@ SPELLING = [
     (r"mediaeval", "medieval"), (r"anaemi", "anemi"), (r"paediatric", "pediatric"),
 ]
 
-# Correct American as well ("work backwards"), so a quiz is never refused for one; Etta's own files
-# keep the other form.
+# Correct American as well ("work backwards"), so a quiz is never refused for one.
 HOUSE_STYLE = [
     (r"analogue", "analog"),
     (r"afterwards", "afterward"), (r"backwards", "backward"), (r"towards", "toward"),
@@ -91,26 +83,15 @@ HOUSE_WORDING = [
     (r"working on paper( is| was)? welcome", "work on paper"),
 ]
 
-# Words that count in lower case only above. At the start of a sentence or a heading ("Centre of
-# mass") the British spelling still counts when a lower-case word follows, which a name's next word
-# is not ("Centre Pompidou").
+# Words that count in lower case only above. At the start of a sentence they count when a lower-case
+# word follows: "Centre of mass", not "Centre Pompidou".
 SENTENCE_START = {"Centre": "Center", "Theatre": "Theater", "Labour": "Labor",
                   "Programme": "Program", "Sulphur": "Sulfur", "Catalogue": "Catalog",
                   "Defence": "Defense"}
 
-# (British wording, the American wording). Matched as whole words, without regard to case.
-# Left out on purpose, because each is also correct American mathematics, physics or plain usage:
-# "in brackets" (square brackets), "trapezium" (a different shape in American usage, and a star
-# cluster), "a full stop", "straight away from", "carried on", "A level curve", "the working
-# fluid", "autumn", "timetable", "fortnight", "holidays", "in future lessons", "different to an
-# observer", "shall I", "one-off", "revise for", "queue up", and "work" or a "question" being
-# "marked" (a diagram marks work W, and a question can be marked with a star).
-#
-# Several phrases are British only in some sentences, so each counts only with what follows it.
 # "Show your working." is British; "her working for 6 hours" is not.
 _AFTER_WORKING = r"(?= (to|is|was|shows?|here|below|above|so|if)\b|[.,;:!?)]|$)"
-# The same noun without "your" counts only where a clause ends or one of a few plain words follows:
-# "show working pressures" and "a full working day" have a noun after them.
+# Not "show working pressures" or "a full working day".
 _WORK_SHOWN = r"(?= (included|shown)\b|[.,;:!?)]|$)"
 _CLAUSE_END = r"(?=[.,;:!?)]|$)"
 # "Full marks for a correct setup" gives credit; "the half marks on the ruler" are marks.
@@ -118,6 +99,9 @@ _AFTER_MARKS = r"(?= (for|if|when|on (questions?|problems?|parts?))\b|[.,;:!?)]|
 # "Answers are marked against the rubric" is grading; "the answers are marked A through D" is not.
 _HOW_MARKED = r"against|out of|automatically|by hand"
 _BE = r"(get|gets|is|are|was|were|will be|be)"
+# (British wording, the American wording). Matched as whole words, without regard to case.
+# Left out because also correct American: "in brackets", "trapezium", "a full stop", "autumn", "timetable",
+# "holidays", "in future lessons", "revise for", and "work" or a "question" being "marked".
 WORDING = [
     (r"pass mark", "passing score"), (r"pass marks" + _AFTER_MARKS, "passing score"),
     (r"part marks" + _AFTER_MARKS, "partial credit"), (r"half marks" + _AFTER_MARKS, "half credit"),
@@ -149,7 +133,7 @@ WORDING = [
     (r"(my|your|their|his|her) (own )?working" + _AFTER_WORKING, "my work, your work"),
     (r"(quiz|quizzes) %s marked(?= (%s|when|once|after|before)\b|[.,;:!?)]|$)" % (_BE, _HOW_MARKED), "graded"),
     (r"(answers?|tests?) %s marked(?= (%s)\b)" % (_BE, _HOW_MARKED), "graded"),
-    # Grading is what is done to a quiz or to a written answer; "to mark the test point" is not.
+    # Not "to mark the test point".
     (r"(I|we|I'll|we'll|to) mark (a|an|the|your|each|every) "
      r"((written |free[- ]response )(answers?|quiz|quizzes|tests?)|quiz|quizzes)"
      r"(?! (wrong|right|as|correct|incorrect|with|done|complete)\b)", "grade"),
@@ -158,8 +142,7 @@ WORDING = [
 MONTHS = ("January|February|March|April|May|June|July|August|September|October|November|December"
           "|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec")
 # "21 December" and "21st of December". "The 4th of July" is the holiday. A plain number before a
-# month is a date only when what follows says so: "In week 3 April sold 12 cars" has a count and a
-# name, and "Dec +41" is a declination.
+# month is a date only when what follows says so: not in "In week 3 April sold 12 cars".
 DAY_FIRST = re.compile(
     r"\b(?!4th of July\b)\d{1,2}(?:st|nd|rd|th) (?:of )?(?:%(months)s)\b"
     r"|\b\d{1,2} (?:%(months)s)\b"
@@ -217,9 +200,8 @@ def _word_around(line, match):
 
 
 def american_forms(texts, limit=4):
-    """What to write instead, for up to `limit` distinct problems in the texts of a quiz. Only the
-    American forms are given: a reply that repeated the British words would put them in front of the
-    tutor a second time."""
+    """What to write instead, for up to `limit` distinct problems. The British words are left out, so as not
+    to put them in front of the tutor again."""
     use = []
     for text in texts:
         if not isinstance(text, str):

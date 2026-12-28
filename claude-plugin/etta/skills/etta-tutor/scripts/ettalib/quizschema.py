@@ -1,20 +1,7 @@
-"""Validates a quiz the tutor has written, before the learner sees it.
+"""Validates and repairs a quiz the tutor has written, before the learner sees it.
 
-What has an obvious fix is repaired and the rest is refused; a question is never dropped or zeroed in
-silence. `validate` returns the questions in their canonical form (typed.Question), answer key included:
-the form that is sealed, graded and stored. `redact` is the only view of them a learner may be shown, and
-nothing of the key may pass it. The fingerprints let the quiz flow refuse a question the learner has
-already seen answered.
-
-Rules that must hold:
-- Every problem of a quiz is reported in one E_BAD_QUIZ, so that it can be fixed in one pass.
-- A problem stops the quiz. A warning does not stop it here, but quizflow.new holds the quiz back until
-  the warnings are accepted (E_QUIZ_WARNINGS).
-- A key that is not known is reported by name, because a misspelled "tolerance" would otherwise be lost.
-- A check added after quizzes were already recorded refuses only a new quiz. For a recorded quiz brought
-  in again (`repeats_refused` False) it is a warning, so that a quiz an earlier engine accepted can still
-  be carried.
-- Nothing here reads or writes a file, or changes the object it was given.
+`validate` returns the questions in the form that is sealed, graded and stored, answer key included. The learner may
+be shown only what `redact` gives. Every problem of a quiz is reported at once, so that it can be fixed in one pass.
 """
 
 import collections
@@ -33,25 +20,18 @@ QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
 FREE_TEXT_ALIASES = ("short_answer", "open_ended", "essay")  # repaired to free_response
 DEFAULT_RUBRIC = "Grade for correctness and completeness."
 KINDS_NEEDING_TRANSFER = ("standard", "review", "testout")
-# How many transfer questions the plan asks for (constants.QUIZ_MIX holds the same numbers). Fewer is
-# only a warning; none at all is refused.
+# Transfer questions the plan asks for; constants.QUIZ_MIX holds the same numbers.
 USUAL_TRANSFER = {"standard": 2, "testout": 2}
-# With this many multiple-choice questions, a right option always in one place is a pattern a learner can
-# answer by.
+# With this many multiple-choice questions, a right option always in one place draws a warning.
 SAME_PLACE_MIN = 4
-# Kinds whose every question must name the concept it tests ("concept_id").
 KINDS_WITH_CONCEPTS = ("placement", "mixed", "milestone")
-# Sheets that cover several planned concepts, with how many questions each concept gets, give or take
-# PER_CONCEPT_SLACK.
+# Questions about each planned concept of a sheet, give or take PER_CONCEPT_SLACK.
 PER_CONCEPT_TARGET = {"mixed": constants.MIXED_QUESTIONS_PER_CONCEPT,
                       "milestone": constants.MILESTONE_QUESTIONS_PER_CONCEPT}
 PER_CONCEPT_SLACK = 1
-# Curriculum phases of the physics subjects, where an answer is a measured quantity and a numeric blank
-# should say how close is close enough.
+# Curriculum phases of the physics subjects, where a numeric blank should have a tolerance.
 MEASURED_PHASES = (3, 4)
 USUAL_OPTION_COUNT = 4
-# The keys a question may hold, in the order a message lists them. ALSO_READ: another spelling, and the
-# keys that only a canonical question holds.
 QUESTION_KEYS = ("type", "prompt", "concept_id", "options", "blanks", "tolerance", "common_wrong",
                  "rubric", "explanation", "difficulty", "is_transfer", "chart")
 QUESTION_KEYS_ALSO_READ = ("isTransfer", "id", "figure")
@@ -59,9 +39,8 @@ OPTION_KEYS = ("id", "text", "isCorrect", "misconception")
 OPTION_KEYS_ALSO_READ = ("is_correct",)
 COMMON_WRONG_KEYS = ("answer", "misconception")
 _CHART_FENCE = re.compile(r"(```|~~~)\s*etta-chart", re.IGNORECASE)
-# A fill-in is compared by value, so "sqrt(50)" is accepted for 5*sqrt(2). A prompt that says what form
-# to give the answer in may be testing the form, which draws a warning, unless it asks for one number or
-# one part of the result (a coefficient, a real part).
+# A fill-in is compared by value ("sqrt(50)" is accepted for 5*sqrt(2)), so a prompt that asks for a form draws a
+# warning, unless it asks for one number or one part of the result.
 _FORM_WORDS = re.compile(r"\b(simplify|simplified (?:form|fraction)|simplest (?:\w+ )?(?:form|terms)|"
                          r"lowest terms|reduced? (?:the )?(?:form|fraction)|"
                          r"reduce \$?(?:\d+ ?/ ?\d+|\\[dt]?frac)|as a (?:single power|power of)|"
@@ -69,8 +48,6 @@ _FORM_WORDS = re.compile(r"\b(simplify|simplified (?:form|fraction)|simplest (?:
                          r"rationali[sz]e the denominator|expand)\b", re.IGNORECASE)
 _ASKS_FOR_A_PART = re.compile(r"\b(coefficient|single number|real part|imaginary part|the value of|"
                               r"constant term)\b", re.IGNORECASE)
-# A prompt that names the precision of the answer: "to one decimal place", "to 3 significant figures", "to
-# 3 sig figs", "to the nearest tenth". "The nearest ten" is not read.
 _PRECISION = re.compile(r"\b(\d+|one|two|three|four|five|six)\s+"
                         r"(decimal\s+places?|significant\s+(?:figures?|digits?)|sig\.?\s*figs?)\b", re.IGNORECASE)
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
@@ -78,32 +55,25 @@ _NEAREST_PLACES = {"tenth": 1, "hundredth": 2, "cent": 2, "thousandth": 3, "whol
                    "integer": 0, "degree": 0, "dollar": 0}
 _NEAREST = re.compile(r"\bnearest\s+(%s)\b" % "|".join(_NEAREST_PLACES), re.IGNORECASE)
 _EXACT = re.compile(r"exact", re.IGNORECASE)
-# The numbers in a prompt, for the loose fingerprint. A sign is not a part of one, because the spacing
-# around a minus varies with the wording.
+# For the loose fingerprint. Without the sign, because the spacing around a minus varies with the wording.
 _PROMPT_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+")
 # "2,100" may be the two values 2 and 100; "2,000" can only be two thousand.
 _MAY_BE_A_LIST = re.compile(r",[1-9]")
-# A gap to fill in, as a prompt draws it.
 _GAP = re.compile(r"_{2,}")
-# Accepted answers further apart than this, relative to the larger, are two values and not two ways of
-# writing one ("0.33" for "1/3" is within it). A question's own tolerance takes its place.
+# Accepted answers further apart than this, relative to the larger, are two values and not two ways of writing one.
 SAME_ANSWER_TOLERANCE = 0.02
 
 
 def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
              repeats_refused=True) -> Tuple[List[typed.Question], List[str]]:
-    """Check and repair a quiz. Returns (canonical questions, warnings); raises E_BAD_QUIZ with
-    every problem found.
+    """Check and repair a quiz. Returns (canonical questions, warnings) or raises E_BAD_QUIZ.
 
-    `raw` is the parsed quiz file or its text: a list of questions or {"questions": [...]}.
-    `expect_concepts`: for a placement check, the probe ids (one question each); for a mixed or
-    milestone sheet, the planned concept ids.
-    `phase_of(concept_id)`: the curriculum phase, used only for warnings. The id is None on a quiz
-    about one concept.
-    `tagged`: on a test-out of a subject's capstone, the concept ids a question's optional
-    "concept_id" may name. None: questions name no concept.
-    `repeats_refused`: False for a quiz already sat and recorded, which a replay brings in again. What
-    a check added since then finds is then a warning."""
+    `raw`: the parsed quiz file or its text.
+    `expect_concepts`: a placement check's probe ids, or a sheet's planned concept ids.
+    `phase_of(concept_id)`: the curriculum phase. The id is None on a quiz about one concept.
+    `tagged`: the concept ids a capstone test-out's questions may name. None: questions name no concept.
+    `repeats_refused`: False for a quiz already recorded, which a replay brings in again. What a check added since
+    then finds is then a warning."""
     if kind not in constants.QUIZ_KINDS:
         raise EttaError("E_BAD_KIND", 'Unknown quiz kind "%s".' % kind,
                         "Use one of: %s." % ", ".join(constants.QUIZ_KINDS))
@@ -130,8 +100,7 @@ def validate(raw, kind, expect_concepts=None, phase_of=None, tagged=None,
 
 
 def redact(questions: List[typed.Question]) -> List[typed.PublicQuestion]:
-    """What a learner may see of the questions: id, type, prompt, option ids and texts, and the drawn
-    figure. Nothing from the key."""
+    """What a learner may see of the questions: nothing from the key."""
     safe = []
     for question in questions:
         item: typed.PublicQuestion = {"id": question["id"], "type": question["type"], "prompt": question["prompt"]}
@@ -146,19 +115,14 @@ def redact(questions: List[typed.Question]) -> List[typed.PublicQuestion]:
 
 
 def content_hash(questions: List[typed.Question]) -> str:
-    """Fingerprint of a whole quiz, used to refuse the same quiz twice. Question order, letter case
-    and spacing do not change it; a chart is a part of it."""
+    """Fingerprint of a whole quiz. Question order, letter case and spacing do not change it."""
     prompts = sorted(_hashed_text(q) for q in questions)
     return hashlib.sha256("\n".join(prompts).encode("utf-8")).hexdigest()
 
 
 def question_fingerprints(questions: List[typed.Question], keep_case=False):
-    """One fingerprint per question, made from what the learner sees: prompt, chart and option
-    texts, in any order of the options. The accepted answers are left out: one problem keyed "2" and
-    again "2.0" is one question. They are made again at each comparison and never stored, so both
-    sides always use the same recipe.
-
-    With `keep_case` letter case counts: "Find f(3)" and "Find F(3)" are then two questions."""
+    """One fingerprint per question of what the learner sees: prompt, chart, and option texts in any order. With
+    `keep_case`, "Find f(3)" and "Find F(3)" are two questions."""
     fold = (lambda text: text) if keep_case else (lambda text: text.lower())
     out = []
     for question in questions:
@@ -171,11 +135,8 @@ def question_fingerprints(questions: List[typed.Question], keep_case=False):
 
 
 def loose_fingerprints(questions: List[typed.Question]):
-    """One fingerprint per question of what stays the same when it is copied under new wording: the
-    numbers in the prompt, the option texts, the keyed answer and the chart.
-
-    None where that is too little to tell a copy from a new question: fewer than two numbers in the
-    prompt, unless there are options and a number stands in the prompt or in one of them."""
+    """One fingerprint per question of what stays the same when it is copied under new wording. None where that is
+    too little to tell a copy from a new question."""
     out: List[Optional[str]] = []
     for question in questions:
         numbers = sorted(_number_key(found) for found in _PROMPT_NUMBER.findall(str(question.get("prompt", ""))))
@@ -226,7 +187,6 @@ def _hashed_text(question: typed.Question, keep_case=False):
 # --- reading the file ----------------------------------------------------------
 
 def _question_list(raw, problems):
-    """The questions of a quiz file, or None with the reason added to `problems`."""
     if isinstance(raw, str):
         try:
             raw = json.loads(_without_code_fence(raw), object_pairs_hook=_each_key_once)
@@ -242,8 +202,7 @@ def _question_list(raw, problems):
 
 
 def _each_key_once(pairs):
-    """A JSON object, refused when one key comes twice: json.loads would keep the last value
-    without a word."""
+    """For json.loads, which would keep the last value of a repeated key without a word."""
     out = {}
     for key, value in pairs:
         if key in out:
@@ -253,7 +212,6 @@ def _each_key_once(pairs):
 
 
 def _without_code_fence(text):
-    """`text` without the Markdown fence a model may wrap JSON in."""
     text = text.strip()
     for fence in ("```json", "```"):
         while text.startswith(fence):
@@ -266,8 +224,8 @@ def _without_code_fence(text):
 # --- one question --------------------------------------------------------------
 
 def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
-    """(canonical question, problems, warnings) for one question. With a problem the question is
-    still returned, unfinished; `validate` drops it. `fresh` is validate's `repeats_refused`."""
+    """(canonical question, problems, warnings). With a problem the question is unfinished. `fresh` is validate's
+    `repeats_refused`."""
     problems, warnings = [], []
     if not isinstance(item, dict):
         return None, ["not a JSON object"], warnings
@@ -343,7 +301,7 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
     question["is_transfer"] = _is_transfer(item)
     flag = item["is_transfer"] if "is_transfer" in item else item.get("isTransfer")
     if flag is not None and not isinstance(flag, bool):
-        # Only a real true counts, so "true" in quotes would silently make an ordinary question.
+        # Only a real true counts: "true" in quotes would silently make an ordinary question.
         newer.append('"is_transfer" must be true or false, not %s' % json.dumps(flag))
 
     shown = [prompt, explanation] + [o["text"] for o in question.get("options") or []]
@@ -356,8 +314,6 @@ def _repair_question(item, qid, kind, phase_of=None, tagged=None, fresh=True):
 
 
 def _unknown_keys(item, known, also_read, where, found):
-    """Add to `found` one line for each key of `item` that is in neither list. `where` leads the
-    line ("option b: ")."""
     for key in item:
         if key not in known and key not in also_read:
             found.append('%sunknown key %s: it would not be read, so correct its name or remove it '
@@ -371,16 +327,13 @@ def _repair_type(item, problems):
     elif qtype in FREE_TEXT_ALIASES:
         qtype = "free_response"
     elif qtype not in QUESTION_TYPES:
-        # Never guessed: the author must fix it.
         problems.append('unsupported question type "%s"' % qtype)
     return qtype
 
 
 def _repair_concept_id(item, kind, tagged, problems):
-    """The concept a question names, or None.
-
-    It is required on a placement check and on a sheet (KINDS_WITH_CONCEPTS). On a quiz about one
-    concept it is read only when `tagged` lists the concepts a question may name."""
+    """The concept a question names, or None. On a quiz about one concept it is read only when `tagged` lists the
+    concepts a question may name."""
     concept_id = item.get("concept_id")
     named = concept_id.strip() if isinstance(concept_id, str) else ""
     if kind in KINDS_WITH_CONCEPTS:
@@ -406,21 +359,17 @@ def _form_warning(prompt):
 
 
 def _check_wording(shown, rubric, problems):
-    """Problems with the text the learner will read (`shown`) and the rubric: a chart written as
-    text, and British spelling."""
     if any(_CHART_FENCE.search(text) for text in shown):
         problems.append('contains an etta-chart block; text is never drawn, so put the figure in '
                         'the question\'s "chart" field (or keep charts for lessons)')
-    # Accepted answers are not checked, because a learner may type a British spelling and still be
-    # right.
+    # Accepted answers are not checked: a learner may type a British spelling and still be right.
     use = american.american_forms(shown + [rubric])
     if use:
         problems.append("is not in American English; use: %s" % "; ".join(use))
 
 
 def _asked_precision(prompt):
-    """The precision a prompt names, or None: its words, the number of digits, and whether those are
-    decimal places."""
+    """The precision a prompt names, or None: (its words, digits, whether those are decimal places)."""
     found = _NEAREST.search(prompt)
     if found:
         place = found.group(1).lower()
@@ -436,8 +385,7 @@ def _asked_precision(prompt):
 
 
 def _precision_warning(prompt, blanks, tolerance):
-    """A warning when the tolerance is wider than half a unit in the last place the prompt asks for,
-    so that it accepts wrong answers; else None."""
+    """A warning when the tolerance is wider than half a unit in the last place the prompt asks for, else None."""
     asked = _asked_precision(prompt)
     if not asked:
         return None
@@ -469,8 +417,8 @@ def _precision_warning(prompt, blanks, tolerance):
 
 
 def _rounded_key_warning(prompt, blanks):
-    """A warning when the first numeric blank, rounded to the precision the prompt asks for, would be
-    marked wrong (1.414 for a key of sqrt(2) without a tolerance); else None."""
+    """A warning when the first numeric blank, rounded as the prompt asks, would be marked wrong (1.414 for a key of
+    sqrt(2) without a tolerance), else None."""
     asked = _asked_precision(prompt)
     if not asked:
         return None
@@ -488,9 +436,9 @@ def _rounded_key_warning(prompt, blanks):
     try:
         # A half goes up, as a learner rounds it by hand.
         rounded = exact.quantize(decimal.Decimal(1).scaleb(last_place), rounding=decimal.ROUND_HALF_UP)
-    except decimal.InvalidOperation:      # more digits than the context holds: nothing to say
+    except decimal.InvalidOperation:      # more digits than the context holds
         return None
-    # Every digit is written ("1400" for 1.4E+3), however many there are.
+    # "1400", not "1.4E+3".
     text = format(rounded, "f")
     if mathq.compare(text, blanks) == "correct":
         return None
@@ -517,15 +465,13 @@ def _repair_tolerance(item, blanks, problems, warnings):
         warnings.append('"tolerance" only applies to numeric answers, and no accepted answer here '
                         "is a number")
     elif not any(values):
-        # Within 1% of 0 is 0 itself.
         warnings.append('"tolerance" is relative, so it allows nothing around an accepted answer of 0: '
                         "an answer that is not exactly 0 goes to you to judge")
     return float(value)
 
 
 def _repair_chart(raw, problems, warnings):
-    """A copy of the question's chart spec as written, once it has passed the checks `quiz new` will
-    draw it under; else None."""
+    """A copy of the chart spec as written, once it has passed the checks `quiz new` will draw it under, else None."""
     spec, found, noticed = chart.check(raw)
     if spec is not None and not found:
         found, drawn = chart.drawn_faults(spec, figure=True)
@@ -538,22 +484,18 @@ def _repair_chart(raw, problems, warnings):
 
 
 def _difficulty(value):
-    """From 1 to 5: held to that range, and 1 when it is not a whole number."""
     if isinstance(value, bool) or not isinstance(value, int):
         value = 1
     return min(5, max(1, value))
 
 
 def _is_transfer(item):
-    """Only a real JSON true counts."""
     flag = item["is_transfer"] if "is_transfer" in item else item.get("isTransfer")
     return flag is True
 
 
 def _repair_options(raw_options, problems, warnings, newer=None):
-    """The options of a multiple-choice question in canonical form. An id is kept bare ("A)" is
-    "A"), and an option without one gets the letter of its place. One that cannot be read is a
-    problem and is left out. `newer`: see `_repair_question`."""
+    """`newer`: see _repair_question."""
     newer = problems if newer is None else newer
     if not isinstance(raw_options, list):
         problems.append("multiple_choice missing options array")
@@ -615,7 +557,7 @@ def _repair_options(raw_options, problems, warnings, newer=None):
 
 
 def _listed(names):
-    """Names as a sentence lists them: "a and b", "a, c and d"."""
+    """"a and b", "a, c and d"."""
     return names[0] if len(names) == 1 else "%s and %s" % (", ".join(names[:-1]), names[-1])
 
 
@@ -624,8 +566,7 @@ def _letter(position):
 
 
 def number_text(value):
-    """A bare JSON number as text, for an accepted answer and a learner's answer alike. str() writes a
-    very small or large number as "6.67e-11", which the checker does not read, so it becomes
+    """A JSON number as text the checker reads. str() writes a very small or large one as "6.67e-11", which becomes
     "6.67*10^(-11)"."""
     mantissa, e_notation, exponent = str(value).partition("e")
     return "%s*10^(%d)" % (mantissa, int(exponent)) if e_notation else mantissa
@@ -640,9 +581,6 @@ def _answer_text(value):
 
 
 def _repair_blanks(raw_blanks, problems, warnings):
-    """The accepted answers of a fill-in question as texts, empty ones dropped. One that holds a
-    digit or a symbol and cannot be read as a number ("2pi", "1e5") draws a warning, because it will be
-    compared as text."""
     if not isinstance(raw_blanks, list):
         problems.append("fill_in_blank missing blanks array")
         return []
@@ -662,8 +600,7 @@ def _repair_blanks(raw_blanks, problems, warnings):
 
 
 def _answers_apart(blanks, tolerance):
-    """The first two accepted answers that are different numbers, or None. Texts are left alone:
-    nothing tells two of them apart."""
+    """The first two accepted answers that are different numbers, or None."""
     allowed = tolerance if tolerance is not None else SAME_ANSWER_TOLERANCE
     read = [(blank, mathq.numeric_value(blank)) for blank in blanks]
     read = [(blank, value) for blank, value in read if value is not None]
@@ -675,8 +612,7 @@ def _answers_apart(blanks, tolerance):
 
 
 def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
-    """The known wrong answers that can be used, each with its misconception. `newer`: see
-    `_repair_question`."""
+    """The known wrong answers that can be used. `newer`: see _repair_question."""
     kept = []
     if raw is None:
         return kept
@@ -698,9 +634,8 @@ def _repair_common_wrong(raw, blanks, warnings, tolerance=None, newer=None):
 # --- the quiz as a whole -------------------------------------------------------
 
 def _check_whole_quiz(items, questions, kind, expect_concepts, problems, warnings, fresh=True):
-    """What only the whole quiz can show. Counts are over `items`, every question as written, because
-    `questions` holds only those without a problem. The two warnings that compare a quiz with its plan
-    are for a new quiz only (`fresh`): a recorded one cannot be written again."""
+    """What only the whole quiz can show. Counts are over `items`, every question as written: `questions` holds only
+    those without a problem. A recorded quiz (not `fresh`) is not compared with its plan."""
     count = len(items)
     _target, minimum, maximum = constants.QUIZ_KINDS[kind]
     if count < constants.MIN_QUESTIONS:
@@ -756,7 +691,6 @@ def _ordinal_place(place):
 
 
 def _check_probes(items, probes, problems):
-    """A placement check asks one question about each probe concept, and about nothing else."""
     expected = collections.Counter(probes)
     named = [item.get("concept_id") for item in items if isinstance(item, dict)]
     got = collections.Counter(cid.strip() for cid in named if isinstance(cid, str) and cid.strip())
@@ -770,10 +704,7 @@ def _check_probes(items, probes, problems):
 
 
 def _check_repeats(questions: List[typed.Question], found):
-    """Every question of a quiz is a different one: the same question twice measures one thing twice,
-    and on a test-out it counts twice toward the pass. Letter case counts, because a symbol's case can
-    be the whole difference (g and G). The loose fingerprint is not used: two questions of one quiz may
-    well share their numbers."""
+    """Report a question asked twice. Letter case counts: it can be the whole difference (g and G)."""
     first: Dict[str, str] = {}
     for question, mark in zip(questions, question_fingerprints(questions, keep_case=True)):
         if mark in first:

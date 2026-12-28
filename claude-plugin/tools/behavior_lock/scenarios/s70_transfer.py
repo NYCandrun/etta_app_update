@@ -13,7 +13,6 @@ from .s50_views import PARABOLA
 
 
 def fresh(t, name, init=True):
-    """A new, empty learner's folder (the import's target)."""
     t.use(name)
     if init:
         t.ok("init", "--utc-offset", 0)
@@ -26,8 +25,7 @@ def look(t):
 
 
 def a_studied_folder(t, name="Old", days=4):
-    """A learner with some days of study, lesson notes, a chart, a project review and a quiz
-    left in progress. Returns the folder."""
+    """A folder with some days of study, lesson notes, a chart and a project review. Returns its path."""
     t.begin(name, profile={"name": "Omar", "goal": "astrophysics", "target": "astrophysics"})
     learner = uneven("Omar")
     test_out_of(t, "algebra")
@@ -50,9 +48,8 @@ def a_studied_folder(t, name="Old", days=4):
 def export_and_import(t):
     """A studied folder is exported twice (the second time with a quiz in progress), and the
     export is imported, first as a dry run and then for real, into new folders: an empty one,
-    one that holds a quiz in progress, one with a file in the way, and one already used. The
-    one-file JSON exports of versions 2 and 3, which were imported the same way until 1.15,
-    are offered to the same folders and refused in each: nothing but a zip is read."""
+    one with a file in the way, and one already used. The one-file JSON exports of versions 2
+    and 3 are offered to the same folders and refused in each: nothing but a zip is read."""
     old = a_studied_folder(t)
     first = t.ok("export")
     quiz = standard(t.new_sheet())
@@ -68,16 +65,15 @@ def export_and_import(t):
     as_json = t.copy(carried, t.box.path("carried", "zip-named.json"))
     as_zip = t.copy(json3, t.box.path("carried", "json-named.zip"))
 
-    # An empty new folder: dry run, apply, and the record as it arrived.
     fresh(t, "New")
     t.ok("import", carried)
-    t.ok("status")                                                          # the dry run changed nothing
+    t.ok("status")
     t.ok("import", carried, "--apply")
     look(t)
     t.ok("quiz", "status")                                                  # the quiz in progress came too
     t.ok("quiz", "submit", "--file", t.write({"answers": {}}), "--blank-rest")
     t.ok("quiz", "record")
-    t.ok("export")                                                          # an export of an imported record
+    t.ok("export")
     t.ok("import", carried)                                                 # now blocked: something was learned here
     t.refused("E_HOME_NOT_EMPTY", "import", carried, "--apply")
     t.refused("E_BAD_IMPORT", "import", json3, "--apply")                   # refused for what it is, used folder or not
@@ -86,14 +82,12 @@ def export_and_import(t):
     t.ok("set", "tz", "Europe/London")
     t.ok("status")
 
-    # A new folder that holds a placement quiz in progress: the import says it would discard it.
     fresh(t, "Placing")
     probes = t.ok("placement", "probes")
     t.ok("import", carried)
     t.ok("import", as_json, "--apply")                                      # told by its first bytes, not its name
     look(t)
 
-    # A new folder with a lesson note of the learner's own in the way.
     fresh(t, "In the way")
     t.put(t.inside(*t.notes_path.split("/")), "My own notes, which differ.\n")
     t.ok("import", carried)
@@ -102,8 +96,7 @@ def export_and_import(t):
     t.refused("E_BAD_IMPORT", "import", json3, "--apply")
     t.ok("status")
 
-    # The one-file JSON exports: refused in a dry run and when applied, and each new folder
-    # is left as new as it was, so the zip still imports there.
+    # A refused import leaves a new folder as new as it was, so the zip still imports there.
     fresh(t, "From version 3")
     t.refused("E_BAD_IMPORT", "import", json3)
     t.refused("E_BAD_IMPORT", "import", json3, "--apply")
@@ -113,12 +106,11 @@ def export_and_import(t):
     t.refused("E_BAD_IMPORT", "import", json2, "--apply")
     look(t)
     fresh(t, "Named zip")
-    t.refused("E_BAD_IMPORT", "import", as_zip, "--apply")                  # told by its first bytes, not its name
+    t.refused("E_BAD_IMPORT", "import", as_zip, "--apply")
     t.ok("status")
     t.ok("import", carried, "--apply")
     t.ok("status")
 
-    # Not a folder to import into.
     t.use("Nowhere")
     t.refused("E_NO_HOME", "import", carried)
     t.refused("E_NO_HOME", "import", carried, "--apply")
@@ -130,9 +122,7 @@ def export_and_import(t):
 
 
 def json_exports(good):
-    """(what it is, the refusal's code, the file's text) for each file that is not a zip: a
-    one-file JSON export as it was once imported, and the faulty ones that drew a refusal of
-    their own until 1.15. None is read now, so each gets the same answer."""
+    """[(what it is, the refusal's code, the file's text)] for files that are not zips."""
     def changed(**fields):
         bundle = copy.deepcopy(good)
         bundle.update(fields)
@@ -168,7 +158,7 @@ def json_exports(good):
 
 
 def zip_exports(t, good_path):
-    """(what is wrong, the refusal's code, the path of the faulty zip) for each faulty zip."""
+    """[(what is wrong, the refusal's code or None when it is allowed, the path of the zip)]."""
     out = []
 
     def make(what, code, change=None, **options):
@@ -301,12 +291,11 @@ def imports_refused(t):
     t.refused("E_BAD_IMPORT", "import", start_only, "--apply")
     t.refused("E_BAD_IMPORT", "import", t.box.path("faulty", "nowhere.zip"))
     t.refused("E_BAD_IMPORT", "import", t.box.path("faulty"))                 # a folder
-    t.ok("status")                                                          # the new folder is still empty
+    t.ok("status")
     t.ok("doctor")
     t.ok("import", good_zip, "--apply")
     t.ok("status")
 
-    # Exports of folders that are not whole.
     t.use("Old")
     quizzes = t.inside("quizzes")
     t.remove(quizzes, "the scenario removed the quizzes folder (as in a working copy)")

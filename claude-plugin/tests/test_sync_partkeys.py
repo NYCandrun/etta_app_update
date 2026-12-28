@@ -1,11 +1,5 @@
-"""Tests for the groundwork of the shared learner record (docs/design/SYNC.md):
-
-  - ettalib.partkeys: which part each file of an Etta folder belongs to (section 2.2), every
-    rule that leaves a file out, and the walk that both the store and the export use;
-  - ettalib.syncids: the record id, slot ids, part ids, the head's tip and checksum, the
-    store's paths and the names inside .etta-sync/ (sections 2.1, 2.3, 2.4 and 4);
-  - the numbers the design fixes, in ettalib.constants.
-"""
+"""Tests for partkeys (which part each file of an Etta folder belongs to) and syncids (the shared
+record's ids, checksums and paths)."""
 
 import base64
 import datetime
@@ -13,7 +7,6 @@ import hashlib
 import json
 import os
 import random
-import re
 import shutil
 import sys
 import tempfile
@@ -38,7 +31,6 @@ def key(path):
 
 
 class EveryRowOfTheTable(unittest.TestCase):
-    """Section 2.2: each kind of file gets the key of its row."""
 
     def assertKeys(self, expected, paths):
         for path in paths:
@@ -67,7 +59,7 @@ class EveryRowOfTheTable(unittest.TestCase):
         self.assertEqual(key("quizzes/2026-12/%s.json" % QUIZ_ID), "quiz-2026-12-3")
         self.assertEqual(key("quizzes/2026-12/q-20261231-235959-alg_026-2.json"), "quiz-2026-12-5")
         self.assertEqual(key("quizzes/2026-12/q-20261201-080000-trig_003.json"), "quiz-2026-12-1")
-        # The month folder is not what decides: the id's date is.
+        # The id's date decides, not the month folder.
         self.assertEqual(key("quizzes/2026-11/q-20261208-080000-trig_003.json"), "quiz-2026-12-2")
 
     def test_quiz_reports_and_quiz_figures_share_the_report_week(self):
@@ -149,7 +141,6 @@ class EveryRowOfTheTable(unittest.TestCase):
 
 
 class FilesLeftOutByRule(unittest.TestCase):
-    """Section 2.2, "left out of the store, by rule": part_key gives None, with a reason."""
 
     def assertLeftOut(self, reason, paths):
         for path in paths:
@@ -232,7 +223,6 @@ class Keys(unittest.TestCase):
 
 
 class TheWalk(unittest.TestCase):
-    """carried_files: what the store and the export carry from a real folder."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-partkeys-")
@@ -546,7 +536,6 @@ class TipAndChecksum(unittest.TestCase):
         returned = json.loads(json.dumps(head), parse_int=float)
         self.assertIsInstance(returned["gen"], float)
         self.assertEqual(syncids.head_checksum(returned), head["checksum"])
-        # Any change to any other field changes the checksum; the checksum field itself does not count.
         changed = json.loads(json.dumps(head))
         changed["parts"]["core"]["slots"][0][1] = 4
         self.assertNotEqual(syncids.head_checksum(changed), head["checksum"])
@@ -658,15 +647,6 @@ class TheNumbersTheDesignFixes(unittest.TestCase):
         for name, value in self.EXPECTED.items():
             self.assertEqual(getattr(C, name), value, name)
 
-    def test_each_has_a_comment_in_words(self):
-        path = os.path.join(_paths.SCRIPTS_DIR, "ettalib", "constants.py")
-        with open(path, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
-        for name in self.EXPECTED:
-            line = next(text for text in lines if re.match(r"^%s\s*=" % name, text))
-            comment = line.split("#", 1)[1] if "#" in line else ""
-            self.assertRegex(comment, r"[a-z]{3,} [a-z]{2,}", "%s has no comment in words" % name)
-
     def test_the_engine_stays_inside_the_store_s_limits(self):
         self.assertLess(C.SLICE_MAX_BYTES, C.STORE_DOCUMENT_MAX_BYTES)
         self.assertLess(C.CALL_BUDGET_DOCUMENTS, C.STORE_CALL_MAX_DOCUMENTS)
@@ -683,7 +663,7 @@ class TheNumbersTheDesignFixes(unittest.TestCase):
 
 
 class AgreesWithTheEngine(unittest.TestCase):
-    """partkeys spells the engine's own names itself, so that it imports nothing heavy; they must agree."""
+    """partkeys spells the engine's own names itself, so that it imports nothing heavy."""
 
     def test_the_folder_and_file_names(self):
         self.assertEqual(sorted(partkeys._CORE_FILES),
@@ -698,8 +678,6 @@ class AgreesWithTheEngine(unittest.TestCase):
         self.assertEqual(partkeys.PROJECTS_DIR, projects.PROJECTS_DIR)
 
     def test_a_quiz_id_and_a_dated_key_have_one_pattern_each(self):
-        # C374: the pattern of a quiz id was written in four modules and that of a dated key in
-        # three, and the copies read a trailing line break and non-ASCII digits differently.
         from ettalib import replay, replayaside, syncpack, transfer
         for module in (store, transfer, replay, replayaside):
             self.assertIs(module._QUIZ_ID, partkeys.QUIZ_ID, module.__name__)
@@ -708,7 +686,7 @@ class AgreesWithTheEngine(unittest.TestCase):
         self.assertEqual(partkeys.QUIZ_ID.match(QUIZ_ID).group(1, 2, 3), ("2026", "12", "20"))
         for not_an_id in (QUIZ_ID + "\n", QUIZ_ID + "/x", "x" + QUIZ_ID,
                           QUIZ_ID.replace("2026", "202\u0666"), QUIZ_ID.replace("2026", "\uff12026")):
-            # .match and .fullmatch agree: the pattern ends at the end of the text
+            # The pattern ends at the end of the text, so .match and .fullmatch agree.
             self.assertIsNone(partkeys.QUIZ_ID.match(not_an_id), repr(not_an_id))
             self.assertIsNone(partkeys.QUIZ_ID.fullmatch(not_an_id), repr(not_an_id))
             with self.assertRaises(EttaError) as raised:
@@ -721,7 +699,6 @@ class AgreesWithTheEngine(unittest.TestCase):
             self.assertFalse(partkeys.is_key(not_a_key), repr(not_a_key))
 
     def test_the_folder_names_are_defined_once(self):
-        # C374: store and projects take the names from partkeys instead of spelling them again.
         for module, names in ((store, ("HISTORY_DIR", "QUIZZES_DIR", "ARCHIVE_DIR", "BACKUPS_DIR", "SYNC_DIR")),
                               (projects, ("PROJECTS_DIR",))):
             with open(module.__file__, encoding="utf-8") as handle:

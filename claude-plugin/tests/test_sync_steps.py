@@ -1,15 +1,5 @@
-"""Tests for ettalib.syncsteps: how the shared learner record talks to the store
-(docs/design/SYNC.md):
-
-  - the steps `sync next` prints, in their generic form and with Claude Code's tool and
-    arguments, checked against the artifact tools' own schemas (section 5.1);
-  - the retry key of each write call (section 2.5);
-  - how a save is split into calls within 49 documents and 900 KiB, or a smaller limit
-    learned from a refusal, down to one document a call (sections 2.5 and 10);
-  - what a refusal's first line means (section 5.1);
-  - the files a read saves, and removing them once used (section 5.3);
-  - and all of it carried out on the stand-in store of tests/sync_fake_store.py.
-"""
+"""Tests for ettalib.syncsteps: the read and write steps `sync next` prints, a refusal's meaning, and
+the files a read saves."""
 
 import copy
 import hashlib
@@ -44,9 +34,8 @@ HEAD = syncids.head_path(REC)                  # etta/abcdefghij/p/head
 ENTRY = syncids.entry_path(REC)                # etta/abcdefghij
 SHA = "a" * 64
 
-# The artifact tools' argument schemas, copied from the tools' own definitions on December 21
-# 2026 by reading them (loading the definitions), never by calling the tools. Descriptions are
-# shortened; every type, name, list of allowed values and limit is as the tools give it.
+# The artifact tools' argument schemas, copied from the tools' own definitions on December 21, 2026, with
+# shorter descriptions.
 TOOL_SCHEMAS = {
     "db_list": {
         "type": "object", "required": ["slug", "collection"],
@@ -117,9 +106,8 @@ LEAVE_OUT = {("db_write_files", "uri"), ("db_write_files", "shared_live")}   # t
 
 
 def schema_problems(value, schema, where="the arguments"):
-    """What in `value` the schema does not allow. Stricter than the tools in one way: an object
-    may hold only the properties its schema names, and nothing may be null (section 5.1: nulls
-    are left out)."""
+    """What in `value` the schema does not allow. Stricter than the tools: only the properties the
+    schema names, and no nulls."""
     if value is None:
         return ["%s is null" % where]
     if "anyOf" in schema:
@@ -180,8 +168,8 @@ def nulls_in(value, where):
 
 
 def code_problems(step):
-    """Everything wrong with a step's Claude Code tool and arguments, by the tool's schema and
-    the limits its descriptions state."""
+    """What is wrong with a step's Claude Code tool and arguments: the schema's limits and those the
+    tools' descriptions state."""
     tool, args = step.get("code_tool"), step.get("code_args")
     if tool not in TOOL_SCHEMAS:
         return ["%r is not one of the tools read" % (tool,)]
@@ -211,7 +199,7 @@ def slot(number):
 
 
 def saved_line(data, doc_id, version=1, notice=True):
-    """One line of a saved file, in the order Claude Code was seen to write its keys."""
+    """One line of a saved file, its keys in the order Claude Code writes them."""
     parts = []
     if notice:
         parts.append('"notice":' + json.dumps(fake.NOTICE))
@@ -240,8 +228,6 @@ class TempCase(unittest.TestCase):
 # --- the schemas checker itself ----------------------------------------------------------------
 
 class TheSchemaCheckHasTeeth(unittest.TestCase):
-    """The schema check is what stands between these tests and a step the real tool would
-    refuse, so it must itself refuse what the tools refuse."""
 
     def test_it_refuses_arguments_the_tools_refuse(self):
         bad = [
@@ -287,7 +273,6 @@ class TheSchemaCheckHasTeeth(unittest.TestCase):
 # --- read steps ------------------------------------------------------------------------------------
 
 class ReadSteps(unittest.TestCase):
-    """Section 5.1: a read is a listing, a query or a get, saved to a file."""
 
     def test_a_listing_in_its_generic_form(self):
         step = S.list_step(SLUG, PARTS)
@@ -406,8 +391,6 @@ class ReadSteps(unittest.TestCase):
 # --- write steps -----------------------------------------------------------------------------------
 
 class WriteSteps(TempCase):
-    """Section 5.1: a write sends documents from files, each with its expected version or "new",
-    under the call's retry key; the tutor confirms it with the head's new version."""
 
     def documents(self):
         return [make_doc(slot(1), 200000), make_doc(slot(2), 1000, expect=7), make_doc(HEAD, 30000, expect=12)]
@@ -449,8 +432,7 @@ class WriteSteps(TempCase):
         self.assertNotIn('"bytes"', text)
 
     def test_the_step_never_says_which_version_to_expect(self):
-        # The tutor must report what the reply says; printing the expected number would invite
-        # an echo. The head expects 12 and should come back as 13.
+        # The head should come back as 13, but the tutor must report what the reply says, not echo it.
         step = S.write_step(SLUG, self.documents())
         for field in ("then", "if_refused", "if_no_reply"):
             self.assertNotIn("13", step[field])
@@ -494,8 +476,6 @@ class WriteSteps(TempCase):
         planned = S.planned_document(slot(1), path, S.NEW, raw)
         self.assertEqual(planned, {"path": slot(1), "from_file": path, "expect_version": "new", "bytes": len(raw),
                                    "sha256": hashlib.sha256(raw).hexdigest()})
-        # C148: document_from_file, which measured the same from the file and which nothing
-        # in the engine called, was removed; the file must still be named by an absolute path.
         self.assertEqual(S.planned_document(slot(1), path, S.NEW, raw.decode("ascii")), planned)
         with self.assertRaises(ValueError):
             S.planned_document(slot(1), "out/s1.json", S.NEW, raw)
@@ -532,9 +512,6 @@ class OtherSteps(unittest.TestCase):
         with self.assertRaises(ValueError):
             S.ready_step(step="say")
 
-    # C364: this test was ..._and_claude_code_gets_both, and held that the Claude Code step is
-    # the whole step. Claude Code now gets the tool and its arguments without the generic form
-    # of the same thing; the chat's half is as it was.
     def test_a_chat_gets_the_generic_form_and_claude_code_the_tool_and_its_arguments(self):
         for step in (S.list_step(SLUG, PARTS), S.query_step(SLUG, PARTS, [["pid", "in", ["a"]]]),
                      S.get_step(SLUG, HEAD), S.list_step(SLUG, PARTS, cursor="next-page"),
@@ -556,7 +533,6 @@ class OtherSteps(unittest.TestCase):
             for name in ("step", "op", "artifact", "code_tool", "code_args", "then"):
                 self.assertIn(name, code)
             self.assertEqual(step, whole)          # the original is untouched
-        # Everything the generic form says is in the arguments Claude Code is given.
         write = S.write_step(SLUG, [make_doc(HEAD, 100, expect=2), make_doc(PARTS + "/s123456789", 50)])
         files = write["code_args"]["files"]
         self.assertEqual([(item["path"], item["file_path"], item.get("ifVersion")) for item in files],
@@ -575,8 +551,6 @@ class OtherSteps(unittest.TestCase):
 
 
 class EveryStepAgainstTheToolSchemas(unittest.TestCase):
-    """Every Claude Code tool and argument list the builders can print, checked against the
-    tools' own schemas."""
 
     def test_many_variants_all_fit_the_schemas(self):
         rng = random.Random(5)
@@ -602,8 +576,6 @@ class EveryStepAgainstTheToolSchemas(unittest.TestCase):
 # --- retry keys ------------------------------------------------------------------------------------
 
 class RetryKeys(unittest.TestCase):
-    """Section 2.5: "etta_" and the first 40 hexadecimal characters of the SHA-256 of the call's
-    paths, expected versions and file hashes; the same key only ever with the same content."""
 
     def documents(self):
         return [make_doc(slot(1), 10, sha="1" * 64), make_doc(slot(2), 10, expect=4, sha="2" * 64),
@@ -662,12 +634,8 @@ class RetryKeys(unittest.TestCase):
 # --- the call budget ---------------------------------------------------------------------------------
 
 class CallBudget(unittest.TestCase):
-    """Section 2.5: the commit call holds the head and as many slices as fit within 49
-    documents and 900 KiB, or a smaller learned limit; earlier calls hold new slots only.
-    Section 10: one document a call when that is all a surface takes."""
 
     def check(self, calls, documents, limit=None):
-        """The rules every plan keeps, whatever its documents."""
         limit = S.call_limit(limit)
         flat = [item for call in calls for item in call]
         self.assertEqual(sorted(item["path"] for item in flat), sorted(item["path"] for item in documents))
@@ -724,7 +692,7 @@ class CallBudget(unittest.TestCase):
         documents = big + small + [make_doc(ENTRY, 300), make_doc(HEAD, 35000)]
         calls = sync_retired.plan_calls(documents)
         self.assertEqual(self.check(calls, documents), "normal")
-        # 40 slices of 250,000 bytes go three to a call at most, so 14 calls is the least possible.
+        # 250,000 bytes each: at most three to a call.
         self.assertEqual(len(calls), 14)
         self.assertEqual([item["path"] for item in calls[-1][-2:]], [ENTRY, HEAD])
         for call in calls[:-1]:
@@ -768,16 +736,9 @@ class CallBudget(unittest.TestCase):
         self.assertEqual([call[0]["path"] for call in calls], [slot(9), slot(0), slot(1), slot(2), slot(3), HEAD])
 
     def test_the_engine_carries_one_planner_of_a_saves_calls(self):
-        # C148: syncsteps held a second splitter of a save into calls (plan_calls, with
-        # write_steps, call_bytes, room_beside_head and document_from_file around it) that
-        # nothing in the engine called: syncpack.plan_save plans the calls, and syncsave
-        # makes one write_step for each. The splitter is now a helper of these tests
-        # (sync_retired), and the tests of its order in this class test that helper.
         for name in ("plan_calls", "write_steps", "call_bytes", "room_beside_head", "document_from_file"):
             self.assertFalse(hasattr(S, name), name)
         self.assertTrue(callable(S.write_step) and callable(S.call_limit) and callable(syncpack.plan_save))
-        # What the removed room_beside_head worked out is the limit less the head: a call
-        # that holds the head has room for 48 more documents.
         limit = S.call_limit()
         documents = [make_doc(slot(n), 1000) for n in range(60)] + [make_doc(HEAD, 35000, expect=4)]
         calls = sync_retired.plan_calls(documents)
@@ -830,8 +791,6 @@ class CallBudget(unittest.TestCase):
 
 
 class LimitsLearnedFromRefusals(unittest.TestCase):
-    """Section 10: a surface that refuses a call for its size teaches a smaller limit, kept in
-    link.json and used from then on, down to one document a call."""
 
     def test_a_stated_number_of_documents_is_taken(self):
         line = "too_many_documents: the call holds 12 documents, over 10 a call. Nothing was written."
@@ -924,8 +883,6 @@ class LimitsLearnedFromRefusals(unittest.TestCase):
 # --- refusals ------------------------------------------------------------------------------------------
 
 class Refusals(unittest.TestCase):
-    """Section 5.1: a refusal's first line is a version conflict, too large, too many
-    documents, rate, store full, no access, or unknown."""
 
     def assertKinds(self, cases):
         for line, kind in cases:
@@ -984,8 +941,8 @@ class Refusals(unittest.TestCase):
 
     def test_words_without_a_code(self):
         self.assertKinds([
-            # C361: the bare word "conflict" no longer decides (this row was VERSION_CONFLICT). An
-            # unknown refusal reads the head as well, which is what settles a real conflict.
+            # The bare word "conflict" is not enough. An unknown refusal reads the head as well, which settles
+            # a real conflict.
             ("Conflict: the document was changed by someone else", S.UNKNOWN),
             ("Version conflict: the document was changed by someone else", S.VERSION_CONFLICT),
             ("The document already exists", S.VERSION_CONFLICT),
@@ -1004,8 +961,6 @@ class Refusals(unittest.TestCase):
         ])
 
     def test_a_loose_word_alone_does_not_decide(self):
-        # C361: these lines are made up, as most of the lines above are; each used to be read as
-        # the kind its one loose word suggests, and the learner told a wrong reason.
         self.assertKinds([
             ("Stale session, please reload", S.UNKNOWN),
             ("Conflict with network policy", S.UNKNOWN),
@@ -1049,9 +1004,6 @@ def slice_data(rec=REC, **fields):
 
 
 class SavedFiles(TempCase):
-    """Section 5.3: one object a line with id and data (using the last segment of id), other
-    lines skipped and counted, a single object accepted, a byte-order mark and Windows line
-    endings tolerated, and tooLarge without data raising E_SYNC_TOO_LARGE naming the document."""
 
     def lines(self):
         return [saved_line(slice_data(), "s000000001", 3), saved_line(slice_data(i=2), "s000000002", 1),
@@ -1191,9 +1143,6 @@ class SavedFiles(TempCase):
 
 
 class RemovingUsedFiles(TempCase):
-    """Section 5.3: a fully used file is removed only when every line in it belonged to this
-    record, and the outcome is reported as inputs_removed or inputs_kept with the reason; it
-    never fails."""
 
     def saved(self, name, lines):
         path = self.write(os.path.join("tool-results", name), "\n".join(lines) + "\n")
@@ -1321,8 +1270,8 @@ class RemovingUsedFiles(TempCase):
 # --- on the stand-in store -------------------------------------------------------------------------
 
 class OnTheStandInStore(TempCase):
-    """The printed steps carried out as a tutor would: Claude Code's tool and arguments exactly as
-    printed, or the generic form as a chat's tool would make it."""
+    """The printed steps carried out: Claude Code's arguments as printed, or the generic form as a
+    chat's tool would make it."""
 
     def setUp(self):
         TempCase.setUp(self)

@@ -1,16 +1,4 @@
-"""The engine changes the shared learner record needs (design: docs/design/SYNC.md, sections 3.1,
-4, 7.1, 8.1 and 12), tested on their own, without a store:
-
-- store.write_raw and store.remove_raw copy a file in, or delete it, exactly: engine-owned
-  files included, every path kept inside the home, each file's modification time kept to
-  the nanosecond;
-- the sync state folder .etta-sync/ belongs to the engine: write_text and remove_file refuse it;
-- a record saved by a newer skill keeps its higher curriculum version when an older skill
-  loads and saves it, and the newer skill then finds nothing to record;
-- inside store.replay_origin(original_time), every event commit writes carries
-  "replayed_from" with that time;
-- project record keeps the evaluation beside the feedback, in a file a replay can record again.
-"""
+"""What the shared learner record needs from the rest of the engine, tested without a store."""
 
 import copy
 import json
@@ -212,7 +200,7 @@ class WriteRawTest(FolderCase):
         self.assertFalse(os.path.exists(self.path("a.txt")))
 
     def test_a_whole_record_copied_with_the_raw_writer_is_identical_and_loads(self):
-        """What applying a load does: every file copied in, bytes and times exact."""
+        """As applying a load does: every file copied in, bytes and times exact."""
         self.init()
         for minute in range(1, 6):
             self.commit_row("2026-12-20T15:%02d:00Z" % minute, attempts=minute, mastery=0.1 * minute)
@@ -312,7 +300,7 @@ class CurriculumVersionTest(FolderCase):
         self.commit_row("2026-12-20T15:02:00Z", "zzz_999", attempts=1, mastery=0.4)   # an id no curriculum has
 
     def saved_as(self, curriculum):
-        """Rewrite the snapshot and the marker as a skill with `curriculum` would have left them."""
+        """Rewrite state.json and etta.json as a skill with `curriculum` would have left them."""
         marker = read_json(self.path("etta.json"))
         marker["curriculum"] = dict(curriculum)
         with open(self.path("etta.json"), "w", encoding="utf-8") as handle:
@@ -352,7 +340,7 @@ class CurriculumVersionTest(FolderCase):
             store.commit(self.home, state, "test", {}, now=at("2026-12-20T15:05:00Z"))
         self.commit_row("2026-12-20T15:06:00Z", "alg_003", attempts=1)   # the older device studies
         self.assertEqual(store.load(self.home)["curriculum"], NEWER)
-        with newer_skill:                                     # and the newer device comes back
+        with newer_skill:                                     # the newer device comes back
             state = store.load(self.home)
             self.assertNotIn("_curriculum_changed", state)
             self.assertIsNone(store.record_curriculum_upgrade(self.home, state))
@@ -382,7 +370,6 @@ class CurriculumVersionTest(FolderCase):
             self.assertIn("_curriculum_changed", store.load(self.home), repr(version))
 
     def test_the_command_line_never_lowers_the_version(self):
-        """open, then a recorded change, through etta.py as the tutor runs it."""
         self.saved_as(NEWER)
         env = {key: value for key, value in os.environ.items()
                if key not in ("ETTA_NOW", constants.DEFAULT_HOME_ENV)}
@@ -438,7 +425,7 @@ class ReplayOriginTest(FolderCase):
         self.assertEqual(events[1]["at"], "2026-12-20T15:01:00Z", "the event keeps its own new time")
 
     def test_an_event_written_inside_takes_the_origin_it_is_given_and_names_the_original_quiz(self):
-        # C007: a replayed event keeps the id of the event it repeats, wherever it is copied.
+        # A replayed event keeps the id of the event it repeats.
         own = read_events(self.home)[0]["origin"]
         with store.replay_origin(self.ORIGINAL, origin="dphone0001-7-20261219T183000Z",
                                  quiz_id="q-20261219-183000-alg_001"):
@@ -579,7 +566,7 @@ class EvaluationFileTest(SmallHomeCase):
         self.assertFalse(os.path.exists(self.path("projects", PID)))
 
     def test_recording_the_kept_result_again_gives_the_same_record(self):
-        """What a replay does: the same result recorded on another copy of the record."""
+        """What a replay does."""
         other_home = os.path.join(self.tmp, "Other")
         shutil.copytree(self.home, other_home)
         other_state = store.load(other_home)

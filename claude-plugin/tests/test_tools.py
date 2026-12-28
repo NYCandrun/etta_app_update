@@ -1,17 +1,5 @@
-"""The development tools that run the tests and publish a release.
-
-tools/check.py: runs every test file in a process of its own and reports each one. It is
-tried here on small made-up test folders, and on two quick real files; it is never run
-here on the whole suite, which would run this file again.
-
-tools/release.py: copies a build and the public repository's own pages into a checkout of
-the public repository and checks the copy. It is tried only on temporary git repositories
-made for the test: a small development repository (a copy of the plugin and the tools, a
-tests folder with one quick file, and short pages in public/) and an empty public one.
-
-tools/typecheck.py: runs mypy over the engine's six annotated modules for whoever has
-mypy. It is tried here with a stand-in for mypy, so these tests need none.
-"""
+"""tools/check.py, tools/release.py and tools/typecheck.py, tried on made-up test folders, temporary git
+repositories and a stand-in for mypy."""
 
 import ast
 import hashlib
@@ -33,9 +21,8 @@ CHECK = os.path.join(_paths.TOOLS_DIR, "check.py")
 RELEASE = os.path.join(_paths.TOOLS_DIR, "release.py")
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PACKAGES = ("etta-plugin.zip", "etta-tutor.skill", "etta.plugin")
-# The public repository's own pages as the small development repository of these tests
-# holds them, {file in public/: (path in the public checkout, text)}. The first is what the
-# public checkout of these tests starts with.
+# The public pages of these tests, {file in public/: (path in the public checkout, text)}. The public checkout
+# starts with the first.
 PAGES = {"README.md": ("README.md", "The public repository.\n"),
          "CLAUDE-page.md": ("CLAUDE.md", "Start the tutor. The tests: about {{tests}} of them.\n"),
          "index.md": ("index.md", "Every file. This is version {{version}}, {{version}}.\n"),
@@ -88,7 +75,6 @@ def load(path, name):
 
 
 class CheckOnMadeUpFolders(unittest.TestCase):
-    """check.py against a folder of small test files written for the purpose."""
 
     def setUp(self):
         self.check = load(CHECK, "etta_check_tool")
@@ -180,8 +166,7 @@ class CheckOnMadeUpFolders(unittest.TestCase):
         self.assertIn("No test files to run", said)
 
     def test_a_slow_file_outside_the_list_is_named(self):
-        # Slow is judged against the SLOW files of the same run, so a slow machine does
-        # not make every file look slow; a run without them (--fast) says nothing.
+        # Slow is relative to the SLOW files of the same run, so --fast, which has none, says nothing.
         slow = {name: "import time\ntime.sleep(1.5)\n" + PASSES for name in self.check.SLOW[:3]}
         self.write(test_a=PASSES, test_long="import time\ntime.sleep(4)\n" + PASSES, **slow)
         code, said = self.main()
@@ -195,7 +180,7 @@ class CheckOnMadeUpFolders(unittest.TestCase):
         self.assertNotIn("Note:", said)
 
     def test_a_file_still_running_at_the_time_limit_fails(self):
-        # The limit is long enough for test_a to finish on a machine that is busy.
+        # Long enough for test_a to finish on a busy machine.
         self.write(test_a=PASSES, test_hangs="import time\ntime.sleep(60)\n")
         self.check.FILE_TIMEOUT_SECONDS = 5
         code, said = self.main()
@@ -242,21 +227,15 @@ class CheckOnTheRealTests(unittest.TestCase):
         fast = [name for name in every if name not in check.SLOW]
         for name in ("test_store", "test_hardening", "test_instructions", "test_quizflow"):
             self.assertIn(name, fast)
-        # test_tools_teaching plays whole conversations with a made-up model and takes close
-        # to two minutes, so `--fast` leaves it out.
         self.assertIn("test_tools_teaching", check.SLOW)
 
     def test_the_files_that_take_minutes_are_left_out_of_the_fast_set(self):
-        # NEW-4 (end review of 1.15): test_tools_teaching takes more than two and a half
-        # minutes alone, and the whole run's own note asked for it to be listed; --fast is
-        # said to take about a minute.
         check = load(CHECK, "etta_check_tool")
         for name in ("test_cli", "test_tools", "test_tools_teaching"):
             self.assertIn(name, check.SLOW)
 
 
 def git(repo, *args):
-    """Run git in a repository made for the test; returns what it printed."""
     done = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=dict(os.environ, **GIT_ENV), timeout=120)
     if done.returncode != 0:
@@ -265,7 +244,6 @@ def git(repo, *args):
 
 
 def tree(root):
-    """{path relative to root: bytes} of every file under root."""
     files = {}
     for folder, _dirs, names in os.walk(root):
         for name in names:
@@ -277,8 +255,7 @@ def tree(root):
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class Release(unittest.TestCase):
-    """tools/release.py, run from a small development repository into a public one. Both
-    are temporary git repositories made here; the real public checkout is never named."""
+    """A release from a small development repository into a public one, both temporary."""
 
     @classmethod
     def setUpClass(cls):
@@ -388,7 +365,6 @@ class Release(unittest.TestCase):
             with open(os.path.join(downloads, name), "rb") as handle:
                 wanted += "%s  %s\n" % (hashlib.sha256(handle.read()).hexdigest(), name)
         self.assertEqual(sums, wanted)
-        # The commands are printed for a person to run; the tool ran none of them.
         version = self.version()
         commit = git(self.dev, "rev-parse", "HEAD").strip()
         self.assertIn("add -A etta downloads " + ADDED, stdout)
@@ -400,18 +376,13 @@ class Release(unittest.TestCase):
         self.assertEqual(git(self.dev, "tag", "-l"), "")
         self.assertEqual(git(self.dev, "status", "--porcelain"), "", "the release wrote in the "
                          "development repository")
-        # C323: the release also writes the public repository's own pages. The README of
-        # this public checkout is already the one the development repository holds.
+        # README.md is not listed: this public checkout already holds the same one.
         self.assertEqual(sorted(line[3:] for line in
                                 git(self.public, "status", "--porcelain").splitlines()),
                          [".claude-plugin/", ".gitignore", "CLAUDE.md", "downloads/", "etta/",
                           "index.md"])
 
     def test_the_public_pages_are_written_from_this_repository_and_filled_in(self):
-        # C323: the public README, CLAUDE.md, index, ignore file and marketplace file were
-        # edited by hand in the public repository, where no test read them. They are kept
-        # in public/ here and the release writes them, with the version and the number of
-        # tests filled in.
         self.released()
         version = self.version()
         wanted = {there: text.replace("{{version}}", version).replace("{{tests}}", "2")
@@ -421,8 +392,8 @@ class Release(unittest.TestCase):
                 self.assertEqual(handle.read(), text, there)
         self.assertIn(version + ", " + version, wanted["index.md"])
         self.commit(self.public, "Version " + version)
-        # A page changed by hand in the public checkout is put back, and a changed page
-        # here is still to be committed there under a version that is already published.
+        # A page changed by hand in the public checkout is put back. A page changed here is still written, though
+        # its version is already published.
         with open(os.path.join(self.public, "CLAUDE.md"), "a") as handle:
             handle.write("Edited where no test reads it.\n")
         self.released()
@@ -479,9 +450,7 @@ class Release(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
 
     def test_the_tests_are_run_on_the_engine_that_is_released(self):
-        # tests/_paths.py lets a setting point the tests at another copy of the engine
-        # (ETTA_SKILL_DIR and the like). Left in place for the release's test run, the
-        # suite could pass on that copy while a different engine was published.
+        # An ETTA_SKILL_DIR left set would run the tests on another copy of the engine (tests/_paths.py).
         with open(os.path.join(self.base, "tests", "test_settings.py"), "w") as handle:
             handle.write("import os\nimport unittest\n\n\nclass Settings(unittest.TestCase):\n"
                          "    def test_none_points_elsewhere(self):\n"
@@ -495,8 +464,7 @@ class Release(unittest.TestCase):
         self.assertIn("built-in check only (ETTA_SKILL_VALIDATOR is none)", stdout)
 
     def test_a_packaged_file_that_git_does_not_hold_is_refused(self):
-        # A file git ignores does not show as an uncommitted change, yet the build would
-        # hold it: the release would then not be the build of the commit it names.
+        # Git ignores the file, so it shows as no uncommitted change, yet the build would hold it.
         with open(os.path.join(self.dev, ".gitignore"), "a") as handle:
             handle.write("scratch-notes.md\n")
         self.commit(self.dev, "A name that git ignores")
@@ -557,8 +525,7 @@ class Release(unittest.TestCase):
     def test_the_same_version_with_the_same_contents_is_released_again_without_change(self):
         self.released()
         self.commit(self.public, "Version " + self.version())
-        # A same-length edit and a leftover file in the public folder: both are put right,
-        # because every file is written fresh and the folder is emptied first.
+        # An edit of the same length and time, and a leftover file: both are put right.
         readme = os.path.join(self.public, "etta", "README.md")
         with open(readme, "rb") as handle:
             data = handle.read()
@@ -575,9 +542,7 @@ class Release(unittest.TestCase):
         self.assertNotIn("commit -m", stdout)
 
     def test_checksums_that_were_never_published_are_still_to_be_committed(self):
-        # The version was published before the release wrote SHA256SUMS: the plugin and
-        # the packages are the same, but there is a new file, so the tool must not say
-        # that nothing is left to commit.
+        # As if published before the release wrote SHA256SUMS: the packages match, but one file is new.
         self.released()
         self.commit(self.public, "Version " + self.version())
         git(self.public, "rm", "-q", "downloads/SHA256SUMS")
@@ -590,12 +555,8 @@ class Release(unittest.TestCase):
         self.assertIn("already published with the same plugin files and packages", stdout)
 
     def test_a_file_the_public_checkout_would_not_commit_stops_the_release(self):
-        # The public repository ignores the names of a learner's files, so that no record
-        # is ever committed there. A plugin file one of those lines matches would be
-        # written and read back correctly and then left out by "git add", and the
-        # published plugin folder would differ from the packages beside it.
-        # C323: the lines are now the ones the release itself writes (public/gitignore in
-        # the development repository), so that is where this test puts them.
+        # "git add" would leave out a plugin file the public .gitignore matches (it names a learner's files), and
+        # the published folder would then differ from the packages.
         def rules(text, message):
             self.edit("public/gitignore", lambda _old: text)
             self.commit(self.dev, message)
@@ -605,13 +566,11 @@ class Release(unittest.TestCase):
                               os.path.join("public", "gitignore"))
         self.assertNotIn("Traceback", stderr)
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-        # A line that the public checkout holds today and the release does not bring is
-        # not asked: the release replaces the file.
+        # The release replaces the public checkout's own .gitignore, so its present lines do not count.
         with open(os.path.join(self.public, ".gitignore"), "w") as handle:
             handle.write("references/\n")
         self.commit(self.public, "A line the release replaces")
-        # A line that excepts a file works, and a file that is already in the public
-        # repository is committed whatever the lines say: neither stops the release.
+        # Neither an excepted file nor one already in the public repository stops the release.
         rules("progress.md\n!/etta/commands/progress.md\n", "A line with its exception")
         self.released()
         self.commit(self.public, "Version " + self.version())
@@ -620,15 +579,12 @@ class Release(unittest.TestCase):
         rules("references/\n", "A line that matches files already published")
         self.released()
         self.assertEqual(git(self.public, "status", "--porcelain").strip(), "M .gitignore")
-        # The ignore file itself and the other pages are files of the release too.
         rules("*.md\n!/etta/**\n", "A line that matches a page")
         git(self.public, "rm", "-q", "index.md")
         self.commit(self.public, "A page the public repository does not hold yet")
         self.refused("ignore", "    index.md")
 
     def test_the_numbers_the_public_page_quotes_are_checked(self):
-        # C132: the public README once quoted 1,209 prerequisite links for a build with
-        # 1,213. The tool says what the build holds and names what the page does not say.
         index = json.loads(self.shipped["skills/etta-tutor/data/curriculum/index.json"].decode("utf-8"))
         concepts, projects = len(index["concepts"]), len(index["projects"])
         links = sum(len(row["pre"]) for row in index["concepts"].values())
@@ -638,8 +594,6 @@ class Release(unittest.TestCase):
                       % (self.version(), concepts, projects, "{:,}".format(links)), stdout)
         notes = [line.strip() for line in stdout.splitlines() if "README.md does not say" in line]
         self.assertEqual(len(notes), 4, stdout)
-        # C323: the page is the one in public/ here, with its version filled in by the
-        # tool, so that is the file this test writes; the note says where to correct it.
         page = ("Etta has **%d** concepts, %d projects and **%s** prerequisite links. "
                 "This is version {{version}}.\n")
 
@@ -676,7 +630,6 @@ class Release(unittest.TestCase):
             handle.write("Something else called etta.\n")
         self.refused("does not hold the Etta plugin")
         self.assertEqual(os.listdir(os.path.join(self.public, "etta")), ["notes.txt"])
-        # A link in place of either folder would send the files somewhere else.
         shutil.rmtree(os.path.join(self.public, "etta"))
         os.makedirs(os.path.join(self.work, "aside"))
         os.symlink(os.path.join(self.work, "aside"), os.path.join(self.public, "downloads"))
@@ -685,8 +638,6 @@ class Release(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.public, "etta")))
 
     def test_a_page_that_is_a_link_in_the_public_checkout_is_refused(self):
-        # C323: a page is written by path. A link in place of one, or of the folder one is
-        # kept in, would send the page's bytes to whatever the link names.
         aside = os.path.join(self.work, "aside")
         os.makedirs(os.path.join(aside, "folder"))
         kept = os.path.join(aside, "kept.md")
@@ -711,21 +662,17 @@ class Release(unittest.TestCase):
         self.refused(".claude-plugin/marketplace.json in the public checkout is a symbolic link")
         os.remove(os.path.join(self.public, ".claude-plugin", "marketplace.json"))
         os.rmdir(os.path.join(self.public, ".claude-plugin"))
-        # Nothing went through a link, and nothing else was written either.
         with open(kept) as handle:
             self.assertEqual(handle.read(), "Not a page of the public repository.\n")
         self.assertEqual(os.listdir(os.path.join(aside, "folder")), [])
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
         self.assertEqual(git(self.public, "status", "--porcelain"), "")
-        # Every page the release writes is among the names checked, and so is the folder of one
-        # that is kept in a folder.
         tool = load(RELEASE, "etta_release_tool_links")
         self.assertEqual(sorted(there for _here, there in tool.PAGES),
                          sorted(there for there, _text in PAGES.values()))
 
     def test_the_read_back_does_not_take_a_link_for_a_page(self):
-        # The second guard: a page that became a link after the first check is named by the
-        # read-back, even when what the link leads to holds the right bytes.
+        # Even when what the link leads to holds the right bytes.
         tool = load(RELEASE, "etta_release_tool_pages")
         pages = {"CLAUDE.md": b"Start the tutor.\n", ".claude-plugin/marketplace.json": b"{}\n"}
         tool.write_pages(self.public, pages)
@@ -741,9 +688,6 @@ class Release(unittest.TestCase):
                           "CLAUDE.md is missing or is not a plain file"])
 
     def test_a_test_run_with_no_line_of_totals_stops_the_release(self):
-        # C323: the pages state how many tests there are, and the number is read from the
-        # last line tools/check.py prints. A run that ends well without that line gives no
-        # number, and a page is not written with a made-up one.
         with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
             handle.write("print('ok      test_quick      2 tests')\nprint('Every file passed.')\n")
         self.commit(self.dev, "A check that prints no line of totals")
@@ -753,13 +697,11 @@ class Release(unittest.TestCase):
         self.assertNotIn("Traceback", stderr)
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
         self.assertEqual(git(self.public, "status", "--porcelain"), "")
-        # A line of totals that is not the tool's own wording is no line of totals.
         with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
             handle.write("print('1 file passed. About 2 tests.')\n")
         self.commit(self.dev, "A check with other words for its totals")
         self.refused("the test run did not print its line of totals")
         self.assertEqual(sorted(os.listdir(self.public)), [".git", "README.md"])
-        # With the line, the same release goes through and the pages state the number.
         with open(os.path.join(self.base, "tools", "check.py"), "w") as handle:
             handle.write("print('1 files: 1 passed, 0 failed, 0 with no tests of their own. 412 tests, "
                          "0 skipped. 1 seconds of testing in 1 seconds.')\n")
@@ -798,8 +740,6 @@ class Release(unittest.TestCase):
 
 
 class ThePublicPagesAsTheyAre(unittest.TestCase):
-    """The pages in public/ that a release writes into the public repository, read as they
-    are in this repository and held against the plugin beside them."""
 
     PAGES_DIR = os.path.join(os.path.dirname(_paths.TOOLS_DIR), "public")
 
@@ -808,8 +748,6 @@ class ThePublicPagesAsTheyAre(unittest.TestCase):
             return handle.read()
 
     def test_the_index_names_every_packaged_file(self):
-        # NEW-3 (end review of 1.15): index.md says it lists every file, and the four modules
-        # that stage 5 added (status, settings, requestlist, rebuild) were not in it.
         index = self.page("index.md")
         skill = os.path.join(_paths.PLUGIN_DIR, "skills", "etta-tutor")
         wanted = ["`%s`" % name for name in sorted(os.listdir(os.path.join(skill, "scripts", "ettalib")))
@@ -824,15 +762,11 @@ class ThePublicPagesAsTheyAre(unittest.TestCase):
         self.assertEqual([name for name in wanted if name not in index], [])
 
     def test_one_chat_at_a_time_is_said_on_the_public_page(self):
-        # C100: the plugin's own guide says it (test_instructions); the public page, which
-        # also says one record can be used from a phone, the web and a computer, did not.
         text = " ".join(self.page("README.md").split())
         self.assertIn("Study in one chat or on one device at a time, and finish a sitting before "
                       "starting another", text)
 
     def test_both_guides_say_who_may_have_an_account(self):
-        # A school student can be told by nobody else that a Claude account is for adults, and
-        # that a record kept only in the account can go with it.
         with open(os.path.join(_paths.PLUGIN_DIR, "README.md"), encoding="utf-8") as handle:
             guide = handle.read()
         page = " ".join(self.page("README.md").split())
@@ -848,8 +782,6 @@ class ThePublicPagesAsTheyAre(unittest.TestCase):
 
 
 class TheAutomaticCheck(unittest.TestCase):
-    """C130: the whole suite runs on every push and pull request, on the oldest Python Etta
-    supports and on a current one, without a validator from outside the project."""
 
     def test_the_workflow_runs_the_whole_check_on_both_pythons(self):
         top = os.path.dirname(os.path.dirname(TESTS_DIR))
@@ -859,8 +791,7 @@ class TheAutomaticCheck(unittest.TestCase):
             lines = [line.split("#")[0].rstrip() for line in handle.read().splitlines()]
         text = "\n".join(lines)
         self.assertIn("\non:\n  push:\n  pull_request:\n", text)
-        # Both Pythons, and 3.8 on an image that still offers it: the first run on GitHub failed
-        # because the newest Ubuntu image has no Python 3.8.
+        # Python 3.8 needs an image that still offers it: the newest Ubuntu does not.
         self.assertRegex(text, r'- python-version: "3\.8"\n\s+os: ubuntu-22\.04')
         self.assertRegex(text, r'- python-version: "3\.x"\n\s+os: ubuntu-latest')
         self.assertIn("ETTA_SKILL_VALIDATOR: none", text)
@@ -874,9 +805,6 @@ class TheAutomaticCheck(unittest.TestCase):
 
 
 class ThePluginReadme(unittest.TestCase):
-    """C434: the page said "about 3,200" tests when the suite had over 4,000. A number
-    written by hand goes out of date with the next test, so the page names the command that
-    prints it."""
 
     def test_the_tests_row_gives_no_number_and_names_the_command_that_prints_it(self):
         with open(os.path.join(os.path.dirname(TESTS_DIR), "README.md"), encoding="utf-8") as handle:
@@ -890,11 +818,6 @@ TYPECHECK = os.path.join(_paths.TOOLS_DIR, "typecheck.py")
 
 
 class TheStaticCheck(unittest.TestCase):
-    """C428: tools/typecheck.py runs mypy over the annotated modules of the engine, for
-    whoever has mypy. None of these tests needs it: mypy is stood in for.
-
-    C433: there are six of them since replay.py declares what it reads of a quiz, so the
-    tests below that said "five" say "six", and the totals name replay.py last."""
 
     CLEAN = "Success: no issues found in 6 source files\n"
     FOUND = ("ettalib/quizflow.py:1524: error: TypedDict \"Result\" has no key \"verdit\"  [typeddict-item]\n"
@@ -927,8 +850,6 @@ class TheStaticCheck(unittest.TestCase):
         self.assertEqual(command[-6:], ["ettalib/" + name for name in self.tool.MODULES])
         for name in self.tool.MODULES:
             self.assertTrue(os.path.isfile(os.path.join(_paths.SCRIPTS_DIR, "ettalib", name)), name)
-        # Nothing is left behind in the repository (mypy's cache), and a module that the six
-        # import is read for what it declares but is not itself reported on.
         self.assertIn("--cache-dir=" + os.devnull, command)
         self.assertIn("--follow-imports=silent", command)
 
@@ -940,7 +861,7 @@ class TheStaticCheck(unittest.TestCase):
         self.assertEqual(self.main(self.FOUND, 1), 1)
         text = "\n".join(self.said)
         for line in self.FOUND.splitlines()[:4]:
-            self.assertIn(line, text)                   # every message, and the notes under them
+            self.assertIn(line, text)
         self.assertEqual(self.said[-1], "3 diagnostics in the six modules: quizflow.py 1, quizlog.py 2, "
                                         "quizschema.py 0, grading.py 0, store.py 0, replay.py 0.")
 
@@ -954,7 +875,7 @@ class TheStaticCheck(unittest.TestCase):
 
     def test_a_mypy_that_could_not_run_is_not_taken_for_a_clean_result(self):
         self.assertEqual(self.main("ettalib/nowhere.py: error: cannot read file\n", 2), 3)
-        self.assertEqual(self.main("", 0), 3)           # it said nothing at all
+        self.assertEqual(self.main("", 0), 3)
         self.assertIn("Nothing can be said", "\n".join(self.said))
 
     def test_it_is_no_part_of_the_tests_or_of_the_automatic_check(self):
@@ -964,7 +885,6 @@ class TheStaticCheck(unittest.TestCase):
         for path in (CHECK, RELEASE, os.path.join(top, ".github", "workflows", "plugin.yml")):
             with open(path, encoding="utf-8") as handle:
                 self.assertNotIn("typecheck", handle.read(), path)
-        # And no file of settings for it that the engine's folders would then carry.
         for name in ("mypy.ini", ".mypy.ini", "setup.cfg", "pyproject.toml"):
             for folder in (top, base, _paths.PLUGIN_DIR, _paths.SKILL_DIR, _paths.SCRIPTS_DIR):
                 self.assertFalse(os.path.exists(os.path.join(folder, name)), os.path.join(folder, name))
@@ -977,7 +897,7 @@ class TheStaticCheck(unittest.TestCase):
 
 
 class TheToolsKeepTheEngineRules(unittest.TestCase):
-    """The tools are run by the automatic check on the oldest Python Etta supports."""
+    """The automatic check runs the tools on the oldest Python Etta supports."""
 
     TOOLS = ("check.py", "release.py", "package.py", "typecheck.py")
 
@@ -1004,8 +924,7 @@ class TheToolsKeepTheEngineRules(unittest.TestCase):
                                      "%s imports %s" % (name, module))
 
     def test_no_test_or_tool_asks_who_the_user_is_without_asking_whether_it_can(self):
-        # C146: os.geteuid is not there on Windows. One bare call ended the longest test of
-        # the suite on its last lines there.
+        # os.geteuid is not there on Windows.
         call, guard = "os." + "geteuid()", 'hasattr(os, "geteuid") and '
         found, bare = 0, []
         for folder in (TESTS_DIR, _paths.TOOLS_DIR, _paths.SCRIPTS_DIR, os.path.join(_paths.SCRIPTS_DIR, "ettalib")):

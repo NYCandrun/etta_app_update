@@ -1,17 +1,13 @@
 """One run as a list of events, and the engine commands and quizzes found in it.
 
-An event is a dictionary with "kind" and "turn" (0 for the learner's opening message and the
-tutor's answer to it, then 1, 2, ...):
+Every event has "kind" and "turn" (0 for the learner's opening message and the tutor's answer to it, then 1, 2, ...):
 
     {"kind": "learner", "text"}
-    {"kind": "text", "text", "final"}       something the tutor wrote. `final` is true for what
-                                            comes after the turn's last tool call: the part every
-                                            host shows, and all that the learner is given here
+    {"kind": "text", "text", "final"}       `final` is true after the turn's last tool call: only that is shown to the
+                                            learner
     {"kind": "tool", "tool", "input", "result", "error", "message", "sub"}
-                                            `message` tells calls made side by side apart; `sub`
-                                            is true for a call a helper agent made
-
-`from_stream` turns what `claude -p --output-format stream-json` prints into such events.
+                                            `message` is the same for calls made side by side; `sub` is true for a
+                                            call a helper agent made
 """
 
 import json
@@ -50,7 +46,7 @@ def _result_text(content):
 
 
 def from_stream(objects, turn):
-    """The events of one tutor turn, in order."""
+    """The events of one tutor turn, from the objects `claude -p --output-format stream-json` printed."""
     events, calls = [], {}
     for item in objects:
         if item.get("type") not in ("assistant", "user"):
@@ -78,7 +74,6 @@ def from_stream(objects, turn):
 
 
 def mark_final(events):
-    """Mark the texts after the last tool call of one turn's events."""
     last = max([index for index, event in enumerate(events) if event["kind"] == "tool"] or [-1])
     for index, event in enumerate(events):
         if event["kind"] == "text":
@@ -93,8 +88,8 @@ def shown(events):
 # --- engine commands ----------------------------------------------------------------------------
 
 class Call(object):
-    """One Bash call that runs the engine, taken apart. `problems` lists what is wrong with its
-    form (anything but the one plain line the skill gives)."""
+    """One Bash call that runs the engine, taken apart. `problems` lists how it differs from the one plain line the
+    skill gives."""
 
     def __init__(self, index, event):
         self.index, self.turn, self.message = index, event["turn"], event.get("message")
@@ -177,8 +172,7 @@ class Call(object):
         return None
 
     def folders(self):
-        """Every learner's folder, or folder to look for one in, that the command names, and
-        the one its reply says it used."""
+        """Every folder the command names to use or to look in, and the one its reply says it used."""
         named = [self.home] if self.home is not None else []
         for number, token in enumerate(self.args):
             if token == "--root" and number + 1 < len(self.args):
@@ -190,8 +184,7 @@ class Call(object):
         return named + ([told] if isinstance(told, str) and told.startswith("/") else [])
 
     def matches(self, pattern):
-        """Whether this is the command a scenario means: "quiz new", "brief --for lesson", or
-        two of them with "|" between."""
+        """Whether this is the command a scenario means: "quiz new", "brief --for lesson", or several with "|"."""
         for choice in pattern.split("|"):
             wanted = choice.split()
             words = []
@@ -228,8 +221,7 @@ def runs_engine(command):
 
 
 def hidden_engine_calls(events):
-    """Shell commands that do not name the engine and still got an engine's reply: a script or
-    an alias that runs it out of sight."""
+    """Shell commands that do not name the engine and still got its reply, through a script or an alias."""
     return [event for event in events if event["kind"] == "tool" and event["tool"] == "Bash"
             and not runs_engine(event["input"].get("command") or "")
             and re.match(r"\s*(?:Exit code \d+\s*)?\{", event["result"] or "")
@@ -239,8 +231,7 @@ def hidden_engine_calls(events):
 # --- the files the tutor wrote, and its quizzes ---------------------------------------------------
 
 def file_at(events, path, before):
-    """What a file held just before event number `before`, from the tutor's own writes and
-    edits, or None when that cannot be told."""
+    """What a file held just before event number `before`, from the tutor's own writes and edits, or None."""
     path, text = os.path.normpath(path), None
     for event in events[:before]:
         if event["kind"] != "tool" or event["error"]:
@@ -265,9 +256,8 @@ def json_at(events, path, before):
 
 
 class Quiz(object):
-    """One quiz from sealing to recording. The numbers are places in the list of events: None
-    when it did not happen. `key` is the list of questions with their answers (None when the
-    tutor's file could not be read back), `questions` what the engine returned to present."""
+    """One quiz from sealing to recording. The numbers are places in the list of events, None when it did not happen.
+    `key` is the list of questions with their answers, or None; `questions` is what the engine returned to present."""
 
     def __init__(self, opened, kind, concept, key, questions):
         self.opened, self.kind, self.concept, self.key, self.questions = opened, kind, concept, key, questions
@@ -279,7 +269,7 @@ class Quiz(object):
 
 
 def quizzes(events, calls, start_quiz=None):
-    """Every sealed quiz of the run, in order; the first may have been open from the start."""
+    """Every sealed quiz of the run, in order. `start_quiz` was open from the start."""
     found, current = [], None
     if start_quiz:
         current = Quiz(-1, "review", None, start_quiz, None)

@@ -1,29 +1,4 @@
-"""Faults an outside audit found in projects, curriculum checks and charts, each with the
-test that fails on the code as it was.
-
-Projects (ettalib/projects.py, references/extras.md, agents/project-reviewer.md):
-- a review never writes over an earlier review's files, even when the learner's date comes
-  round again after a change of time zone (dates A, B, A), and a replay of those reviews
-  reads each one's own result;
-- what a brief says the learner is given is provided by the tutor: the brief says so, the
-  tutor's and the reviewer's instructions say how, and every shipped brief that depends on
-  such material calls it supplied or given;
-- a project score is a whole number;
-- a result with more than the most entries a list may carry is refused, not cut short, and
-  the instructions no longer say the journal keeps every submission.
-
-Curriculum data (ettalib/curriculum.py, ettalib/placement.py):
-- `validate` reports a project with no title, description or objectives, and an index whose
-  concepts or projects are listed in another order than the domain files;
-- the placement plan refuses a min_rung that is not a rung of the ladder.
-
-Charts (ettalib/chart.py, references/charts.md):
-- a bar chart whose series disagree about the x of a bar is reported (a warning in a lesson
-  chart, an error in a quiz figure);
-- neighboring ticks of a large or tiny axis no longer share one label.
-
-Standard library only.
-"""
+"""Project reviews and their files, checks on the curriculum data, bars out of place in a chart, and tick labels."""
 
 import copy
 import json
@@ -69,18 +44,15 @@ def read(*parts):
 
 
 def project_events(home):
-    """Every project_record event of a folder, oldest first."""
     events = []
     for path in store.history_paths(home):
         events.extend(event for event in store.events_in(path) if event["type"] == "project_record")
     return sorted(events, key=lambda event: event["seq"])
 
 
-# --- C1: a review never writes over an earlier review's files ---------------------------------
+# --- a review never writes over an earlier review's files -------------------------------------
 
 class ReviewFilesOnTheCommandLine(CliCase):
-    """`project record` on the shipped curriculum, with the learner's date going A, B, A."""
-
     PID = "alg_proj_01"
 
     def open_project(self):
@@ -118,8 +90,6 @@ class ReviewFilesOnTheCommandLine(CliCase):
         self.assertEqual([entry["attempt"] for entry in
                           (json.loads(self.read(reply["evaluation_path"])) for reply in replies)], [1, 2, 3])
 
-        # The journal names a different file for each review, and so does the history: what a
-        # replay of each event would read is that review's own result.
         journal = self.state()["projects"][self.PID]["submissions"]
         self.assertEqual([(entry["score"], entry["feedback"]) for entry in journal],
                          [(81, "feedback-2026-01-02-3.md"), (62, "feedback-2026-01-01.md"),
@@ -152,7 +122,6 @@ class ReviewFilesOnTheCommandLine(CliCase):
         self.assertEqual(self.snapshot(), before)
 
     def snapshot(self):
-        """Every file of the learner's folder with its bytes."""
         found = {}
         for folder, _, names in os.walk(self.home):
             for name in names:
@@ -163,11 +132,6 @@ class ReviewFilesOnTheCommandLine(CliCase):
 
 
 class AReviewSentAgainAfterAFailedWrite(CliCase):
-    """C126: a review whose save failed partway, sent again as the error says to. When the
-    save had reached the history, the second sending was counted as a second attempt; when
-    it had not, the first sending's feedback page stayed in the folder under the date's name
-    and the review was filed under another."""
-
     PID = ReviewFilesOnTheCommandLine.PID
     open_project = ReviewFilesOnTheCommandLine.open_project
     review = ReviewFilesOnTheCommandLine.review
@@ -230,8 +194,8 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
                          [(85, "feedback-2026-01-02.md")])
         self.assertEqual(state["xp"]["total"], C.PROJECT_XP)
         self.assertEqual(self.review_files(), ["evaluation-2026-01-02.json", "feedback-2026-01-02.md"])
-        # The second sending saved nothing, so state.json is still the copy from before the
-        # review, and each load adds the review from the history. The next saved change writes it.
+        # state.json is still the copy from before the review, and each load adds the review from the history, until
+        # the next saved change writes it.
         self.etta("note", "--file", self.write("note.json", {"text": "Works carefully."}), now="2026-01-02T10:03:00Z")
         self.assertIs(self.etta("doctor", now="2026-01-02T10:04:00Z")["healthy"], True)
         self.assertEqual(self.state()["projects"][self.PID]["attempts"], 1)
@@ -253,8 +217,6 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(self.review_files(), ["evaluation-2026-01-02.json", "feedback-2026-01-02.md"])
 
     def test_the_same_result_sent_again_in_a_later_sitting_is_the_review_already_saved(self):
-        """references/extras.md has the tutor keep a result it could not record and record it
-        next time: when it had been recorded after all, the second sending adds nothing."""
         first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
         before = self.snapshot()
         again = self.etta("project", "record", self.PID, "--file", self.result, now="2026-01-05T09:00:00Z")
@@ -262,7 +224,6 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual((again["attempts"], again["feedback_path"], again["evaluation_path"]),
                          (1, first["feedback_path"], first["evaluation_path"]))
         self.assertEqual(self.snapshot(), before, "nothing was written")
-        # Another review, or the same words with another score, is a new attempt as before.
         other = self.review("2026-01-05T09:10:00Z", 85)
         self.assertNotIn("already_recorded", other)
         self.assertEqual(other["attempts"], 2)
@@ -274,10 +235,8 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual(fourth["attempts"], 4)
 
     def test_a_review_saved_under_an_earlier_date_than_the_newest_history_file_keeps_its_files(self):
-        """Guards the fix (C126): the learner's date can come round again after a change of time
-        zone. The review's files then carry an earlier date than the newest history file, which
-        is where its line goes all the same (store._day_file) and where it is looked for: the
-        save is not taken for one that never reached the history, and its files stay."""
+        """The review's files carry an earlier date than the newest history file, which is where its line goes all the
+        same (store._day_file) and where it is looked for."""
         self.etta("project", "record", self.PID, "--file", self.write("first.json", dict(self.BODY, score=55)),
                   now="2026-01-02T00:30:00Z")                           # January 2 where days are counted
         self.etta("set", "utc_offset_minutes", "-300", now="2026-01-02T00:40:00Z")
@@ -287,7 +246,7 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
         self.assertEqual([event["payload"]["score"] for event in project_events(self.home)], [55, 85])
         self.assertEqual(self.review_files(), ["evaluation-2026-01-01.json", "evaluation-2026-01-02.json",
                                                "feedback-2026-01-01.md", "feedback-2026-01-02.md"])
-        self.etta("status", now="2026-01-02T01:01:00Z")                 # as the error says
+        self.etta("status", now="2026-01-02T01:01:00Z")
         code, again = self.record_here(now="2026-01-02T01:02:00Z")
         self.assertEqual((code, again.get("already_recorded"), again["attempts"]), (0, True, 2), again)
         self.assertEqual(again["feedback_path"], "projects/%s/feedback-2026-01-01.md" % self.PID)
@@ -295,12 +254,7 @@ class AReviewSentAgainAfterAFailedWrite(CliCase):
 
 
 class AReviewSentAgainWhereItsFilesAreNot(CliCase):
-    """C415: the guard of C126 knew the newest review by rereading its evaluation file. In a
-    working copy made as references/storage.md lists it (no projects/ folder), and in a folder
-    imported from an export of such a copy, that file is not there: the same review sent again
-    was counted as a second attempt, with a second journal entry, a second event and its
-    patterns counted twice. The journal entry now keeps a digest of the review's result, saved
-    with it, and the guard compares that first."""
+    """The evaluation file is missing here, so the review sent again is known by the digest in its journal entry."""
 
     PID = ReviewFilesOnTheCommandLine.PID
     open_project = ReviewFilesOnTheCommandLine.open_project
@@ -316,8 +270,7 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
         self.first = self.etta("project", "record", self.PID, "--file", self.result, now=self.WHEN)
 
     def working_copy(self, name, also=()):
-        """A copy of the folder as references/storage.md lists it for a folder the scripts
-        cannot reach: the marker, the state, the newest day of the history, and `also`."""
+        """The copy kept of a folder the scripts cannot reach: marker, state, newest day of the history, and `also`."""
         copy = os.path.join(self.tmp, name, "Etta")
         newest = os.path.relpath(store.history_paths(self.home)[-1], self.home)
         for rel in ("etta.json", "state.json", newest) + tuple(also):
@@ -327,7 +280,6 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
 
     @staticmethod
     def files_of(home):
-        """Every file of a folder with its bytes."""
         found = {}
         for folder, _, names in os.walk(home):
             for name in names:
@@ -394,14 +346,12 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
                 revised = self.send_again(home, body=dict(self.BODY, score=90))
                 self.assertEqual((revised["attempts"], revised.get("already_recorded")), (2, None))
                 self.assertEqual(len(project_events(home)), 2)
-                # The same words with another summary are another review too.
                 reworded = self.send_again(home, now="2026-01-02T10:09:00Z",
                                            body=dict(self.BODY, score=90, summary="A second look."))
                 self.assertEqual((reworded["attempts"], reworded.get("already_recorded")), (3, None))
 
     def test_a_review_saved_by_1_15_has_no_digest_and_is_still_known_by_its_file(self):
-        """A record written before the digest was kept opens and works unchanged: the guard
-        falls back to the evaluation file, as it did, and nothing is added to the old entry."""
+        """The evaluation file is compared instead, and nothing is added to the old entry."""
         state = self.state()
         del state["projects"][self.PID]["submissions"][0]["digest"]
         store.commit(self.home, state, "test_setup", {}, datetime(2026, 1, 2, 10, 1, tzinfo=timezone.utc))
@@ -424,11 +374,8 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
 
 
 class ReviewFileNames(RecordCase):
-    """projects.record on the small curriculum: the names it may not take."""
-
     def test_files_the_record_does_not_know_are_not_written_over(self):
-        # As after the record was restored from an older copy: the folder holds a review of today
-        # that the record has no entry for.
+        # As after the record was restored from an older copy, with no entry for the review of today.
         for name in ("feedback-%s.md" % day(0), "evaluation-%s.json" % day(0)):
             store.write_text(self.home, "projects/%s/%s" % (SMALL_PID, name), "an earlier review\n")
         out = self.record(score=75)
@@ -465,8 +412,6 @@ class ReviewFileNames(RecordCase):
 
 
 class ReviewsReplayed(ReplayCase):
-    """A sitting with project reviews, set aside and replayed onto the newer record."""
-
     def review(self, when, score, **more):
         body = dict(copy.deepcopy(REPLAY_RESULT), score=score, summary="The review that scored %d." % score, **more)
         return self.mine.command(when, lambda state: projects.record(self.mine.home, state, REPLAY_CUR, REPLAY_PID,
@@ -500,8 +445,6 @@ class ReviewsReplayed(ReplayCase):
         self.assertHealthy()
 
     def test_a_review_with_the_most_entries_a_list_may_carry_is_replayed_whole(self):
-        # What an evaluation file written before lists over the limit were refused could hold at
-        # most: the limit itself. It is read back and recorded again without loss.
         fixes = [{"where": "step %d" % n, "wrong": "wrong %d" % n, "right": "right %d" % n}
                  for n in range(1, projects.LIST_MAX_ITEMS + 1)]
         strengths = ["strength %d" % n for n in range(1, projects.LIST_MAX_ITEMS + 1)]
@@ -519,7 +462,7 @@ class ReviewsReplayed(ReplayCase):
         self.assertHealthy()
 
 
-# --- C4: a list over its limit is refused, and the journal sentence ---------------------------
+# --- a list over its limit is refused, and the journal sentence -------------------------------
 
 class ListLimits(RecordCase):
 
@@ -545,8 +488,6 @@ class ListLimits(RecordCase):
         self.assertNotIn(SMALL_PID, self.state.get("projects") or {})
 
     def test_a_score_no_float_can_hold_is_refused_like_any_other_out_of_range(self):
-        """C127: a whole number of a thousand digits ended the command with an internal
-        error; it is refused as outside 0 to 100, named by its length."""
         before = self.saved_state()
         for score, words in ((10 ** 1000, "score of 1001 digits is outside 0 to 100"),
                              (-(10 ** 400), "score of 401 digits is outside 0 to 100"),
@@ -592,7 +533,7 @@ class ListLimits(RecordCase):
         self.assertIn("at most twelve entries", read(AGENTS, "project-reviewer.md"))
 
 
-# --- C2 and C3: what a brief says the learner is given; the score ---------------------------
+# --- what a brief says the learner is given; the score --------------------------------------
 
 class GivenMaterial(SmallHomeCase):
 
@@ -658,7 +599,7 @@ class ShippedBriefs(unittest.TestCase):
         for words in ("400 GeV", "200 GeV", "p + p → p + p + π⁰", "(1.64, 0.56, 4.62)", "(−0.74, −1.06, 1.38)",
                       "J/ψ (3.097 GeV/c²)"):
             self.assertIn(words, description)
-        # The two muons really do come from a J/psi: the invariant mass of the pair is 3.10 GeV/c^2.
+        # The invariant mass of the two muons is that of a J/psi, 3.10 GeV/c^2.
         muon = 0.106
         one, two = (1.64, 0.56, 4.62), (-0.74, -1.06, 1.38)
         energy = sum((muon ** 2 + sum(p * p for p in momentum)) ** 0.5 for momentum in (one, two))
@@ -682,11 +623,9 @@ class ShippedBriefs(unittest.TestCase):
             self.assertEqual(CUR.projects()[pid]["d"], domain, pid)
 
 
-# --- C5: what `validate` and the placement plan now refuse ------------------------------------
+# --- what `validate` and the placement plan refuse --------------------------------------------
 
 class DamagedData(unittest.TestCase):
-    """Checks on copies of the shipped data folder, damaged the way a hand edit might."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-audit-data-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -803,7 +742,7 @@ class DamagedData(unittest.TestCase):
         return store.init_home(home, {"daily_goal_minutes": 30}, {"name": "Ada"}, SMALL_NOW)
 
 
-# --- D2: bars that would stand under another series' x value ------------------------------------
+# --- bars that would stand under another series' x value ----------------------------------------
 
 def bars(*series, **more):
     return dict({"kind": "bar", "data": [{"label": label, "points": points} for label, points in series]}, **more)
@@ -838,9 +777,7 @@ class BarOrder(CliCase):
                      bars(("A", [[2019, 1]]), ("B", [[2019, 9], [2020, 8]])),                  # a longer later series
                      bars(("A", [[2019, 1], [2020, 2]]), ("B", [[2020, 9]]), categories=["North", "South"]),
                      bars(("A", [[2019, 1], [2020, 2]])),
-                     # A line chart places points by x, so the rule about bars does not apply. (C123: the
-                     # second series had one point, for which a line chart draws nothing; that is now
-                     # refused in a quiz figure for its own reason, so it has two here.)
+                     # A line chart places points by x, so the rule about bars does not apply.
                      {"kind": "line", "data": [{"points": [[2019, 1], [2020, 2]]},
                                                {"points": [[2020, 9], [2021, 7]]}]}):
             self.assertEqual(chart.check(spec)[1], [], spec)
@@ -863,7 +800,7 @@ class BarOrder(CliCase):
         self.assertIn("reported in a warning (in a quiz figure, an error)", text)
 
 
-# --- D3: neighboring ticks with one label -------------------------------------------------------
+# --- neighboring ticks with one label -----------------------------------------------------------
 
 class TickLabels(CliCase):
 
@@ -890,8 +827,7 @@ class TickLabels(CliCase):
         self.assertEqual(chart._to_exponential(999999, 2), "1.0e+6")
 
     def test_neighboring_ticks_differ_wherever_the_label_has_room(self):
-        # Axes from 100,000 up and below 0.0001, with spans from the whole value down to a
-        # thousandth of it (finer needs more decimals than the margin holds above ten million).
+        # Axes from 100,000 up and below 0.0001. Much finer spans need more decimals than the margin holds.
         for exponent in (-9, -7, -5, 5, 6, 7, 9, 12):
             for lead in (1.0, 2.5, 9.3):
                 low = lead * 10 ** exponent

@@ -1,13 +1,10 @@
 """The recording: how it is written to a file, and how two recordings are compared.
 
-A recording is one JSON object, written with one scenario on a line so that the file can be
-searched with ordinary tools:
-
     {"format": 1,
      "header": {...},                 what was pinned, masked and replaced; compared
      "information": {...},            the machine, the engine's folder; shown, never compared
      "scenarios": {
-      "<name>": {"tz": ..., "commands": n, "steps": [...], "final_listing": {...}},
+      "<name>": {"about": ..., "tz": ..., "commands": n, "steps": [...], "final_listing": {...}},
       ...}}
 
 A step is one of:
@@ -19,15 +16,9 @@ A step is one of:
     {"kind": "surprise", ...}         the scenario expected another outcome than it got
     {"kind": "aborted", ...}          the scenario could not go on
 
-A file's entry is {"sha256", "size", "mtime"} with "mode" when it is not 0644, "zip" (its
-members) for a zip file, and "text" for a text file: {"new": [lines]}, {"delta": [...]} against
-the same path's text one listing earlier (see textdelta), or {"copy_of": path} when the text
-is exactly what another file held one listing earlier. A folder's entry is {}.
-
-`compare` needs the two files to be equal in everything except "information". When they are
-not, it finds for each scenario the first step that differs and shows that difference in a
-form a person can read: the reply as indented JSON, a changed file as a line by line
-difference.
+A file's entry is {"sha256", "size", "mtime"}, with "mode" when it is not 0644, "zip" (its members) for a zip file, and
+"text" for a text file: {"new": [lines]}, {"delta": [...]} against the same path's text one listing earlier (see
+textdelta), or {"copy_of": path} when another file held this text one listing earlier. A folder's entry is {}.
 """
 
 import difflib
@@ -70,7 +61,7 @@ def totals(recording):
 # --- comparing ------------------------------------------------------------------------------------
 
 def compare(before, after):
-    """(identical, lines to print). `before` and `after` are recordings as `read` returns them."""
+    """(identical, lines to print)."""
     lines = []
     if before["header"] != after["header"]:
         lines.append("The two recordings were not made the same way (their headers differ):")
@@ -213,9 +204,8 @@ def _entry_summary(entry):
 
 
 def text_at(steps, index, path):
-    """The lines of the text file `path` as it stood after step `index`, or None when its
-    text was not kept."""
-    texts = {}                  # path -> lines, for every path followed so far
+    """The lines of the text file `path` as it stood after step `index`, or None when its text was not kept."""
+    texts = {}                  # path -> lines
     for step in steps[:index + 1]:
         files = step.get("files")
         if not files:
@@ -237,8 +227,7 @@ def text_at(steps, index, path):
 
 
 def _pretty_lines(lines):
-    """A file that is one JSON object on one line, spread over lines so that a difference in
-    it can be read; any other text as it is."""
+    """JSON on one line spread over lines, so that a difference in it can be read; any other text as it is."""
     text = "\n".join(lines)
     stripped = text.strip()
     if stripped[:1] in "{[" and len(lines) <= 2:
@@ -253,7 +242,7 @@ def _diff_output(old, new):
     if isinstance(old, dict) or isinstance(new, dict):
         return ["first : %s" % _clip(dumps(old)), "second: %s" % _clip(dumps(new))]
     a, b = _pretty_lines(old.split("\n")), _pretty_lines(new.split("\n"))
-    if a == b:      # the same JSON value, written differently (spacing, escapes, a final newline)
+    if a == b:
         return ["the same JSON value, written differently:", "first : %s" % _clip(repr(old)), "second: %s" % _clip(repr(new))]
     return _diff_lines(a, b)
 
@@ -264,7 +253,6 @@ def _diff_values(old, new):
 
 
 def _diff_lines(a, b):
-    """A unified difference, `-` for the first recording and `+` for the second."""
     found = [line.rstrip("\n") for line in difflib.unified_diff(a, b, "first", "second", n=2, lineterm="")][2:]
     return _clip_lines(found)
 

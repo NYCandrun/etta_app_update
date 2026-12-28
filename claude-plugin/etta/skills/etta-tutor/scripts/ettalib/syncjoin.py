@@ -1,28 +1,10 @@
 """Joining a folder that has history to a shared record that has history, or to an export of the
 same learner. Nothing here touches the store, and two learners' histories are never combined.
 
-The other record is a whole copy held as an ordinary Etta folder: the shared record loaded into
-this folder's .etta-sync/incoming/, or an export unpacked there (stage_export). compare says
-which of the CASES applies and writes nothing; join applies the outcome (one of the MODES), and
-finish completes a join that was interrupted. After a join the caller replays the sitting that
-was set aside (for a combine) and saves the folder.
-
-Before any file of the folder is written or removed, in this order:
-  1. exports/etta-before-link-<date>.zip is written, a full copy of the folder with every file as
-     it is on disk. An earlier copy is never replaced (-2, -3 and so on are added to the name).
-  2. The zip is read back and checked whole.
-  3. Every file about to be overwritten or removed is hashed again and must be the file in the
-     zip, byte for byte (_cover). A file changed since gives E_BUSY with nothing moved. A file
-     the zip does not hold is kept, not overwritten or removed, and named.
-  4. The half-applied marker (.etta-sync/apply.json) is written. It records the mode, so finish
-     works the plan out again from the two folders and ends the same way. Saves are refused
-     while it is there.
-A file the folder holds but never carries (too large for the shared record, or a link) is never
-overwritten, whatever the other record holds at that path.
-
-The state and the marker file etta.json are written last (_WRITE_ORDER), so a move cut short
-leaves the folder's old record readable. _plan decides and never writes; _cover may only take
-work out of a plan, never add to it; _move does exactly what the plan then says.
+The other record is a whole copy held as an ordinary Etta folder in this folder's
+.etta-sync/incoming/. compare says which of the CASES applies and writes nothing; join applies the
+outcome (one of the MODES), and finish completes a join that was interrupted. After a join the
+caller replays the sitting that was set aside (for a combine) and saves the folder.
 """
 
 import hashlib
@@ -43,8 +25,7 @@ BOTH_HAVE_WORK = "both-have-work"
 NO_SHARED_HISTORY = "no-shared-history"
 CASES = (DIFFERENT_LEARNERS, SAME_HISTORY, FOLDER_BEHIND, FOLDER_AHEAD, BOTH_HAVE_WORK, NO_SHARED_HISTORY)
 
-# The learner's choices, as `sync link --choose` takes them. COMBINE sets this folder's work after
-# the common point aside, takes the other record, and has the caller replay that work on top.
+# `sync link --choose`. COMBINE takes the other record, with this folder's own work replayed on top.
 COMBINE = "combine"
 KEEP_SHARED = "keep-shared"
 KEEP_FOLDER = "keep-folder"
@@ -53,48 +34,44 @@ _CHOICES_FOR = {BOTH_HAVE_WORK: (COMBINE, KEEP_SHARED, KEEP_FOLDER),
                 NO_SHARED_HISTORY: (KEEP_SHARED, KEEP_FOLDER)}
 _RECOMMENDED = {BOTH_HAVE_WORK: COMBINE}
 
-# What the other record is.
-SOURCE_SHARED = "shared record"     # the shared record, loaded whole into .etta-sync/incoming/
-SOURCE_EXPORT = "export"            # an export zip of the same learner, unpacked there (stage_export)
+SOURCE_SHARED = "shared record"
+SOURCE_EXPORT = "export"
 SOURCES = (SOURCE_SHARED, SOURCE_EXPORT)
 
-# Events that carry no study, and so do not count as work when the histories are compared.
+# Events that carry no study, and so do not count as work.
 NOT_WORK = ("import",)
 
-# The copies kept in exports/ before a join changes anything.
 EXPORTS_DIR = transfer.EXPORTS_DIR
-BEFORE_LINK_NAME = "etta-before-link-%s"            # %s: the learner's local date; ".zip" follows
+BEFORE_LINK_NAME = "etta-before-link-%s"            # %s: the learner's local date
 SHARED_BEFORE_LINK_NAME = "etta-shared-before-link-%s"
 ZIP_SUFFIX = ".zip"
 
-# How a join changes the folder.
 MODE_ADD = "add"            # the folder's record stays; the learner's files only the other holds come in
 MODE_UPDATE = "update"      # the folder takes the other record; files only in the folder are kept
 MODE_REPLACE = "replace"    # the folder's carried files become exactly the other record's
 MODE_KEEP = "keep"          # nothing in the folder moves; a shared record is replaced at the next save
 MODES = (MODE_ADD, MODE_UPDATE, MODE_REPLACE, MODE_KEEP)
 
-JOIN_DETAIL = "join"        # the key this module owns in the details of syncstate's half-applied marker
-PHASE_SET_ASIDE = "set-aside"     # the marker's phase while the folder's own work is being set aside ...
-PHASE_MOVING = "moving"           # ... and while files are being moved into the folder
+JOIN_DETAIL = "join"        # this module's key in the details of the half-applied marker
+PHASE_SET_ASIDE = "set-aside"     # the folder's own work is still being set aside
+PHASE_MOVING = "moving"
 
 KEPT_NO_COPY = ("the copy of this folder made first does not hold this file, so it was not overwritten "
                 "or removed")
 KEPT_NOT_CARRIED = ("this folder keeps a file at this path that the shared record does not carry (too "
                     "large, or not an ordinary file), so it was not overwritten")
 
-# The kinds of carried file, by part key.
-_RECORD = "record"          # the core (state, marker, quiz in progress), the history and the archive
-_VIEW = "view"              # dashboard.html and PROGRESS.md, worked out from the record
-_FILE = "file"              # everything else: quiz records and reports, lesson notes, charts, projects, others
+_RECORD = "record"
+_VIEW = "view"              # worked out from the record
+_FILE = "file"              # the learner's own files: quiz records, lesson notes, charts, projects and the rest
 
-# The files written last, in this order (_write_rank).
+# Written last, in this order, so that a move cut short leaves the folder's old record readable.
 _WRITE_ORDER = {"pending": 3, store.BAK_FILE: 4, store.STATE_FILE: 5, C.MARKER_FILE: 6}
 
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
 
-# What each kind of event counts as, in the summary of a side's work.
+# The count each kind of event adds to.
 _COUNTED = {"quiz_record": "quizzes", "testout_failed": "quizzes", "quiz_amend": "corrections",
             "lesson_done": "lessons", "lesson_notes": "pages_corrected", "note": "notes", "setting": "settings",
             "project_record": "projects",
@@ -112,7 +89,6 @@ _THINGS = (("quizzes", "a quiz", "quizzes"),
            ("projects", "a project review", "project reviews"),
            ("placements", "a placement", "placements"),
            ("other", "a change of another kind", "changes of other kinds"))
-# The counts in the order a reply gives them: the order of the words, with these at the end.
 _COUNTED_LATER = ("pages_corrected",)
 COUNT_FIELDS = tuple(field for field, _one, _many in _THINGS if field not in _COUNTED_LATER) + _COUNTED_LATER
 
@@ -123,16 +99,13 @@ _HASH_CHUNK = 1 << 20
 
 def compare(home, incoming=None, head=None, source=SOURCE_SHARED, now=None):
     """Compare the Etta folder `home` with the whole record held in `incoming` (by default
-    `home`/.etta-sync/incoming/). Nothing is written.
+    `home`/.etta-sync/incoming/).
 
     `head` is the shared record's head, when it has been read: its chain is tried first when looking
-    for the common point. `source` changes only the words. In the reply, "folder" and "record" are
-    each side's work after the common point (summary_of_work), "ask" says whether the learner must
-    choose, "files_to_copy_in" are the learner's files only the other record holds that join will
-    copy in, and "refused" (different learners only) is the error join raises.
-
-    Raises E_NO_HOME, E_USAGE when `incoming` holds no copy, E_SYNC_DAMAGED when it is not a whole
-    record, and E_NEWER_SCHEMA or E_OLDER_SCHEMA for a data format this engine does not read."""
+    for the common point. In the reply, "folder" and "record" are each side's work after the common
+    point (summary_of_work), "ask" says whether the learner must choose, "files_to_copy_in" are the
+    learner's files only the other record holds that join will copy in, and "refused" (different
+    learners only) is the error join raises."""
     home, incoming = _places(home, incoming, source)
     return _compare(home, incoming, head, source, _now(now))
 
@@ -206,9 +179,7 @@ def _files_to_copy_in(home, incoming, case):
 
 def summary_of_work(events, words=None):
     """What a run of history events holds, in counts, dates and words ("4 quizzes and a note from December
-    10 to 12"). "events" counts every event but an import. "quizzes" includes failed test-outs,
-    "lessons_started" are those begun and not finished, and "other" leaves out the steps of a quiz or
-    a lesson and the record's own start."""
+    10 to 12"). "events" counts every event but an import; "lessons_started" those not finished."""
     words = words or _Words(SOURCE_SHARED, {}, clock.now())
     counts = dict((field, 0) for field in COUNT_FIELDS)
     open_quizzes, open_lessons = [], []
@@ -229,7 +200,7 @@ def summary_of_work(events, words=None):
             open_quizzes.append(quiz_id)
         elif kind in _QUIZ_ENDS and quiz_id in open_quizzes:
             open_quizzes.remove(quiz_id)
-        elif kind == "placement":           # the placement check is recorded; its event names no quiz
+        elif kind == "placement":           # its event names no quiz
             open_quizzes = []
         if kind == "lesson_start" and concept not in open_lessons:
             open_lessons.append(concept)
@@ -254,19 +225,16 @@ def summary_of_work(events, words=None):
 @store.as_writer
 def join(home, choice=None, incoming=None, head=None, source=SOURCE_SHARED, now=None, details=None,
          keep_marker=False):
-    """Join the folder `home` to the whole record held in `incoming` (by default its
-    .etta-sync/incoming/): compare them again, then apply the outcome.
+    """Compare the folder `home` with the whole record held in `incoming` again, then apply the outcome.
 
-    `choice` (one of CHOICES) is needed exactly when the comparison asks; otherwise E_USAGE.
-    Different learners are refused with E_SYNC_WRONG_RECORD. Nothing is written in either case.
-
-    `details` (a dict) is kept in the half-applied marker for what the caller needs to finish. With
-    `keep_marker` the marker stays when the move is done: the caller writes base.json and index.json,
-    then removes it with syncstate.end_apply.
+    `choice` (one of CHOICES) is needed exactly when the comparison asks. `details` (a dict) is kept in
+    the half-applied marker for what the caller needs to finish. With `keep_marker` the marker stays
+    when the move is done: the caller writes base.json and index.json, then removes it with
+    syncstate.end_apply.
 
     The reply (_result) gives the lists of _Plan and what was moved. "aside" (also "replay") is the
     set-aside sitting the caller must replay, or None; "unsaved" says whether the folder now holds
-    anything the other record lacks, so that a save should follow."""
+    anything the other record lacks."""
     home, incoming = _places(home, incoming, source)
     _check_details(details)
     now = _now(now)
@@ -299,7 +267,8 @@ def join(home, choice=None, incoming=None, head=None, source=SOURCE_SHARED, now=
     if not changes:
         return _result(home, job, plan, comparison, [], [], dirty, details, words)
 
-    # From here on, the safety steps of the module's docstring, in that order.
+    # No file of the folder is overwritten or removed until a zip of the folder is read back whole, the
+    # file is found unchanged in it (_cover), and the half-applied marker is written.
     job["before_link"] = _write_copy(home, home, BEFORE_LINK_NAME % day, now)
     dirty.append(job["before_link"])
     _cover(home, plan, _zip_hashes(home, job["before_link"]), job["before_link"])
@@ -326,8 +295,8 @@ def _check_details(details):
 
 
 def _set_own_work_aside(home, incoming, job, marker_details, now):
-    """Set this folder's work after the common point aside for replay, under the half-applied marker, so
-    that finish does it again when it is cut short."""
+    """Set this folder's work after the common point aside for replay. The marker is written first, so that
+    finish does it again when it is cut short."""
     aside = syncstate.new_aside_dir(home, now)
     job["aside"] = _stored_path(home, aside)
     job["phase"] = PHASE_SET_ASIDE
@@ -344,10 +313,7 @@ def _set_own_work_aside(home, incoming, job, marker_details, now):
 def finish(home, now=None):
     """Finish a join that was interrupted while it changed the folder. Returns join's reply with
     "finished": True ("written" and "removed" hold only what this call moved), or None when no join is
-    half applied (no marker, or the marker of a load).
-
-    A join cut short before its sitting was set aside whole sets it aside again. Every file still to
-    be overwritten or removed must be the one in the before-link zip (E_BUSY otherwise)."""
+    half applied (no marker, or the marker of a load)."""
     home = _checked_home(home)
     pending = syncstate.apply_pending(home)
     details = pending.get("details") if isinstance(pending, dict) else None
@@ -388,8 +354,7 @@ def finish(home, now=None):
 
 
 def _result(home, job, plan, comparison, written, removed, dirty, details, words):
-    """The reply of join and of finish. `comparison` may lack any of its values: finish has only the part
-    the marker kept."""
+    """`comparison` may lack any of its values: finish has only the part the marker kept."""
     aside = _absolute(home, job["aside"]) if job.get("aside") else None
     out = {"case": job["case"], "choice": job["choice"], "source": job["source"], "mode": job["mode"],
            "common_point": comparison.get("common_point"), "folder": comparison.get("folder"),
@@ -447,8 +412,8 @@ class _Plan(object):
     """What a join does to the folder's carried files.
 
       writes      paths copied from the other record into the folder
-      replace     those of them the folder already holds (each must be in the before-link zip)
-      removes     paths of the folder removed (each must be in the before-link zip)
+      replace     those of them the folder already holds
+      removes     paths of the folder removed
       added       files only the other record held, copied in while the folder's record stays
       replaced    the learner's files whose content takes the other record's version
       dropped     the learner's files only in this folder, removed
@@ -500,9 +465,8 @@ def _plan_only_there(plan, home, mode, path, kind):
 
 
 def _plan_differing(plan, mode, path, kind, same_content):
-    """Plan one file both carry that is not the same on both sides. With `same_content` only the
-    modification times differ: the file is still written where the folder takes the other record,
-    since the record keeps times exactly, but it is not named to the learner."""
+    """Plan one file both sides hold that is not the same. With `same_content` only the modification times
+    differ: it is still written, since the record keeps times exactly, but not named to the learner."""
     if mode in (MODE_UPDATE, MODE_REPLACE):
         plan.writes.append(path)
         plan.replace.add(path)
@@ -526,8 +490,7 @@ def _plan_only_here(plan, mode, path, kind):
 def _cover(home, plan, copies, copy_path):
     """Check that every file the plan overwrites or removes is in the before-link zip `copy_path`
     (`copies`: {path: SHA-256}) exactly as it is now. A file the zip does not hold (an export leaves
-    some out) is taken out of the plan, kept and named; a file that changed since the zip was
-    written raises E_BUSY, before this call moves anything."""
+    some out) is taken out of the plan, kept and named; one that changed since raises E_BUSY."""
     uncovered = []
     for path in sorted(plan.replace | set(plan.removes)):
         copy = copies.get(path)
@@ -573,8 +536,7 @@ def _move(home, incoming, plan):
 
 
 def _write_rank(path):
-    """The sort key of the moves: the learner's files, then the history and the archive, then the files of
-    _WRITE_ORDER."""
+    """The learner's files go first, then the history and the archive, then the files of _WRITE_ORDER."""
     top = path.split("/", 1)[0]
     rank = _WRITE_ORDER.get(path, _WRITE_ORDER.get(top))
     if rank is None:
@@ -604,8 +566,7 @@ def _write_copy(home, folder, stem, now):
     rel = _free_name(home, stem)
     target = _join(home, rel)
     if folder == home:
-        # Every file as it is on disk, a damaged or stale state.json included: _cover compares
-        # the folder with this copy file by file before anything is overwritten or removed.
+        # Every file as it is on disk, a damaged state.json included: _cover compares the folder with it.
         transfer.export_zip(home, rel, now=now, verbatim=True)
     else:
         transfer.export_zip(folder, target, now=now)
@@ -639,12 +600,7 @@ def _free_name(home, stem):
 
 def stage_export(home, zip_path):
     """Check an export zip whole and, when it is this learner's, unpack its record into
-    .etta-sync/incoming/, so that compare and join (with source SOURCE_EXPORT) treat it as they treat
-    the shared record. What incoming/ held before is replaced.
-
-    Refuses, with nothing written, a zip that cannot be used (E_BAD_IMPORT, E_NEWER_SCHEMA,
-    E_OLDER_SCHEMA), another learner's export (E_SYNC_WRONG_RECORD), and a folder a load is being
-    moved into (E_SYNC_LOAD_UNFINISHED)."""
+    .etta-sync/incoming/ (replacing what is there), for compare and join with SOURCE_EXPORT."""
     home = _checked_home(home)
     if not store.is_home(home):
         raise _no_home(home)
@@ -677,8 +633,8 @@ def stage_export(home, zip_path):
 
 def _learner_of(folder):
     """A folder's learner, from state.json or state.json.bak (whichever first passes its checksum), else
-    from the marker; None when none of them names one. store.load may restore a marker, so it is not
-    used here: a comparison writes nothing."""
+    from the marker; None when none of them names one. Not from store.load, which may restore a marker:
+    a comparison writes nothing."""
     for name in (store.STATE_FILE, store.BAK_FILE):
         state = _snapshot(_join(folder, name))
         if state is not None and _is_text(state.get("created_at")):
@@ -720,7 +676,7 @@ def _newer_schema(learner):
 
 
 def _history(folder):
-    """Every usable event of a folder's history, in sequence order. Torn lines are skipped."""
+    """Every usable event of a folder's history, in sequence order."""
     events = []
     for path in store.history_paths(folder):
         events.extend(store.events_in(path))
@@ -812,8 +768,8 @@ def _join(folder, rel):
 
 
 def _stored_path(home, path):
-    """A path as the marker keeps it: relative to the folder (with "/") when inside it, so the
-    marker still holds if the folder is moved, else absolute."""
+    """A path as the marker keeps it: relative to the folder (with "/") when inside it, so that it still
+    holds if the folder is moved, else absolute."""
     path = os.path.abspath(path)
     inside = os.path.relpath(path, home)
     if inside == os.curdir or inside.startswith(os.pardir):
@@ -925,8 +881,8 @@ def _aside_lost(rel):
 # --- words ------------------------------------------------------------------------------------------
 
 class _Words(object):
-    """Every sentence the tutor relays about a join. Nothing here decides what a join does. `settings` (the
-    learner's time zone) and `now` only place dates."""
+    """Every sentence the tutor relays about a join. `settings` (the learner's time zone) and `now` only
+    place dates."""
 
     def __init__(self, source, settings, now):
         self.source = source

@@ -1,15 +1,6 @@
 """Lesson bookkeeping and the tutor's notes about the learner.
 
-The tutor teaches in chat; these functions record what happened, each with one store.commit. This module
-owns the record of lessons (`lesson_started`, `lesson_done`, `explain` and `notes` on a concept's row), the
-notes page a lesson may leave (lessons/<domain>/<id>-<title>.md), and the learner's notes and preferences.
-
-What must always hold:
-  - a lesson on a locked concept is refused (E_LOCKED) before anything is changed, unless the learner chose to
-    begin it without its prerequisites (start's `skip_prerequisites`): once begun it is open, like any other;
-  - lesson XP is granted once per concept, and never for one already quizzed and completed;
-  - the notes page is written before the commit: if the save then fails, a stray page is
-    harmless, while a record naming a page that was never written would not be.
+The tutor teaches in chat; these functions record what happened.
 """
 
 import hashlib
@@ -20,8 +11,8 @@ from . import constants as C
 from . import gamify, requestlist, session, store
 from .errors import EttaError
 
-# The field of a concept's row that names the notes page a lesson saved, relative to the home, or holds ""
-# for a lesson finished without a page. A lesson finished under 1.15 has no such field.
+# In a concept's row: the lesson's notes page, relative to the home, or "" for a lesson that left none. An old
+# row may lack the field.
 NOTES_FIELD = "notes"
 
 EXPLAIN_RUNGS_MAX = 9          # more rungs than any explain ladder has
@@ -30,12 +21,8 @@ ELLIPSIS = "\u2026"
 
 
 def start(home, state, cur, cid, now, skip_prerequisites=False):
-    """Mark a lesson as begun. "first_lesson" is true while no concept has a finished lesson, so the tutor knows
-    to explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list.
-
-    `skip_prerequisites` begins a locked concept because the learner asked for it now. A choice to jump made
-    before (session._View.wanted_now) needs no such word. Either way the reply and the event name the
-    prerequisites not held ("skipped_prerequisites"); none of them is marked as known."""
+    """Mark a lesson as begun. `skip_prerequisites` begins a locked concept because the learner asked for it; a
+    choice to jump made before (session._View.wanted_now) does not need it."""
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
     if not skip_prerequisites:
@@ -63,15 +50,11 @@ def start(home, state, cur, cid, now, skip_prerequisites=False):
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     """Mark a lesson as finished: lesson XP, the day streak, badges, and the notes page when there is one.
 
-    `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed,
-    stored only when rungs > 0. A lesson on a concept already quizzed and completed ("teach me again") is
-    recorded but earns no lesson XP; "again" is true.
+    `rungs` is how many re-explanations the learner needed and `worked` the strategy that finally landed. A
+    lesson on a concept already quizzed and completed earns no XP ("again").
 
-    The row's "notes" names the concept's page, or is "" when its lesson left none, so that an export can say
-    when a page is missing (transfer.record_check). The event's "notes" is the page this command wrote, or ""
-    when it wrote none (a lesson taught again without notes; the row then goes on naming the page it has). An
-    event written by 1.15 has no "notes", also when it wrote a page, so only the "" says that none was
-    written: the replay of a sitting goes by it (replay._mark_describing)."""
+    The event's "notes" is the page this command wrote, or "" when it wrote none, which the replay of a sitting
+    goes by. The row goes on naming the page it has."""
     today = clock.today(state.get("settings"), now)
     today_text = today.isoformat()
     meta = cur.meta(cid)
@@ -86,8 +69,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     row["lesson_done"] = today_text
     requestlist.drop(state, cid, "lesson")
 
-    # The command line refuses a number outside this range. Holding it here is for the replay of another
-    # device's history, which hands in what that history holds and must not fail on it.
+    # The command line refuses a number outside this range, but the replay of a history may hand one in.
     rungs = max(0, min(EXPLAIN_RUNGS_MAX, int(rungs or 0)))
     strategy = clip(" ".join(str(worked or "").lower().split()), STRATEGY_MAX_CHARS)
     _record_explaining(row, rungs, strategy)
@@ -106,7 +88,7 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     gamify.touch_streak(state, today)
     badges = gamify.check_badges(state, cur, today, event={"type": "lesson", "concept": cid})
 
-    # Before the commit (see the module's docstring).
+    # Before the commit: a stray page is harmless, a record naming a page never written is not.
     notes_path = _write_notes(home, cur, meta, cid, today_text, notes_text)
 
     payload = {"concept": cid, "rungs": rungs, "worked": strategy or None,
@@ -145,26 +127,14 @@ _AS_FOUND = object()       # rewrite_notes: take the digest of the page now in t
 
 
 def rewrite_notes(home, state, cur, cid, now, notes_text, was=_AS_FOUND):
-    """Replace the notes page of a finished lesson with a corrected one, and record that it was replaced. The
-    page keeps the day of the lesson in its header, with the day it was corrected under it. No mastery,
-    schedule, streak, XP or badge changes. Refused (E_USAGE) when the concept has no finished lesson, or the
-    page has no text.
+    """Replace the notes page of a finished lesson with a corrected one, and record that it was replaced.
 
-    The correction is saved as one "lesson_notes" event, so that a folder linked to a shared record saves the
-    page at once and another device learns of it. Its payload:
+    The event's "was" and "now" are the SHA-256 (hex) of the page's bytes before and after; "was" is null when
+    there was no page. The page is written first. When the save then fails, the page is put back as it was, so
+    that the command sent again names the page it replaced.
 
-      {"concept": the concept's id,
-       "notes": the page, relative to the home,
-       "was": the SHA-256 (hex) of the page's bytes before, or null when there was no page,
-       "now": the SHA-256 (hex) of the page's bytes as written}
-
-    The page is written first. When the save then fails, the page is put back as it was, so that the command
-    sent again names the page it replaced. A command that is killed between the two leaves the corrected page
-    with no event ("was" then equals "now" when it is sent again).
-
-    `was` is given only by the replay of a sitting (replay._Replay._do_lesson_notes), which takes the page's
-    digest before it first runs this: run again after such a stop, its event still names the page the
-    correction replaced, and not its own first pass."""
+    `was` is given only by the replay of a sitting, which takes the digest before its first try: run again after
+    a stop, it still names the page the correction replaced."""
     meta = cur.meta(cid)
     taught = store.row(state, cid).get("lesson_done")
     if not taught:
@@ -202,8 +172,8 @@ def _page_digest(home, rel):
 
 
 def _page_as_it_is(home, rel):
-    """A page's bytes and its modification time in nanoseconds, or None when there is none. E_BAD_FILE for
-    one that cannot be read: it could not be put back."""
+    """A page's bytes and its modification time in nanoseconds, or None when there is none. One that cannot be
+    read is refused: it could not be put back."""
     try:
         with open(os.path.join(home, *rel.split("/")), "rb") as handle:
             return handle.read(), os.fstat(handle.fileno()).st_mtime_ns
@@ -216,8 +186,7 @@ def _page_as_it_is(home, rel):
 
 
 def _put_back(home, rel, before):
-    """Undo a page written for a save that failed (`before`, from _page_as_it_is). When the folder refuses
-    this too, the page stays: the error to report is the save's."""
+    """Undo a page written for a save that failed. An error here is dropped: the one to report is the save's."""
     try:
         if before is None:
             store.remove_file(home, rel)
@@ -228,8 +197,8 @@ def _put_back(home, rel, before):
 
 
 def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
-    """Write the lesson's notes page and return its path; None, and no file, when there are no notes. When
-    `corrected` (a day) is given, `today_text` is the day of the lesson."""
+    """Write the lesson's notes page and return its path, or None when there are no notes. `corrected` is the day
+    of a correction; `today_text` is then still the day of the lesson."""
     if not _has_text(notes_text):
         return None
     said = "*Corrected %s.*\n\n" % corrected if corrected else ""
@@ -238,8 +207,8 @@ def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
 
 
 def _without_title(notes_text):
-    """The tutor's notes without a title of their own, since the header has the title: a "# ..." first line that
-    is the only one. Where there are more, they are sections and stay."""
+    """The notes without a "# ..." title of their own, since the header has one. Where there are more such lines,
+    they are sections and stay."""
     first, _, rest = notes_text.partition("\n")
     titled = first.startswith("# ") and rest.strip() and "\n# " not in "\n" + rest
     return rest.strip() if titled else notes_text
@@ -254,12 +223,8 @@ def _notes_place(meta, cid):
 
 
 def add_note(home, state, text, now, preference=False):
-    """Keep one observation about the learner. Saying the same thing again moves it to the top.
-
-    A `preference` is something the learner asked for ("no more than three questions at a time"). It is kept
-    apart from the teaching notes, so that a run of notes never pushes it out; the reply's "dropped" names
-    preferences the new one pushed out. Text over the limit is refused (E_NOTE_TOO_LONG), never cut: a cut note
-    can lose the date or the next step it was written to keep."""
+    """Keep one observation about the learner. Saying the same thing again moves it to the top. A `preference` is
+    something the learner asked for, kept apart so that a run of notes never pushes it out."""
     text = " ".join(str(text or "").split())
     if not text:
         raise EttaError("E_EMPTY_NOTE", "The note has no text.",
@@ -283,8 +248,7 @@ def add_note(home, state, text, now, preference=False):
     learner[key], dropped = listed[:kept_at_most], listed[kept_at_most:]
     saved = store.commit(home, state, event, {"text": text}, now)
     out = {event: entry, key: len(learner[key]), "dirty": saved["dirty"]}
-    # The oldest wish may be the one the learner cannot do without, so they hear of it, and how to keep it:
-    # said together with the oldest one left, it pushes out only words it holds itself.
+    # A dropped wish whose words the new one holds is not lost.
     gone = [item.get("text") for item in dropped
             if str(item.get("text") or "").rstrip(".").casefold() not in text.casefold()]
     if preference and gone:

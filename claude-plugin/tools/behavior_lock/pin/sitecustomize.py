@@ -1,41 +1,9 @@
-"""Pins for the behavior lock, loaded by Python itself before the engine starts.
+"""Pins for the behavior lock. This folder is on PYTHONPATH, so Python loads this file in the engine's process first.
 
-The behavior lock (behavior_lock.py, one folder up) runs the engine exactly as a tutor does,
-`python3 -B etta.py ...`, and puts this folder on PYTHONPATH. Python imports a module called
-sitecustomize at start-up, so this file runs first, in the engine's own process, without one
-line of the engine being changed.
-
-It does nothing at all unless the environment variable ETTA_LOCK_SEED is set. When it is set,
-it pins the three things the engine takes from the operating system that differ from one run
-to the next and that nothing else can fix from outside:
-
-  1. Random bytes (os.urandom, and with it random.SystemRandom). The engine uses them for the
-     ids of the shared record (device, slot, part and plan ids), for the token in its lock
-     file and for the names of its temporary files. Here they come from a fixed stream made
-     from the seed, so the same command in the same scenario always draws the same bytes.
-     The stream depends on the order of the draws: an engine that draws in another order
-     gets other ids, and the recordings differ.
-
-  2. The process id (os.getpid), which the engine writes into its lock file and into the
-     names of its temporary files. Here it is always 4242.
-
-  3. The modification time of files written during this command. The engine packs the
-     modification time of the learner's files into the shared record and into exports, and
-     a file the command itself has just written carries the machine's real clock. Here every
-     file time that lies between the start of this process and the present moment is reported
-     as the scenario's own time (ETTA_LOCK_NOW_NS, the same instant as --now). When the
-     command has ended, the behavior lock sets that same time on the files themselves, so
-     later commands read the same value from the disk. A time the engine sets on purpose
-     (it restores the recorded time of every file it loads) lies years away from the real
-     clock, and is left exactly as it is.
-
-Nothing else is touched. The real clock is NOT pinned (time.time, datetime.now): the engine
-is given its time with --now on every command, so an engine that read the real clock instead
-would give a different recording on every run, and the lock would catch it.
-
-After the pins are in place this folder is taken off the module path again, and the
-sitecustomize module that would have loaded without the lock, if the machine has one, is
-loaded as usual, so the engine runs in the Python it would normally run in.
+It pins nothing unless ETTA_LOCK_SEED is set. Then os.urandom gives a fixed stream made from the seed, os.getpid gives
+4242, and the modification time of a file written since this process began is reported as ETTA_LOCK_NOW_NS. A file time
+the engine sets on purpose lies years away from the real clock and is left alone. The real clock is not pinned: an
+engine that read it instead of --now would give another recording on every run, and the lock would catch it.
 """
 
 import os
@@ -44,8 +12,7 @@ import sys
 _SEED = os.environ.get("ETTA_LOCK_SEED")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 PINNED_PID = 4242
-# The real clock of a file system can lag a little behind the clock a program reads, so a
-# file written just after this process began can carry a time just before it began.
+# A file system's clock can lag a little behind the clock a program reads.
 CLOCK_SLACK_NS = 100 * 1000 * 1000
 
 
@@ -80,8 +47,7 @@ def _install(seed):
     result_type = os.stat_result
 
     def pinned(result):
-        """`result` itself, unless its modification time lies inside this command's own run:
-        then a copy whose modification time is the scenario's time."""
+        """`result`, with the scenario's modification time when its own lies inside this command's run."""
         if not began_ns <= result.st_mtime_ns <= time.time_ns() + CLOCK_SLACK_NS:
             return result
         values, named = result.__reduce__()[1]
@@ -102,8 +68,7 @@ def _install(seed):
         return pinned(real_fstat(fd))
 
     class Entry(object):
-        """One entry of a folder listing: everything as the real entry gives it, except that
-        its stat() passes through the pin above."""
+        """One entry of a folder listing, whose stat() is pinned too."""
 
         def __init__(self, entry):
             self._entry = entry
@@ -150,15 +115,15 @@ def _install(seed):
 
 
 if _SEED and os.environ.get("ETTA_LOCK_NO_LZMA"):
-    # A device whose Python was built without the lzma module: importing it fails, as it does there.
+    # As on a Python built without the lzma module: importing it fails.
     sys.modules["lzma"] = None
     sys.modules["_lzma"] = None
 
 if _SEED:
     _install(_SEED)
 
-# Leave the module path as it would be without the lock, and let the machine's own
-# sitecustomize (if there is one) load as it normally does.
+# Load the machine's own sitecustomize, if it has one, as Python would without the lock.
+
 sys.path[:] = [entry for entry in sys.path if os.path.abspath(entry or ".") != _HERE]
 _mine = sys.modules.pop("sitecustomize", None)
 try:

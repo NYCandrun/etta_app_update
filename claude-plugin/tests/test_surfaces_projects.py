@@ -1,11 +1,5 @@
-"""projects.py: what is open, what a change unlocks, the brief, and recording an
-evaluation (feedback file, corrections and next steps, the submissions journal,
-XP and badges). Runs on the small curriculum of test_surfaces_support:
-
-    alg_proj_01  "Model a Line"       needs alg_004 Linear Equations, alg_005 Inequalities
-    trig_proj_01 "Measure a Tree"     needs trig_002 Sine and Cosine
-    calc1_proj_01 "Area Under a Curve" needs calc1_002 Integrals
-"""
+"""projects.py: what is open, what a change unlocks, the brief, and recording an evaluation. Runs on the small
+curriculum of test_surfaces_support."""
 
 import copy
 import os
@@ -52,13 +46,11 @@ class ListingTest(SmallHomeCase):
             self.assertGreaterEqual(item["n_missing"], len(item["missing"]))
 
     def test_to_learn_counts_the_prerequisites_still_ahead_as_well(self):
-        # Model a Line needs Linear Equations and Inequalities, which rest on Order of Operations
-        # and Real Numbers.
+        # Model a Line also rests on Order of Operations and Real Numbers.
         listed = projects.listing(self.state, self.cur, TODAY)
         for item in listed:
             self.assertGreaterEqual(item["n_to_learn"], item["n_missing"], item["id"])
         self.assertEqual(listed[0]["n_to_learn"], 4)
-        # Measure a Tree rests on the whole algebra course as well.
         on_the_way = set(self.cur.ancestors("trig_002")) | {"trig_002"}
         self.assertEqual(listed[1]["n_to_learn"], len(on_the_way))
 
@@ -66,7 +58,7 @@ class ListingTest(SmallHomeCase):
         self.complete("alg_001")
         item = projects.listing(self.state, self.cur, TODAY)[0]
         self.assertEqual((item["n_missing"], item["n_to_learn"]), (2, 3))
-        self.place("alg_002")       # a placed concept is held
+        self.place("alg_002")
         item = projects.listing(self.state, self.cur, TODAY)[0]
         self.assertEqual((item["n_missing"], item["n_to_learn"]), (2, 2))
         for cid in REQUIRED:
@@ -201,8 +193,6 @@ class RecordCase(SmallHomeCase):
 
 class RecordTest(RecordCase):
     def test_end_to_end_fail_then_pass(self):
-        """A project goes from locked to available, then its brief, a failed attempt, and a pass
-        that pays XP exactly once."""
         engine_before = self.engine_fields()
         xp_before = self.state["xp"]["total"]
         projects.brief(self.home, self.state, self.cur, PID, NOW)
@@ -237,7 +227,6 @@ class RecordTest(RecordCase):
         self.assertEqual(self.state["xp"]["total"], xp_before + C.PROJECT_XP)
         self.assertEqual(self.state["xp"]["projects"], [PID])
 
-        # Mastery, windows and schedules: not one concept moved.
         self.assertEqual(self.engine_fields(), engine_before)
 
     def test_patterns_land_in_the_concepts_mistakes(self):
@@ -360,7 +349,7 @@ class RecordTest(RecordCase):
         self.assertNotIn("level", self.record(score=85))
 
     def test_a_first_pass_that_stays_on_the_level_reports_none(self):
-        # The level object holds the XP into the level: compared whole, it changed at every first pass.
+        # The level object also holds the XP into the level, which changes at every first pass.
         out = self.record(score=82)
         self.assertEqual([grant["amount"] for grant in out["xp"]], [C.PROJECT_XP])
         self.assertNotIn("level", out)
@@ -368,7 +357,7 @@ class RecordTest(RecordCase):
     def test_recording_counts_as_a_study_day(self):
         self.assertIsNone(self.state["streak"]["last_active"])
         self.record(score=30)
-        # The streak also keeps the study day before the last one (none yet on a first day).
+        # previous_active is the study day before the last one: none yet.
         self.assertEqual(self.state["streak"], {"current": 1, "longest": 1, "last_active": day(0),
                                                 "previous_active": None})
 
@@ -428,7 +417,7 @@ class RecordTest(RecordCase):
         self.assertNotIn("headline", self.state["projects"][PID]["submissions"][0])
 
     def test_finished_work_is_recorded_though_a_concept_has_slipped(self):
-        # `brief` refuses a locked project, before the work. Refusing the review lost work already done.
+        # `brief` refuses a locked project, but `record` does not, so finished work is never lost.
         self.update_row("alg_005", mastery=0.5)
         self.assertTrue(self.record(score=86)["passed"])
 
@@ -438,7 +427,6 @@ class RecordTest(RecordCase):
         item = projects.listing(self.state, self.cur, TODAY, self.home)[0]
         self.assertEqual((item["status"], item["n_missing"]), ("available", 1))
         self.assertEqual(projects.available(self.state, self.cur, TODAY), [])   # nothing to offer anew
-        # Every page the learner sees agrees with `project list` that the work can still be handed in.
         opened = [{"id": PID, "title": item["title"]}]
         self.assertEqual(status.payload(self.home, self.state, self.cur, TODAY, NOW)["projects_available"], opened)
         view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
@@ -454,7 +442,7 @@ class RecordTest(RecordCase):
         item = projects.listing(self.state, self.cur, TODAY)[0]
         self.assertEqual((item["status"], item["n_missing"]), ("submitted", 1))
         self.assertEqual(projects.available(self.state, self.cur, TODAY), [item])
-        self.assertTrue(self.record(score=80)["passed"])   # work already under way can still be resubmitted
+        self.assertTrue(self.record(score=80)["passed"])
 
 
 class CorrectionsAndNextStepsTest(RecordCase):
@@ -481,8 +469,6 @@ class CorrectionsAndNextStepsTest(RecordCase):
         self.assertIn("%d. step %d" % (projects.NEXT_STEPS_MAX, projects.NEXT_STEPS_MAX), self.feedback(out))
 
     def test_long_corrections_are_clipped_and_more_than_the_limit_refused(self):
-        # More corrections than a result may carry were once cut without a word; now the result is
-        # refused, as too many next steps are, so the saved feedback never holds less than was said.
         fixes = [{"where": "w" * 600, "wrong": "x" * 600, "right": "y"} for _ in range(projects.LIST_MAX_ITEMS + 3)]
         with self.assertRaises(EttaError) as caught:
             self.record(corrections=fixes)
@@ -500,8 +486,7 @@ class SubmissionsJournalTest(RecordCase):
         self.record(score=55)
         self.record(score=82, strengths=[])
         journal = self.state["projects"][PID]["submissions"]
-        # C415: this test once required these four or five fields and no other. An entry now
-        # also keeps the digest of its review's result, by which the review sent again is known.
+        # Each entry also keeps a digest of the review, by which the same review sent again is known.
         self.assertEqual([{key: value for key, value in entry.items() if key != "digest"} for entry in journal], [
             {"date": day(0), "score": 82, "status": "pass", "feedback": "feedback-%s-2.md" % day(0)},
             {"date": day(0), "score": 55, "status": "revise", "feedback": "feedback-%s.md" % day(0),

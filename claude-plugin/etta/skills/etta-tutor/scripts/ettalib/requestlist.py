@@ -1,25 +1,14 @@
 """What the learner asked to do next: the short list the `next` command keeps.
 
-The list is state["requests"]: [{"id", "kind": "lesson" or "testout", "date"}], in the order asked. A lesson
-the learner wants whether or not they hold what it rests on also has "skip_prerequisites": true, and is then
-open to them (session._View.wanted_now).
-session.py serves it before course order; this module owns what goes on it and what takes a request
-off.
-
-A lesson's request is met when the lesson starts, or is finished without a start, or when the concept
-is placed or gets its first quiz another way. A test-out's request is met when the test-out is taken, pass or fail,
-or when the concept is quizzed another way. A request to be taught a concept that has already been
-quizzed outlives its reviews, and leaves when that lesson starts or is finished.
-
-A request that is met leaves the list in the save of the command that met it: `drop` and `drop_met`
-change only the state.
+state["requests"] is [{"id", "kind": "lesson" or "testout", "date"}], in the order asked. A lesson wanted
+without its prerequisites also has "skip_prerequisites": true.
+`drop` and `drop_met` change only the state: the command that met a request saves it.
 """
 
 from . import constants as C
 from . import session, store
 from .errors import EttaError
 
-# Why the plan does not serve a request, by its kind (session.request_standing).
 NOT_PLANNED = {
     "testout": "its lesson has begun, so the plan continues the lesson; quiz new still takes the test-out "
                "until the concept's first quiz is recorded",
@@ -42,8 +31,6 @@ def entries(state, cur, today):
 
 
 def _standing(state, cur, request, today):
-    """Where one request stands. "needs" is the subjects a test-out lies outside of, or the concepts
-    a lesson waits for; "checks" is the placed prerequisites the plan checks before the lesson."""
     testout = request.get("kind") == "testout"
     standing, ids = session.request_standing(state, cur, request, today)
     if standing == "locked" and testout:
@@ -62,9 +49,8 @@ def _standing(state, cur, request, today):
 
 
 def spent(state, request):
-    """Whether this is a test-out request whose concept has since been quizzed. A quiz's own save
-    takes such a request off (`drop_met`); one that a stored list holds all the same is not listed
-    or counted, and goes at the next change to the list."""
+    """Whether this is a test-out request whose concept has since been quizzed. A stored list can still
+    hold one."""
     return request.get("kind") == "testout" and store.row(state, request.get("id"))["attempts"] > 0
 
 
@@ -74,10 +60,7 @@ def _waiting(state):
 
 
 def add(home, state, cur, cid, kind, today, now, skip_prerequisites=False):
-    """`next <concept>`: put a request on the list and save it as one "request" event. One asked for
-    already saves nothing, and a test-out takes the place of a lesson on the same concept, or a lesson of a
-    test-out: the last word counts. Refused: a test-out on a concept already quizzed (E_ALREADY_ATTEMPTED),
-    and one more than constants.REQUESTS_KEPT (E_USAGE)."""
+    """Put a request on the list and save it. A lesson and a test-out on one concept replace each other."""
     requests = _waiting(state)
     if any(item.get("id") == cid and item.get("kind") == kind
            and bool(item.get("skip_prerequisites")) == skip_prerequisites for item in requests):
@@ -102,8 +85,7 @@ def add(home, state, cur, cid, kind, today, now, skip_prerequisites=False):
 
 
 def clear(home, state, cur, today, now, cid=None):
-    """`next --clear`: empty the list, or take off only what was asked for on `cid`. One "requests_cleared"
-    event."""
+    """Empty the list, or take off only the requests on `cid`."""
     waiting = _waiting(state)
     state["requests"] = [item for item in waiting if cid is not None and item.get("id") != cid]
     cleared = len(waiting) - len(state["requests"])
@@ -113,7 +95,7 @@ def clear(home, state, cur, today, now, cid=None):
 
 
 def drop(state, cid, kind):
-    """Take the request for this lesson or test-out off the list. Returns whether there was one."""
+    """Take a request off the list. Returns whether there was one."""
     requests = state.get("requests")
     if not isinstance(requests, list):
         return False
@@ -126,8 +108,7 @@ def drop(state, cid, kind):
 
 
 def unquizzed(state, cur):
-    """The concepts with a request that have no recorded quiz yet. Taken before a quiz is graded, so
-    that `drop_met` can tell a concept's first quiz from a later one."""
+    """The concepts with a request and no recorded quiz yet, taken before a quiz is graded (`drop_met`)."""
     return [item.get("id") for item in state.get("requests") or []
             if isinstance(item, dict) and cur.has(item.get("id"))
             and store.row(state, item["id"])["attempts"] == 0]
@@ -135,7 +116,8 @@ def unquizzed(state, cur):
 
 def drop_met(state, cur, before, taken=None):
     """Take off the list the requests a quiz just graded has met, and return them. `before` is what
-    `unquizzed` gave before the grading, and `taken` the concept of a test-out just sat, or None."""
+    `unquizzed` gave before the grading, and `taken` the concept of a test-out just sat, or None. A lesson
+    asked for on a concept already quizzed outlives its reviews."""
     met = []
     for item in state.get("requests") or []:
         if not isinstance(item, dict) or not cur.has(item.get("id")):

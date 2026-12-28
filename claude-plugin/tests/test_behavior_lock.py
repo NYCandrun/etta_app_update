@@ -1,18 +1,4 @@
-"""tools/behavior_lock: the tool that compares what the engine does before and after a change.
-
-The tool is trusted to say "identical" only when nothing changed, so it is tried here on
-its two shortest scenarios ("first lesson", and the same in another time zone; 38
-commands, a few seconds a recording):
-
-  - two recordings of the same engine, made in different folders with different hash
-    seeds, one from a copy of the skill, compare as identical;
-  - a recording of a copy in which one number of the engine was changed does not.
-
-This shows the tool still runs against the present engine and still sees a change. It
-does not show which changes the whole set of scenarios catches: a change is seen only
-when a scenario that is played uses the rule that changed (tools/behavior_lock/README.md).
-"""
-
+"""tools/behavior_lock: recordings of the same engine compare as identical, one of a changed engine does not."""
 import os
 import re
 import shutil
@@ -62,7 +48,6 @@ class TheLockSeesAChange(unittest.TestCase):
         code, said = self.tool("compare", before, again)
         self.assertEqual(code, 0, said)
         self.assertEqual(said.strip(), "identical: 2 scenarios, 38 commands")
-
         # One number of the engine, which these scenarios use: the XP a quiz earns.
         constants = os.path.join(self.copy, "scripts", "ettalib", "constants.py")
         with open(constants, encoding="utf-8") as handle:

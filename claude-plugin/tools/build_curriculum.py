@@ -3,29 +3,15 @@
 
     python3 -B tools/build_curriculum.py [--src DIR] [--out DIR]
 
-The sources of truth are tools/curriculum_src/<domain>.json and the PLACEMENT table
-below. The first is one pretty-printed file per subject in constants.DOMAIN_ORDER, in
-the older desktop app's format plus an optional per-concept "kind" ("bridge" or
-"capstone"; left out for an ordinary concept) and the per-subject "prerequisites"
-list (the subjects it builds on). docs/CURRICULUM-AUTHORING.md says how a concept is
-written, changed and reviewed. The build writes, under the skill's data folder:
+From tools/curriculum_src/<domain>.json and the PLACEMENT table below it writes, under the skill's
+data folder:
 
     curriculum/<domain>.json   the authored text, minified, known fields only
     curriculum/index.json      the compact graph index the scripts load first
-    placement.json             the placement ladder (PLACEMENT below)
+    placement.json             the placement ladder
 
-Canonical order is DOMAIN_ORDER, then the modules (listed in increasing "order"),
-then the concepts as written. Ids are kept exactly as authored. Nothing is written
-unless the whole curriculum passes ettalib.curriculum.check (the rules the skill
-applies at run time with `curriculum validate`), every concept keeps the authoring
-conventions (convention_problems: three objectives, named error patterns, nothing
-listed twice, no title used twice in a subject), the placement table fits it and
-every subject's "prerequisites" list reaches every subject its concepts build on
-(so "builds on", the subject map and the hints that name a subject are true). A
-field name the format does not know stops the build too, except the source-only
-names (SOURCE_ONLY_FIELDS: "notes"), which are left out of the data and noted. The
-build is deterministic: the same source always gives the same bytes, and a test
-compares the shipped data with a fresh build, so the data is never edited by hand.
+Nothing is written unless every check passes. Never edit the data by hand: a test compares it with a
+fresh build.
 """
 
 import argparse
@@ -39,8 +25,6 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def _find_skill():
-    """The skill folder: beside the tools (while it is being built) or inside the
-    plugin (once packaged); ETTA_SKILL_DIR overrides both, as in tests/_paths.py."""
     base = os.path.dirname(TOOLS_DIR)
     candidates = [os.path.join(base, "etta-tutor"),
                   os.path.join(base, "etta", "skills", "etta-tutor")]
@@ -67,53 +51,37 @@ CONCEPT_FIELDS = ("id", "title", "prerequisites", "learning_objectives",
                   "error_patterns", "difficulty_tier")
 CONCEPT_OPTIONAL = ("kind",)
 PROJECT_FIELDS = ("id", "title", "description", "required_concepts", "learning_objectives")
-# Names a subject, module, concept or project may carry in the source that the data does
-# not: an author's remark. The build leaves them out and says so. Any other name the format
-# does not know stops the build, so a misspelled "kind" cannot quietly turn a capstone into
-# an ordinary concept.
+# An author's remark, which the build leaves out. Any other name the format does not know stops the build.
 SOURCE_ONLY_FIELDS = ("notes",)
 
-# The authoring conventions the build holds every concept to (convention_problems below;
-# docs/CURRICULUM-AUTHORING.md gives the reasons).
 OBJECTIVES_PER_CONCEPT = 3
 MIN_ERROR_PATTERNS = 3
 ERROR_PATTERN_NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
 
-# The placement quiz asks one question per probe. Passing a ladder step (and every
-# step before it) seeds its modules, the probe and everything the probe depends
-# on. A side probe counts once the ladder reached its min_rung, and seeds the same
-# way. A step may carry "except": [ids] - concepts inside its modules that the probe
-# gives no evidence for (allowed only when no seeded concept depends on them).
-# Every seed set must be closed under prerequisites, and no step may seed a capstone:
-# build() fails otherwise and names the concept and the step. Module ids only here:
-# the content is revised over time, so name a concept id only in "except".
+# The placement quiz asks one question per probe. Passing a ladder step (and every step before it)
+# seeds its modules, the probe and everything the probe depends on. A side probe counts once the
+# ladder reached its min_rung, and seeds the same way. "except" lists concepts inside the modules
+# that the probe gives no evidence for.
 PLACEMENT = {
     "ladder": [
         {"probe": "alg_010", "seed_modules": ["alg_m01", "alg_m02"]},
         {"probe": "alg_025", "seed_modules": ["alg_m03", "alg_m04", "alg_m05"]},
-        # Solving quadratics by factoring sits in the Factoring module, but a rational
-        # equation is no evidence for it: it waits for the quadratics probe.
+        # A rational equation is no evidence for solving quadratics by factoring.
         {"probe": "alg_042", "seed_modules": ["alg_m06", "alg_m07", "alg_m08", "alg_m09"],
          "except": ["alg_047"]},
-        # Applications of quadratics vouch for radicals, the quadratic methods and,
-        # through graphing, the parts of Functions it rests on - not for complex numbers.
-        # The Pythagorean theorem module (alg_m15) is tested by no ladder probe.
+        # Applications of quadratics are no evidence for complex numbers.
         {"probe": "alg_051", "seed_modules": ["alg_m10", "alg_m11"], "except": ["alg_057"]},
     ],
     "side": [
-        # Piecewise functions sit on top of algebra's Functions module: a learner who
-        # answers this one (and reached rung 3) starts past algebra's functions.
+        # Piecewise functions sit on top of algebra's Functions module.
         {"probe": "precalc_001", "min_rung": 3, "seed_modules": ["alg_m12"]},
-        # Special angles come from the 45-45-90 and 30-60-90 triangles, so this probe
-        # also vouches for the Pythagorean theorem (its prerequisites), not distance.
+        # Seeds no module: it vouches for the Pythagorean theorem (a prerequisite), not for distance.
         {"probe": "trig_007", "min_rung": 2},
     ],
 }
 
 
 class BuildError(Exception):
-    """The source cannot be converted. `problems` lists every reason."""
-
     def __init__(self, problems):
         super().__init__("; ".join(problems))
         self.problems = list(problems)
@@ -122,9 +90,8 @@ class BuildError(Exception):
 # --- reading the source --------------------------------------------------------
 
 def _pick(record, fields, where, optional=(), dropped=None):
-    """A copy of `record` holding exactly `fields` (then any `optional` ones present
-    and not null), in that order. The source-only names are left out and named in
-    `dropped`; any other name is refused."""
+    """A copy of `record` holding exactly `fields` (then any `optional` ones present and not null), in that
+    order. The source-only names are left out and added to `dropped`; any other name is refused."""
     if not isinstance(record, dict):
         raise BuildError(["%s is not an object" % where])
     missing = [field for field in fields if field not in record]
@@ -149,8 +116,7 @@ def _pick(record, fields, where, optional=(), dropped=None):
 
 
 def convert_domain(source, where, dropped=None):
-    """Turn one source domain record into the record written to <domain>.json. Modules and
-    concepts keep the order of the file."""
+    """Turn one source domain record into the record written to <domain>.json."""
     if dropped is None:
         dropped = set()
     out = _pick(source, DOMAIN_FIELDS + ("modules", "projects"), where, dropped=dropped)
@@ -169,13 +135,11 @@ def convert_domain(source, where, dropped=None):
     out["modules"] = modules
     out["projects"] = [_pick(project, PROJECT_FIELDS, where + " project", dropped=dropped)
                        for project in out["projects"]]
-    # field order of the written file: the domain fields, then modules, then projects
     return {key: out[key] for key in DOMAIN_FIELDS + ("modules", "projects")}
 
 
 def read_source(src_dir, dropped=None):
-    """The 12 converted domain records, in canonical (DOMAIN_ORDER) order. Field
-    names the format does not carry are collected in `dropped` (a set)."""
+    """The converted domain records, in DOMAIN_ORDER. Source-only names are added to `dropped` (a set)."""
     domain_files = []
     for name in constants.DOMAIN_ORDER:
         path = os.path.join(src_dir, name + ".json")
@@ -194,17 +158,8 @@ def read_source(src_dir, dropped=None):
 # --- the authoring conventions ------------------------------------------------------
 
 def convention_problems(domain_files):
-    """Reasons a concept breaks the authoring conventions (empty = none does).
-
-    ettalib.curriculum.check is the integrity check the skill also runs on a learner's
-    device, and it asks only what the engine needs: a title, some objectives, some error
-    patterns, a tier in range. Every shipped concept keeps tighter habits, and the tutor's
-    instructions lean on them, so the build asks for those too: exactly three learning
-    objectives; at least three error patterns, each lowercase words joined by single
-    underscores; nothing listed twice in a concept's prerequisites, objectives or error
-    patterns; and no title used twice in one subject (asking for a concept by such a title
-    would only be answered with "which one?"). Call it after check() has passed.
-    """
+    """Reasons a concept breaks the authoring conventions, which ask for more than ettalib.curriculum.check
+    does on a learner's device. Call it after check() has passed."""
     problems = []
     for data in domain_files:
         titles = {}
@@ -285,7 +240,6 @@ def _step_label(kind, n, step):
 
 
 def _step_shape_problems(label, step, graph, ladder_length, side):
-    """Problems with one step's own fields (ids exist, lists are lists)."""
     problems = []
     probe = step.get("probe")
     if not graph.has(probe):
@@ -316,9 +270,7 @@ def _step_shape_problems(label, step, graph, ladder_length, side):
 
 
 def _own_seeds(step, graph):
-    """(seeds, reason) for one step on its own: its modules' concepts except the
-    listed ones, the probe, and everything the probe depends on. `reason` says why
-    each concept is seeded, for the error messages."""
+    """(the concepts one step seeds on its own, {concept: why it is seeded, for the error messages})."""
     reason = {}
     excepted = set(step.get("except") or [])
     for module_id in step.get("seed_modules") or []:
@@ -333,8 +285,7 @@ def _own_seeds(step, graph):
 
 
 def _except_problems(label, step, graph, seeded):
-    """The "except" rules: each id is a concept inside the step's modules, and no
-    concept the step (with everything seeded alongside it) places depends on it."""
+    """Each "except" id must be a concept inside the step's modules that no seeded concept depends on."""
     problems = []
     probe = step["probe"]
     in_modules = set()
@@ -361,8 +312,8 @@ def _except_problems(label, step, graph, seeded):
 
 
 def _closure_problems(label, own, reason, seeded, neither, graph, skip_missing=()):
-    """Concepts this step seeds whose prerequisite is seeded neither by this step
-    nor by the steps that always come with it (`neither` says which those are)."""
+    """Concepts this step seeds whose prerequisite is not in `seeded`. `neither` names, for the message,
+    the steps that do not seed it."""
     problems = []
     order = list(graph.concepts)
     for cid in sorted(own, key=order.index):
@@ -378,13 +329,8 @@ def _closure_problems(label, own, reason, seeded, neither, graph, skip_missing=(
 
 
 def placement_problems(placement, index):
-    """Reasons the placement table does not fit this curriculum (empty = fits).
-
-    Each passed ladder step seeds its own set on top of the steps before it; a
-    side probe seeds its set on top of the ladder steps up to its min_rung. Every
-    one of those unions must be closed under prerequisites (no seeded concept rests
-    on an unseeded one), so every possible placement outcome is.
-    """
+    """Reasons the placement table does not fit this curriculum. What a step seeds, together with the
+    ladder steps it comes after, must hold every prerequisite of its concepts."""
     graph = _Graph(index)
     problems = []
     try:
@@ -448,12 +394,8 @@ def _subjects_used(index, name):
 
 
 def subject_problems(index):
-    """Subjects whose concepts build on an EARLIER subject that their "prerequisites"
-    list does not reach, even through the subjects it names (a transitively reduced
-    list is fine). "Builds on" in outline, the dashboard's subject map and the hint
-    that a subject's next concept needs another subject first all read the declared
-    list, so it must be true. A later subject cannot be listed (subjects come in
-    order); those links are deliberate and reported by subject_notes."""
+    """Subjects whose concepts build on an EARLIER subject that their "prerequisites" list does not reach,
+    even through the subjects it names. For links to a later subject, see subject_notes."""
     declared = {d["domain"]: list(d.get("prerequisites") or []) for d in index["domains"]}
 
     def reach(name):
@@ -479,8 +421,7 @@ def subject_problems(index):
 
 
 def subject_notes(index):
-    """Subjects whose concepts build on a LATER subject: those concepts stay locked
-    until the learner gets there. Allowed (the curriculum author chose it), noted."""
+    """Subjects whose concepts build on a LATER subject, which is allowed."""
     order = list(constants.DOMAIN_ORDER)
     notes = []
     for name in order:
@@ -510,15 +451,9 @@ def _write(path, data):
 
 
 def course_hash(out_dir=DEFAULT_OUT):
-    """One sha256 that changes exactly when the built course does.
-
-    It is the sha256 of the lines "<sha256 of the file>  <name>" (each ended by a newline)
-    for curriculum/<subject>.json in DOMAIN_ORDER and then placement.json: what `sha256sum`
-    prints for those thirteen files, hashed again. index.json is left out, because it is
-    worked out from the subject files and carries the curriculum version itself.
-    tests/fixtures/curriculum_release.json records the hash of each curriculum version, and
-    a test fails when the course changes under a version number that is already recorded.
-    """
+    """One sha256 that changes exactly when the built course does. index.json is left out because it
+    carries the curriculum version. tests/fixtures/curriculum_release.json records each version's hash,
+    so this must not change for the same files."""
     out_dir = os.path.abspath(out_dir)
     paths = [("curriculum/%s.json" % name, os.path.join(out_dir, name + ".json"))
              for name in constants.DOMAIN_ORDER]
@@ -531,12 +466,8 @@ def course_hash(out_dir=DEFAULT_OUT):
 
 
 def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
-    """Convert, validate, then write. Returns {path written: size in bytes}.
-
-    `out_dir` is the curriculum folder; placement.json goes beside it. Notes
-    worth reading (fields the format drops) are appended to `notes` when a list
-    is given.
-    """
+    """Convert, validate, then write. Returns {path written: size in bytes}. `out_dir` is the curriculum
+    folder; placement.json goes beside it. Remarks for the author are added to `notes`, a list."""
     out_dir = os.path.abspath(out_dir)
     data_dir = os.path.dirname(out_dir)
     dropped = set()
@@ -548,7 +479,6 @@ def build(src_dir=DEFAULT_SRC, out_dir=DEFAULT_OUT, notes=None):
             problems = (convention_problems(domain_files) + subject_problems(index)
                         + placement_problems(PLACEMENT, index))
     except (KeyError, TypeError, AttributeError) as exc:
-        # e.g. a list where an id or a prerequisites list should be
         raise BuildError(["the source has a value of the wrong kind (%r)" % (exc,)])
     if problems:
         raise BuildError(problems)

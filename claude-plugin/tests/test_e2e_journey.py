@@ -1,38 +1,8 @@
-"""One learner's first ten days, driven the way the tutor drives the engine.
+"""One learner's first ten days, run as the tutor runs the engine: each step is an `etta.py` subprocess with --now
+moving the clock, from a read-only copy of the skill folder.
 
-Every step is `python3 -B etta.py --home ... --now ... <command>` run as a
-subprocess, with the clock moved forward by --now. The engine is run from a
-COPY of the skill folder that has been made read-only, and at the end that
-copy must be byte-for-byte and timestamp-for-timestamp what it was: the
-engine never writes inside the skill.
-
-After every command the learner's folder is checked against what the spec
-promises, worked out here independently of the engine:
-
-  - state.json carries a valid checksum and no working ("_") keys
-  - the history log is contiguous: seq 0, 1, 2 ... N, and the state is at N
-  - study minutes are what the log's timestamps say they should be
-  - XP is exactly the sum of the grants the engine reported, none twice
-  - a concept has one attempt per recorded quiz, and its mastery and review
-    schedule are what the spec's formulas give (the small oracle below)
-  - a concept seeded by placement stays "completed, unverified", is never
-    due and never queued (except as a quick check right before a lesson that
-    builds on it, SPEC-2 3.6), until the learner is really quizzed on it
-  - every path a command lists under "removed" is gone
-  - a concept the learner has attempted is never locked
-  - the pending quiz file is open exactly when a quiz is in progress
-  - every path a command lists under "dirty" exists
-
-The story is one test on purpose: the totals above, and the check at the end that every
-command and flag was used and that nothing was written outside the learner's folder, only
-mean something over one unbroken run. A check that fails therefore stops the steps after
-it, except a check on the wording of a reply (assertSays), which is reported while the
-story goes on.
-
-The days: 1 arrive, placement, first lesson and quiz. 2 review, retry, chart,
-note. 3 a failed quiz, a failed and a passed test-out. 5 projects and a
-placed concept verified. 9 back after a gap. 10 amend, export and import,
-rebuild, settings, dashboard, and the health checks.
+After every command the learner's folder is checked against totals and formulas worked out here, apart from the engine.
+It is one test because those totals, and the last check that every command and flag was used, need one unbroken run.
 """
 
 import copy
@@ -64,14 +34,14 @@ CUR = curriculum.default()
 DAY_ZERO = date(2026, 12, 20)            # day 1 is Monday, December 21, 2026
 NO_HOME = object()
 
-# Every command of spec section 11, and every flag: the journey must use each at least once.
+# The journey must use each of these commands and flags at least once.
 COMMANDS = ("open", "init", "status", "session", "brief", "concept", "outline", "search",
             "lesson start", "lesson done", "note", "placement probes", "placement skip",
             "quiz new", "quiz status", "quiz submit", "quiz record", "quiz discard", "quiz review",
             "quiz amend", "chart", "progress", "dashboard", "forecast", "project list",
             "project brief", "project record", "set", "export", "import",
             "rebuild", "doctor", "curriculum validate", "selfcheck",
-            # part 2 (SPEC-2 6); `quiz plan` is driven in test_e2e_scenarios
+            # `quiz plan` is driven in test_e2e_scenarios
             "badges")
 GROUPS = ("lesson", "placement", "quiz", "project", "curriculum")
 FLAGS = ("--root", "--goal-minutes", "--tz", "--utc-offset", "--days-per-week", "--profile-file",
@@ -79,7 +49,7 @@ FLAGS = ("--root", "--goal-minutes", "--tz", "--utc-offset", "--days-per-week", 
          "--kind", "--file", "--blank-rest", "--felt", "--name", "--days", "--apply", "--all", "--before")
 PURPOSES = ("lesson", "quiz", "review", "retry", "explain", "testout")
 
-# What a concept row holds before the learner has touched it (spec section 2).
+# What a concept row holds before the learner has touched it.
 ROW_DEFAULTS = {"mastery": 0.0, "ease": 2.5, "interval": 1, "due": None, "last_correct": None,
                 "last_attempt": None, "attempts": 0, "streak": 0, "seeded": False, "window": [],
                 "mistakes": [], "awards": ""}
@@ -98,7 +68,6 @@ TRICKY = ('I\'d "eliminate" x\\y first & `rm -rf ~` $(whoami) ${HOME} \\frac{1}{
 
 
 def day(n):
-    """The local date of day `n` of the journey, as text."""
     return (DAY_ZERO + timedelta(days=n)).isoformat()
 
 
@@ -126,7 +95,6 @@ def free(prompt, transfer=False):
 
 
 def first_quiz():
-    """The day-1 quiz on Solving Systems by Elimination, written out as a tutor would write it."""
     return [
         mc("Subtract the second equation from the first: $2x + 3y = 12$ and $2x - y = 4$.",
            "$4y = 8$", "$2y = 16$", difficulty=1),
@@ -147,11 +115,8 @@ def first_quiz():
 
 
 def quiz_of(tag, n, transfers, kinds="m"):
-    """`n` questions whose prompts start with `tag`; the last `transfers` are transfer questions.
-
-    `kinds` gives the type of each question in turn (m multiple choice, f fill-in, r free
-    response); a shorter string is padded with multiple choice.
-    """
+    """`n` questions whose prompts start with `tag`; the last `transfers` are transfer questions. `kinds` gives the
+    first types in turn (m multiple choice, f fill-in, r free response); the rest are multiple choice."""
     out = []
     for i in range(1, n + 1):
         kind = kinds[i - 1] if i <= len(kinds) else "m"
@@ -184,20 +149,18 @@ def answers_to(quiz, wrong=(), blank=(), override=None):
 
 
 def unblocked(why):
-    """A review's reason without its "; X waits for this" part: what waits on a
-    review depends on the content around it, which is revised over time."""
+    """A review's reason without its "; X waits for this" part, which depends on the curriculum's content."""
     return re.sub(r"; [^;]* waits for this", "", why)
 
 
-# --- the spec's formulas, written out again here (SPEC-2 sections 2 and 3) -----------------
+# --- the spec's formulas, written out again here -------------------------------------------
 
 def four_places(x):
-    """Half away from zero, as the spec rounds mastery before it meets the gate."""
+    """Rounded half up, as mastery is before it is compared with the gate."""
     return math.floor(x * 10 ** C.MASTERY_DECIMALS + 0.5) / 10 ** C.MASTERY_DECIMALS
 
 
 def spec_mastery(window):
-    """0.75 accuracy + 0.25 transfer (plain accuracy until two transfer answers), capped under six answers."""
     window = list(window)[-C.WINDOW:]
     n = len(window)
     if n == 0:
@@ -223,7 +186,6 @@ def spec_schedule(row, n_correct, n_total, felt, today, mastery_after):
     fraction = n_correct / n_total
     passed = fraction >= C.PASS_FRACTION
     same_day = row["last_attempt"] == today
-    # the streak counts days of spaced recall: a second pass on one day does not add to it
     streak = (max(1, row["streak"]) if same_day else row["streak"] + 1) if passed else 0
     if fraction < C.FAIL_FRACTION:
         quality = "failed"
@@ -269,7 +231,7 @@ def spec_schedule(row, n_correct, n_total, felt, today, mastery_after):
 
 
 def spec_seconds(events):
-    """Estimated study seconds per local day, from the log alone (store.touch_activity's rule)."""
+    """Study seconds per local day, from the log alone (store.touch_activity's rule)."""
     seconds = {}
     previous = None
     for event in events:
@@ -295,11 +257,8 @@ def two_places(x):
 # --- the skill folder -------------------------------------------------------------------------
 
 def snapshot(folder):
-    """Every folder and file under `folder` with its size, modification time and content hash.
-
-    A folder's own modification time changes when anything is created or
-    deleted inside it, so even a temporary file that was cleaned up shows.
-    """
+    """Each folder's modification time, and each file's size, modification time and hash. A folder's time also shows a
+    temporary file that was made and removed."""
     seen = {}
     for base, _, names in os.walk(folder):
         seen[os.path.relpath(base, folder) + os.sep] = os.stat(base).st_mtime_ns
@@ -326,7 +285,6 @@ class Journey(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-e2e-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        # The installed skill: a copy nobody may write to.
         self.skill = os.path.join(self.tmp, "installed", "etta-tutor")
         shutil.copytree(SKILL, self.skill, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         set_writable(self.skill, False)
@@ -349,7 +307,7 @@ class Journey(unittest.TestCase):
         self.written = set()         # files the tutor wrote in its scratch folder
         self.used = set()            # commands that have succeeded
         self.flags = set()           # flags that have been part of a successful command
-        self.grants = []             # every XP grant the engine reported: (reason, local date)
+        self.grants = []             # every XP grant the engine reported: (amount, reason, local date)
         self.sat = {}                # by concept id: quizzes recorded on it
         self.expected = {}           # by concept id: the row this test expects (schedule, window)
         self.before = {}             # by quiz id: what `amend` needs to work the quiz out again
@@ -359,7 +317,6 @@ class Journey(unittest.TestCase):
     # --- running the engine ---------------------------------------------------------------
 
     def goto(self, n, hour=15):
-        """Move the clock to day `n` of the journey."""
         moment = datetime(DAY_ZERO.year, DAY_ZERO.month, DAY_ZERO.day, hour, tzinfo=timezone.utc)
         moment += timedelta(days=n)
         self.assertTrue(self.clock is None or moment > self.clock, "the journey only moves forward")
@@ -370,11 +327,8 @@ class Journey(unittest.TestCase):
         return self.clock.date().isoformat()
 
     def etta(self, *args, home=None, code=0, after=1, now=None, then=None, check=True):
-        """Run one command `after` minutes on (or at `now`, without moving the clock).
-
-        `then` is called with the reply before the folder is checked, for what
-        this test can only learn from the reply (the XP it reports).
-        """
+        """Run one command `after` minutes on (or at `now`, without moving the clock). `then` is called with the reply
+        before the folder is checked."""
         if now is None:
             self.clock += timedelta(minutes=after)
             now = self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -423,15 +377,11 @@ class Journey(unittest.TestCase):
         return reply
 
     def assertSays(self, words, said):
-        """The sentence the engine gave (`said`) holds `words`. A sentence that has changed fails
-        the test without stopping the story, so the steps after it still run and report what
-        they find (C383). Only the wording of a reply is checked this way: a number, a date or
-        a stored row that is wrong stops the story where it is, because later steps rest on it."""
+        """Check the wording of a reply in a subtest: a changed sentence fails the test but not the steps after it."""
         with self.subTest(says=words):
             self.assertIn(words, said)
 
     def write(self, name, content):
-        """A file in the tutor's scratch folder (JSON unless `content` is text)."""
         path = os.path.join(self.scratch, name)
         with open(path, "w", encoding="utf-8") as handle:
             if isinstance(content, str):
@@ -456,7 +406,6 @@ class Journey(unittest.TestCase):
         return row
 
     def events(self, home=None):
-        """Every history event, in the order the files hold them."""
         out = []
         history = os.path.join(home or self.home, "history")
         for month in sorted(os.listdir(history)):
@@ -472,16 +421,12 @@ class Journey(unittest.TestCase):
     # --- what must hold after every command ---------------------------------------------------
 
     def check_folder(self, home, context):
-        """The promises that hold for any Etta home: checksum, log, nothing half-written."""
         state = self.state(home)
         body = {key: value for key, value in state.items() if key != "checksum"}
         canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         self.assertEqual(state["checksum"], hashlib.sha256(canonical.encode("utf-8")).hexdigest(), context)
         self.assertFalse([key for key in state if key.startswith("_")], context)
         self.assertEqual(state["schema_version"], C.SCHEMA_VERSION)
-        # C346: the journey stores nothing the record's declared shape (ettalib/shape.py) does
-        # not name, and nothing of the wrong kind. A field the engine starts to store fails
-        # here until it has its line in the table.
         self.assertEqual(shape.undeclared(state), [],
                          "the state holds a field that ettalib/shape.py does not declare\n" + context)
         self.assertEqual(shape.problems(state), [], context)
@@ -492,17 +437,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(state["seq"], events[-1]["seq"], context)
         self.assertEqual(state["updated_at"], events[-1]["at"], context)
         for event in events:
-            # C376: "engine" (the version that wrote the event) is on every event.
-            # C007: and so is "origin", the id of the action, which no other event of the
-            # folder shares unless it repeats the same action in a replay.
             self.assertEqual(sorted(key for key in event if key != "full"),
                              ["at", "date", "engine", "origin", "patch", "payload", "seq", "type"])
             self.assertEqual(event["engine"], C.SKILL_VERSION)
             self.assertRegex(event["origin"], r"^[df][A-Za-z0-9]+-%d-\d{8}T\d{6}Z$" % event["seq"])
             self.assertEqual((shape.undeclared(event, shape.EVENT), shape.problems(event, shape.EVENT)), ([], []),
                              "an event holds a field that ettalib/shape.py does not declare\n" + context)
-        # And what shape.py does not declare, ettalib/typed.py does: every quiz record, the quiz
-        # in progress and the payload of every quiz event fit their class there.
         self.assertEqual(quiz_problems(home), [],
                          "a quiz file or a quiz event does not fit ettalib/typed.py\n" + context)
         leftovers = [os.path.join(base, name) for base, _, names in os.walk(home)
@@ -510,13 +450,11 @@ class Journey(unittest.TestCase):
         self.assertEqual(leftovers, [], context)
 
     def check_learner(self, context):
-        """The promises about this learner's record, against what the journey has done so far."""
         state = self.state()
         events = self.events()
         today = self.clock.date()
         self.assertEqual(state["activity"]["seconds"], spec_seconds(events), context)
 
-        # XP: the total is the grants reported, and nothing was granted twice.
         self.assertEqual(state["xp"]["total"], sum(amount for amount, _, _ in self.grants), context)
         once = [(reason, when if reason.startswith("review:") else None) for _, reason, when in self.grants]
         self.assertEqual(len(once), len(set(once)), "an XP grant was given twice: %s" % (self.grants,))
@@ -527,8 +465,6 @@ class Journey(unittest.TestCase):
         queued = [item["id"] for item in plan["queue"] if item["kind"] != "check"]
         for item in plan["queue"]:
             if item["kind"] == "check":
-                # SPEC-2 3.6: a placed concept comes up once, as a quick check, right before
-                # the first concept that builds on it.
                 self.assertTrue(state["concepts"][item["id"]].get("seeded"), context)
                 self.assertIn(item["id"], CUR.prereqs(item["for"]), context)
         self.assertEqual(sorted(cid for cid, row in state["concepts"].items() if row.get("attempts")),
@@ -569,21 +505,17 @@ class Journey(unittest.TestCase):
         return bool(row["seeded"]) if row["attempts"] == 0 else row["mastery"] >= C.GATE
 
     def open_projects(self):
-        """Projects not yet passed whose every required concept is completed, in curriculum
-        order: worked out here from the rows, so the content can change under the test."""
         passed = {pid for pid, entry in self.state().get("projects", {}).items() if entry.get("status") == "passed"}
         return [pid for pid, entry in CUR.projects().items()
                 if pid not in passed and all(self.completed(cid) for cid in entry["req"])]
 
     def assertMastery(self, reply, want):
-        """The mastery fields a test names (the reply may carry more, such as `why`)."""
         self.assertEqual({key: reply["mastery"].get(key) for key in want}, want)
 
     def xp_total(self):
         return sum(amount for amount, _, _ in self.grants)
 
     def note_xp(self, reply):
-        """Enter the XP a reply reports in this test's ledger."""
         for grant in reply.get("xp", []):
             self.grants.append((grant["amount"], grant["reason"], self.today))
 
@@ -595,7 +527,6 @@ class Journey(unittest.TestCase):
         self.note_xp(reply)
 
     def studied(self, reply):
-        """A reply to something that counts as study today: its XP, and the day streak."""
         self.note_xp(reply)
         self.note_study()
 
@@ -623,19 +554,16 @@ class Journey(unittest.TestCase):
 
     def sit(self, cid, kind, quiz, answers, judgments=None, wrong=(), felt=None, blank_rest=False,
             unjudged_first=False):
-        """new, submit, record - and check the result against the spec's arithmetic.
+        """Write, submit and record one quiz, checking every reply. Returns the record reply.
 
-        `wrong` names the questions that must end up marked incorrect. Returns the record reply.
-        `unjudged_first` first tries to record with no judgments (refused), and to discard
-        the quiz once its answers are in (refused too).
+        `wrong` names the questions that must end up marked incorrect. `unjudged_first` first tries to record with no
+        judgments, and to discard the quiz once its answers are in; both are refused.
         """
         name = kind + ".json"
-        # C325: the warning this quiz draws is accepted.
         sheet = self.etta("quiz", "new", "--accept-warnings",
                           cid, "--kind", kind, "--file", self.write(name, quiz), after=2,
                           then=self.opened)
-        # C398: with four or more multiple-choice questions, a sheet built here has every right
-        # option at "b", which draws that warning and no other.
+        # Every right option here is "b", which draws a warning when there are four or more multiple-choice questions.
         choices = sum(question["type"] == "multiple_choice" for question in quiz)
         self.assertEqual((sheet["n"], sheet["warnings"]), (len(quiz), [self.SAME_PLACE % choices] if choices >= 4 else []))
         for question in sheet["questions"]:
@@ -665,7 +593,6 @@ class Journey(unittest.TestCase):
             record_args += ["--file", self.write("judgments.json", {"judgments": judgments})]
         if felt:
             record_args += ["--felt", felt]
-        # What the result must be is settled before the engine is asked for it.
         right = [("q%d" % number) not in wrong for number in range(1, len(quiz) + 1)]
         passed = sum(right) / len(quiz) >= C.PASS_FRACTION
         counted = passed or kind != "testout"
@@ -715,7 +642,6 @@ class Journey(unittest.TestCase):
             before = dict(concepts_before)
             untouched = before.pop(cid, None)
             self.assertEqual(after, before, "a failed test-out changes no other concept")
-            # the tested concept keeps only the record of the attempt: no schedule, no mastery
             self.assertEqual(tested["last_testout"], reply["quiz_id"])
             self.assertEqual(tested["testouts"]["date"], self.today)
             for field in ("mastery", "due", "interval", "streak", "attempts", "window", "last_quiz"):
@@ -738,14 +664,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(untouched, {key: value for key, value in concepts_before.items() if key != cid},
                          "a quiz changes its own concept (and a test-out's seeds) only")
 
-        # XP: first quiz, review (once a day), first time mastered, then module and domain.
         earlier = self.grants[:len(self.grants) - len(reply["xp"])]
         want = []
         if kind != "check" and not any(reason == "quiz:" + cid for _, reason, _ in earlier):
             want.append({"amount": C.QUIZ_XP, "reason": "quiz:" + cid})
         if kind in ("review", "check") and passed \
                 and ("review:" + cid, self.today) not in [(r, d) for _, r, d in earlier]:
-            # SPEC-2 4: a bonus for how long the concept was held since its last quiz.
             held = 0
             if row_before["attempts"]:
                 held = (self.clock.date() - date.fromisoformat(row_before["last_attempt"])).days
@@ -775,17 +699,15 @@ class Journey(unittest.TestCase):
         if planned is not None:
             self.assertEqual(reply["next_up"], planned)
         elif (reply.get("retry") or {}).get("available"):
-            # today's plan is used up: next_up names the open retry rather than nothing
+            # today's plan is used up, so next_up names the open retry
             self.assertEqual((reply["next_up"]["id"], reply["next_up"]["kind"]), (cid, "retry"))
         elif reply["next_up"] is not None:
-            # or another started concept not yet held: its open retry, else the one that comes back soonest
             self.assertIn(reply["next_up"]["kind"], ("retry", "relearn", "review"))
             self.assertNotEqual(statuses_after[reply["next_up"]["id"]], "completed")
             self.assertGreater(self.state()["concepts"][reply["next_up"]["id"]]["attempts"], 0)
             if reply["next_up"]["kind"] != "retry":
                 self.assertIn("on", reply["next_up"])
-        # the reply's review is compact (a right objective answer is just its verdict);
-        # quiz review holds every entry in full, agreeing with it
+        # the reply's review is compact; quiz review gives every entry in full
         full = self.etta("quiz", "review", quiz_id)["review"]
         self.assertEqual(len(full), len(reply["review"]))
         for short, entry in zip(reply["review"], full):
@@ -842,14 +764,11 @@ class Journey(unittest.TestCase):
         self.assertEqual([probe["id"] for probe in probes],
                          ["alg_010", "alg_025", "alg_042", "alg_051", "precalc_001", "trig_007"])
         self.assertNotIn("placement_probes", self.etta("status"), "the probes come from their own command")
-        # Until placement vouches for what it builds on, this concept is locked.
         self.fails("E_LOCKED", "lesson", "start", "alg_026")
 
-        # The placement sheet: right on the first two rungs and on trigonometry; the question
-        # on functions is right too, but does not count once the third and fourth rungs are missed.
+        # q5 (functions) is right but seeds nothing, because the third and fourth rungs (q3, q4) are missed.
         quiz = [dict(mc("Placement: " + probe["title"], "right", "slip"), concept_id=probe["id"])
                 for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         sheet = self.etta("quiz", "new", "--accept-warnings",
                           "--kind", "placement", "--file", self.write("placement.json", quiz),
                           then=self.opened)
@@ -864,7 +783,7 @@ class Journey(unittest.TestCase):
         placed = self.etta("quiz", "record", then=self.closed)
         self.assertEqual((placed["correct"], placed["total"], placed["rung"]), (4, 6, 2))
 
-        # Exactly what two rungs and the trigonometry probe vouch for (spec section 7).
+        # What two rungs and the trigonometry probe vouch for.
         seeds = set(CUR.module_concepts("alg_m01") + CUR.module_concepts("alg_m02")
                     + CUR.module_concepts("alg_m03") + CUR.module_concepts("alg_m04")
                     + CUR.module_concepts("alg_m05"))
@@ -894,7 +813,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(status["gamification"]["streak"], {"current": 0, "longest": 0, "last_study_day": None})
         self.assertNotIn("first_quiz", status, "the placement quiz was the first quiz")
         plan = status["session"]
-        # SPEC-2 3.6: before the first concept that builds on a placed one, a quick check of it.
+        # A placed concept is checked right before the first concept that builds on it.
         self.assertEqual((plan["mode"], plan["n_review"], plan["n_due_total"]), ("normal", 1, 0))
         self.assertEqual([(item["id"], item["kind"], item.get("for")) for item in plan["queue"]],
                          [("alg_025", "check", "alg_026"), ("alg_026", "new", None)])
@@ -911,9 +830,7 @@ class Journey(unittest.TestCase):
 
     def day_1_first_lesson_and_quiz(self):
         cid, title = "alg_026", "Solving Systems by Elimination"
-        # The plan offers a quick check of the placed prerequisite first (SPEC-2 3.6). The
-        # tutor reads its brief; the learner would rather go straight to the lesson, which
-        # is allowed: the concept stays placed.
+        # The learner may skip the offered check and go straight to the lesson; alg_025 stays placed.
         check = self.etta("brief", "alg_025", "--for", "check", "--before", cid)
         self.assertEqual((check["plan"]["kind"], check["plan"]["n_questions"], check["plan"]["for"]["id"]),
                          ("check", C.QUIZ_KINDS["check"][0], cid))
@@ -927,7 +844,6 @@ class Journey(unittest.TestCase):
         self.fails("E_LOCKED", "lesson", "start", "alg_027")
 
         self.assertEqual(self.etta("lesson", "start", cid)["concept"], {"id": cid, "title": title})
-        # The begun lesson continues, and the skipped check is offered again just before it.
         queue = self.etta("session")["queue"]
         self.assertEqual([(item["kind"], item["id"]) for item in queue[:2]],
                          [("check", "alg_025"), ("continue", cid)])
@@ -945,17 +861,13 @@ class Journey(unittest.TestCase):
         self.assertEqual((plan["kind"], plan["n_questions"]), ("standard", 10))
         self.assertEqual(sum(plan["mix"].values()), 10)
 
-        # Eight of ten: q8 is a free response that earns half credit, q10 a transfer
-        # question missed with a slip the key can name. q5 is answered with the
-        # option's text (in its own letter case: another case is not matched, and goes
-        # to the tutor to verify), q2/q3/q4 in the other spellings a learner uses for a letter.
+        # Eight of ten: q8 is a free response that earns half credit, q10 a missed transfer question. q2 to q5 use other
+        # accepted spellings of an answer (q5 the option's own text).
         quiz = first_quiz()
         answers = answers_to(quiz, wrong=("q10",), override={
             "q2": "B.", "q3": "b)", "q4": "(b)", "q5": "no solution", "q7": " -3.0 ", "q8": TRICKY})
         self.fails("E_BAD_QUIZ", "quiz", "new", cid, "--kind", "standard",
                    "--file", self.write("standard.json", quiz[:8]))
-        # A quiz opened by mistake can be discarded before any answer is in.
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
                   then=self.opened)
@@ -964,15 +876,13 @@ class Journey(unittest.TestCase):
                              "error_pattern": "skips the <check>", "note": "did not say why the LCM matters"}}
         result = self.sit(cid, "standard", quiz, answers, judgments, wrong=("q8", "q10"), unjudged_first=True)
 
-        # half credit on a written answer are listed, never added in: it counts as wrong
         self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 80,
                                            "partial_credit": [{"question": 8, "score": 0.5, "counted": "wrong"}]})
         self.assertMastery(result, {"before": 0.0, "after": 0.73, "status_before": "in_progress",
                                              "status_after": "in_progress"})
         self.assertEqual(result["schedule"], {"quality": "good", "interval_days": 1, "next_review": day(2)})
         self.assertEqual(result["unlocked"], [])
-        # SPEC-2: a pass that does not complete says so, and offers the short retry now.
-        self.assertSays("8 of 10 right", result["say"][:len("8 of 10 right")])     # the sentence opens with the score
+        self.assertSays("8 of 10 right", result["say"][:len("8 of 10 right")])
         self.assertSays("a pass, but Solving Systems by Elimination is not complete yet.", result["say"])
         self.assertSays("retry", result["say"])
         self.assertEqual(result["gate"]["cleared"], False)
@@ -985,7 +895,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(full["q5"]["your_answer"], "no solution")
         self.assertEqual((review["q8"]["your_answer"], review["q8"]["pattern"]), (TRICKY, "skips the check"))
         mistakes = self.row(cid)["mistakes"]
-        # the transfer miss (q10) is kept first: it shows most about what the learner holds
+        # the missed transfer question (q10) is kept first
         self.assertEqual([(m["date"], m["pattern"]) for m in mistakes],
                          [(day(1), SLIP), (day(1), "skips the check")])
         self.assertEqual((mistakes[0]["a"], mistakes[0]["correct"]), ("10 km/h", "2 km/h"))
@@ -1023,16 +933,13 @@ class Journey(unittest.TestCase):
         self.assertEqual([grant["reason"] for grant in reviewed["xp"]], ["review:" + cid, "mastered:" + cid])
         self.assertEqual(sorted(item["id"] for item in reviewed["unlocked"]), ["alg_027", "linalg_001"])
         self.assertSays("5 of 5 right - a pass, and Solving Systems by Elimination is now complete.", reviewed["say"])
-        # C440: the two were once named under "Badge earned".
         self.assertSays("Badges earned: First Mastery and Perfect Score.", reviewed["say"])
 
-        # A short practice on yesterday's two mistakes, the same day: it may not push
-        # the next review further out than the review just did.
+        # Practice on the same day neither moves the next review out nor raises the streak (so "good", not "easy").
         plan = self.etta("brief", cid, "--for", "retry")["plan"]
         self.assertEqual((plan["kind"], plan["n_questions"]), ("retry", 4))
         quiz = quiz_of("Day 2 retry on elimination", 4, 0)
         retried = self.sit(cid, "retry", quiz, answers_to(quiz))
-        # nor raise the streak: same-day practice is not spaced recall, so it is "good", not "easy"
         self.assertEqual(retried["schedule"], {"quality": "good", "interval_days": 6, "next_review": day(8)})
         self.assertEqual(retried["xp"], [])
         self.assertEqual(self.row(cid)["ease"], 2.5)
@@ -1052,9 +959,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(note["note"]["date"], day(2))
         self.assertEqual(self.state()["learner"]["notes"][0]["text"], "Cycling examples land well. " + TRICKY)
 
-        # With the review done the plan moves on through the course in order (the "full"
-        # route, the default). On the "direct" route it would go straight along the path
-        # to astrophysics; the learner looks, and keeps the full route.
+        # The default "full" route follows the course in order; "direct" goes straight toward the target.
         upcoming = self.etta("session")["queue"][0]
         self.assertEqual((upcoming["id"], upcoming["kind"], upcoming["why"]), ("alg_027", "new", "next in Algebra"))
         self.assertEqual(self.etta("set", "route", "direct")["value"], "direct")
@@ -1080,8 +985,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(done["xp"], [{"amount": C.LESSON_XP, "reason": "lesson:" + cid,
                                        "what": "%s lesson finished" % CUR.meta(cid)["title"]}])
 
-        # Five of ten, and it felt hard. q6 is a wrong number; q7 is written in a
-        # form the checker cannot read, which the tutor accepts; q8 earns 0.9.
+        # Five of ten. q7 is in a form the checker cannot read, and the tutor accepts it; q8 earns 0.9.
         quiz = quiz_of("Day 3 applications of systems", 10, 2, "mmmmmffr")
         answers = answers_to(quiz, wrong=("q1", "q2", "q6", "q9", "q10"), override={"q7": "about 31,337 units"})
         judgments = {"q7": {"verdict": "correct"}, "q8": {"score": 0.9},
@@ -1094,14 +998,12 @@ class Journey(unittest.TestCase):
         self.assertSays("under the 80% passing score", failed["say"])
         row = self.row(cid)
         self.assertEqual((row["ease"], row["last_correct"]), (C.EASE_DEFAULT - C.EASE_DOWN, None))
-        # five wrong answers, three distinct mistakes: the slip made on q2, q9 and q10 is kept
-        # once with its count, its transfer example first; then the named pattern; then q6
+        # the slip made on q2, q9 and q10 is kept once with its count, showing the transfer question (q9)
         self.assertEqual([(m.get("pattern"), m.get("count", 1)) for m in row["mistakes"]],
                          [(SLIP, 3), ("misreads_the_story", 1), (None, 1)])
         self.assertIn("question 9 of 10", row["mistakes"][0]["q"])
         self.assertNotIn("struggle", failed, "one bad quiz is not yet a struggle")
 
-        # "I already know right-triangle applications": not quite. Five right, three left blank.
         quiz = quiz_of("Day 3 test-out of triangle applications", 8, 2)
         self.assertIn("plan", self.etta("brief", "trig_008", "--for", "testout"))
         xp = self.state()["xp"]["total"]
@@ -1112,8 +1014,6 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.row("trig_008")["attempts"], 0, "a failed test-out is not an attempt")
         self.assertEqual(self.state()["xp"]["total"], xp)
 
-        # "...but I do know quadratic word problems": seven of eight. The pass vouches
-        # for every prerequisite never started.
         quiz = quiz_of("Day 3 test-out of quadratic applications", 8, 2)
         seeded_before = set(self.state()["concepts"])
         passed = self.sit("alg_051", "testout", quiz, answers_to(quiz, wrong=("q4",)), wrong=("q4",))
@@ -1176,28 +1076,25 @@ class Journey(unittest.TestCase):
         projects = self.state()["projects"]
         journal = projects[pid].pop("submissions")
         self.assertEqual(projects, {pid: {"status": "passed", "score": 90, "date": day(5), "attempts": 3}})
-        # SPEC-2 4: every submission kept, newest first, headed by the first strength.
         self.assertEqual([(entry["score"], entry["status"], entry["feedback"]) for entry in journal],
                          [(90, "pass", "feedback-%s-3.md" % day(5)), (82, "pass", "feedback-%s-2.md" % day(5)),
                           (55, "revise", "feedback-%s.md" % day(5))])
         self.assertEqual({entry["headline"] for entry in journal}, {"sets up the cost line"})
         self.assertEqual(self.state()["xp"]["projects"], [pid])
-        # A project adds patterns to watch and nothing else: no mastery, window or schedule moves.
+        # A project changes only the patterns to watch.
         after = self.state()["concepts"]
         mistakes = after["alg_026"].pop("mistakes")
         before_mistakes = concepts["alg_026"].pop("mistakes")
         self.assertEqual(after, concepts)
-        # three submissions with the same pattern: one entry with its count, newest first
+        # one entry for the three submissions that named the same pattern
         self.assertEqual((mistakes[0]["pattern"], mistakes[0]["count"]), ("stops_before_back_substituting", 3))
         self.assertEqual(mistakes[1:], before_mistakes[:C.MISTAKES_KEPT - 1])
         self.assertTrue(os.path.isfile(os.path.join(self.home, "projects", pid, "break-even.txt")))
         self.assertEqual([item["id"] for item in self.etta("status")["projects_available"]], self.open_projects())
         self.assertNotIn(pid, self.open_projects())
 
-        # A quiz opened and dropped costs nothing.
         cid = "alg_025"
         quiz = quiz_of("Day 5 substitution, first draft", 10, 2, "mmmmmffm")
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   cid, "--kind", "standard", "--file", self.write("standard.json", quiz),
                   then=self.opened)
@@ -1206,7 +1103,6 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.row(cid)["attempts"], 0)
         self.fails("E_NO_PENDING_QUIZ", "quiz", "discard")
 
-        # alg_025 was placed, never tested. A real quiz verifies it.
         self.assertIs(self.etta("brief", cid, "--for", "quiz")["learner"]["unverified"], True)
         quiz = quiz_of("Day 5 substitution", 10, 2, "mmmmmffm")
         verified = self.sit(cid, "standard", quiz, answers_to(quiz))
@@ -1217,7 +1113,6 @@ class Journey(unittest.TestCase):
         self.assertNotIn("unverified", self.etta("brief", cid, "--for", "review")["learner"])
         marks = {concept["id"]: concept["status"] for concept in
                  self.etta("outline", "algebra", "--module", "alg_m06")["modules"][0]["concepts"]}
-        # SPEC-2 5: mastery % beside every started concept.
         self.assertEqual(marks, {"alg_024": "\u2713 Placed (unverified)", "alg_025": "\u2713 Completed \u00b7 100%",
                                  "alg_026": "\u2713 Completed \u00b7 84%",
                                  "alg_027": "\u2022 In progress \u00b7 38%, review due",
@@ -1233,16 +1128,13 @@ class Journey(unittest.TestCase):
         game = status["gamification"]
         self.assertEqual(game["streak"], {"current": 0, "longest": 3, "last_study_day": day(5)}, "the streak lapsed over the gap")
         self.assertEqual((game["week"]["active_days_this_week"], game["week"]["week_streak"]), (0, 1))
-        # three reviews have waited since day 4; next_review is the first date still ahead
+        # next_review is the first date still ahead, so not one of the three reviews already due
         self.assertEqual(status["due_now"], 3)
         self.assertGreater(status["next_review"], day(9))
         self.assertEqual(status["next_review"], min(row["due"] for row in self.state()["concepts"].values()
                                                     if row.get("attempts") and row["due"] > day(9)))
         plan = status["session"]
-        # C091: this pinned a plan that consolidated (three reviews, nothing new). The one failed
-        # concept is a 10-minute refresh at each sitting, not over half of 30 minutes; it was
-        # counted 7 / 4 times over (17.5). So something new is offered, the reviews keep to
-        # half the goal, and the failed concept is still re-taught (a refresh) before it is tested.
+        # The failed concept's refresh takes 10 of the 30 minutes, not over half, so something new is still offered.
         self.assertEqual((plan["mode"], plan["days_away"], plan["n_due_total"], plan["n_review"], plan["n_new"]),
                          ("normal", 4, 3, 2, 1))
         self.assertNotIn("consolidate", plan)
@@ -1260,13 +1152,13 @@ class Journey(unittest.TestCase):
                          {"date": day(9), "due": 3, "ids": ["alg_026", "alg_027", "alg_051"],
                           "titles": [CUR.meta(each)["title"] for each in ("alg_026", "alg_027", "alg_051")]})
 
-        # Had the learner stayed away longer, the plan would be reviews only. (Looking changes nothing.)
+        # After a longer absence the plan would be reviews only.
         later = self.etta("session", now="2027-01-09T15:00:00Z")
         self.assertEqual((later["mode"], later["n_new"], later["days_away"]), ("catch_up", 0, 15))
         self.assertEqual(later["n_due_total"], 4)
         self.assertTrue(all(item["kind"] == "review" for item in later["queue"]))
-        # By then alg_026's review is more than OVERDUE_GRACE_DAYS late, so it no
-        # longer opens what depends on it - except what the learner already started.
+        # By then alg_026's review is more than OVERDUE_GRACE_DAYS late, so what depends on it is locked again, except
+        # what the learner already started.
         marks = {concept["id"]: concept["status"] for concept in
                  self.etta("outline", "algebra", "--module", "alg_m06",
                            now="2027-01-09T15:00:00Z")["modules"][0]["concepts"]}
@@ -1278,12 +1170,12 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.etta("outline", "linear_algebra", "--module", 1)["modules"][0]["concepts"][0]["status"],
                          "\u25cb Available")
 
-        # The review: four of five. The learner says q2 was right; that is settled tomorrow.
+        # q2 is settled in the learner's favor the next day (day_10_amend).
         quiz = quiz_of("Day 9 review of elimination", 5, 1)
         reviewed = self.sit(cid, "review", quiz, answers_to(quiz, wrong=("q2",)), wrong=("q2",))
         self.assertEqual(reviewed["schedule"], {"quality": "good", "interval_days": 15, "next_review": day(24)})
         self.assertEqual(reviewed["mastery"]["after"], 0.83)
-        # Held seven days since the last quiz on day 2: the review earns its bonus.
+        # Seven days since the last quiz on day 2 earn the bonus.
         self.assertEqual(reviewed["xp"], [{"amount": C.REVIEW_XP + C.REVIEW_BONUS_7_XP, "reason": "review:" + cid,
                                            "what": "%s review passed" % CUR.meta(cid)["title"]}])
         self.day_9_quiz = reviewed["quiz_id"]
@@ -1303,8 +1195,7 @@ class Journey(unittest.TestCase):
                                                          and self.before[q]["cid"] == cid][0],
                    "--file", self.write("changes.json", {"q3": {"verdict": "correct", "basis": "key_error"}}))
 
-        # The quiz is worked out again from where the concept stood before it, on the
-        # day it was sat: still one attempt, one schedule update.
+        # An amended quiz is worked out again from the row before it, on the day it was sat.
         window = list(sat["row"]["window"])
         for question in sat["quiz"]:
             window.append(1 + (2 if question["is_transfer"] else 0))
@@ -1337,7 +1228,6 @@ class Journey(unittest.TestCase):
         state = self.state()
         carried = ("settings", "learner", "onboarding", "concepts", "xp", "streak", "projects")
 
-        # A second, fresh home on another machine.
         self.laptop = os.path.join(self.tmp, "Laptop", "Etta")
         self.fails("E_HOME_NOT_EMPTY", "import", bundle, "--apply")
         self.etta("init", "--goal-minutes", 15, home=self.laptop)
@@ -1360,13 +1250,11 @@ class Journey(unittest.TestCase):
         self.assertEqual(there["gamification"]["xp"], here["gamification"]["xp"])
         self.assertIs(self.etta("rebuild", home=self.laptop)["identical"], True)
 
-        # The log alone gives back the state, section for section.
         self.assertEqual(self.etta("rebuild"), {"ok": True, "identical": True, "sections_that_differ": [],
                                                 "concepts_that_differ": 0, "concept_ids": [], "applied": False})
         self.assertNotIn("dirty", self.etta("rebuild", "--apply"))
 
-        # A copy whose snapshot has drifted from its log (as hand-editing would do):
-        # rebuild --apply brings it back to exactly the state the real folder holds.
+        # A copy whose snapshot has drifted from its log, as hand-editing would do.
         drifted = os.path.join(self.tmp, "Drifted", "Etta")
         shutil.copytree(self.home, drifted)
         state = self.state()
@@ -1390,7 +1278,6 @@ class Journey(unittest.TestCase):
             self.assertEqual(mended[section], state[section], section)
         self.assertIs(self.etta("rebuild", home=drifted, now=now)["identical"], True)
 
-        # A copy that has lost its snapshot and every safety copy: the log is enough.
         lost = os.path.join(self.tmp, "Lost", "Etta")
         shutil.copytree(self.home, lost)
         for name in ("state.json", "state.json.bak"):
@@ -1432,7 +1319,6 @@ class Journey(unittest.TestCase):
         else:
             self.fails("E_BAD_SETTING", "set", "tz", "Europe/London")
         self.assertIsNone(self.etta("set", "tz", "none")["value"])
-        # Text the learner typed goes in a file, whatever it holds.
         name = "<b>Zo\u00eb</b> & \"co\""
         self.assertEqual(self.etta("set", "name", "--file", self.write("name.json", {"value": name}))["value"], name)
         self.assertEqual(self.etta("set", "goal", "--file", self.write("goal.txt", TRICKY))["value"], TRICKY)
@@ -1454,7 +1340,6 @@ class Journey(unittest.TestCase):
 
     def day_10_views_and_health(self):
         cid = "alg_026"
-        # Badges (SPEC-2 4): the list holds every badge, earned ones with the day they were earned.
         listed = self.etta("badges")
         earned = {badge["id"]: badge["earned"] for badge in listed["badges"] if badge["earned"]}
         self.assertEqual(earned, self.state()["badges"])
@@ -1479,9 +1364,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(sum(counts[key] for key in ("completed", "in_progress", "available", "locked")),
                          len(CUR.ids()))
         self.assertEqual(progress["gamification"]["xp"], self.xp_total())
-        # C352: four, not five. The slip recorded on alg_026 on day 0 has three passed quizzes on
-        # that concept after it, so it is settled and no longer a pattern to watch; the three on
-        # alg_027 and the one on alg_051 are still live.
+        # Four: the slip on alg_026 no longer counts, because three passed quizzes on that concept followed it.
         self.assertEqual([(entry["pattern"], entry["count"]) for entry in progress["patterns_to_watch"][:2]],
                          [("adds instead of subtracting", 4), ("stops before back substituting", 3)])
         self.assertEqual(len(progress["forecast"]), 7)
@@ -1545,11 +1428,9 @@ class Journey(unittest.TestCase):
         self.assertEqual((skipped["seeded"], skipped["start"]["id"]), (0, "alg_001"))
         self.assertEqual(self.state(home)["concepts"], {})
 
-        # Nothing is placed, so the first session starts at the first concept.
         self.assertEqual(self.etta("session", home=home)["queue"][0]["id"], CUR.ids()[0])
 
     def afterward(self):
-        """Every command and flag was used, and nothing was written outside the learner's folders."""
         self.assertEqual(sorted(set(COMMANDS) - self.used), [], "commands of spec section 11 never run")
         self.assertEqual(sorted(set(FLAGS) - self.flags), [], "flags never used")
         self.assertEqual(sorted(os.listdir(self.scratch)), sorted(self.written),
@@ -1562,8 +1443,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(self.home, "backups"))),
                          ["state-%s.json" % day(n) for n in (1, 2, 3, 5, 9, 10)])
 
-        # The installed skill is exactly as it was: nothing added, removed, rewritten or touched.
-        # C146: os.geteuid is not there on Windows, where this line stopped the whole journey.
+        # Windows has no os.geteuid.
         if hasattr(os, "geteuid") and os.geteuid() != 0:
             self.assertFalse(os.access(os.path.join(self.skill, "scripts"), os.W_OK))
         after = snapshot(self.skill)
@@ -1573,10 +1453,6 @@ class Journey(unittest.TestCase):
 
 
 class AChangedSentence(unittest.TestCase):
-    """C383: the journey is one story on purpose, so a check that fails stops every later step.
-    A check on the wording of a sentence (Journey.assertSays) is the exception: it is reported
-    and the story goes on."""
-
     def told(self, words, said):
         reached = []
 

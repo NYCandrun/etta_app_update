@@ -1,13 +1,4 @@
-"""Flow tests of the shared learner record (docs/design/SYNC.md, section 11.1): whole sittings
-played through `sync next` by the tutor of tests/sync_driver.py against the stand-in store of
-tests/sync_fake_store.py.
-
-Each test makes real Etta folders with the engine's own commands (init, note, quizzes, a chart
-the learner drew), links them to a record in the page, and lets one or two devices load and
-save the way a tutor would, step by printed step. What is checked is what matters to the
-learner: every device ends up holding the same record, nothing recorded is lost, the store is
-never left damaged, and the learner is told plainly what was and was not saved.
-"""
+"""Whole sittings on one or two devices, played through `sync next` against the stand-in store."""
 
 import copy
 import hashlib
@@ -36,8 +27,7 @@ from test_quizflow_support import CUR, answers_for, standard_quiz  # noqa: E402
 
 
 def carried(home):
-    """{path: SHA-256} of every file the record carries, the views left out (each device draws
-    its own dashboard)."""
+    """{path: SHA-256} of every file the record carries, except the views (each device draws its own)."""
     out = {}
     for key, entries in partkeys.carried_files(home)["parts"].items():
         if key == partkeys.VIEWS:
@@ -58,7 +48,7 @@ def head_of(fake, rec):
 
 
 class Stopped(BaseException):
-    """The process was stopped at this point: not an error any engine code catches."""
+    """The process stops here: not an error any engine code catches."""
 
 
 class FlowTest(unittest.TestCase):
@@ -131,20 +121,17 @@ class Loading(FlowTest):
         self.assertEqual((link["slug"], link["rec"]), (self.fake.slug, self.rec))
         self.assertNotEqual(link["device"], syncstate.read_link(self.home)["device"])
         self.assertEqual(sync.status_brief(phone.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
-        # One listing of the learners in the page, and one of the record's documents.
         self.assertEqual([entry["tool"] for entry in self.fake.calls(surface="phone")], ["db_list", "db_list"])
-        # The chat's printed steps carry no Claude Code tool names.
         self.assertFalse(any("code_tool" in step for step in phone.steps))
 
     def test_a_kept_folder_loads_only_what_changed(self):
         phone = self.phone()
         phone.start(slug=self.fake.slug, root=self.sandbox)
         before = len(self.fake.calls(surface="phone"))
-        # Nothing changed: the head alone is read. (Naming the record skips the listing of learners.)
+        # Naming the record skips the listing of learners.
         phone.now = self.at(70)
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
         self.assertEqual([entry["tool"] for entry in self.fake.calls(surface="phone")[before:]], ["db_get"])
-        # A note on the computer: the head, then a query for the parts that changed.
         self.note_and_save(self.computer, "Remember the sign rule.", self.at(80))
         before = len(self.fake.calls(surface="phone"))
         phone.now = self.at(200)
@@ -173,10 +160,8 @@ class Loading(FlowTest):
         with mock.patch.object(self.fake, "page_bytes", 4000):
             self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
         self.assertTrue(landed, "the listing was read in one page, so nothing landed between pages")
-        # The chat holds the whole record of the head it read, exactly, and nothing failed a check.
         self.assertEqual(carried(phone.home), before)
         self.assertNotIn("check", phone.said_text())
-        # Its next sitting loads what landed meanwhile.
         phone.now = self.at(90)
         phone.before_call = None
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
@@ -209,8 +194,6 @@ class Loading(FlowTest):
         self.assertSameRecord(self.home, phone.home)
 
     def test_an_interrupted_apply_that_lost_a_loaded_copy_starts_the_load_again(self):
-        # Before 1.20 the missing copy stopped every sync command with an internal error, and the
-        # half-applied mark went on refusing every save.
         phone = self.phone()
         phone.start(slug=self.fake.slug, root=self.sandbox)
         self.note_and_save(self.computer, "A new week.", self.at(75))
@@ -260,8 +243,7 @@ class Loading(FlowTest):
         self.note_and_save(self.computer, "First.", self.at(70))
         first = carried(self.home)
         self.note_and_save(self.computer, "Second.", self.at(71))
-        # The chat's read of the head sees the store as it was one write ago: it loads that head,
-        # whole and checked, and the next sitting catches up.
+        # The chat reads the store as it was one write ago; its next sitting catches up.
         phone.surface.stale_reads(reads=1, writes_behind=1)
         phone.now = self.at(120)
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox, record=self.rec)["step"], "ready")
@@ -273,9 +255,6 @@ class Loading(FlowTest):
         self.assertEqual(notes_of(phone.home), ["First.", "Second."])
 
     def test_a_start_refused_for_the_lock_keeps_the_listing_it_was_given_to_run_again(self):
-        # End review (C067): a chat's start that finds its working copy takes the folder's lock
-        # before it removes the listing of learners it was given, so a start refused for the
-        # lock (E_BUSY) has changed nothing and the very same command can be run again.
         phone = self.phone()
         phone.start(slug=self.fake.slug, root=self.sandbox)
         phone.now = self.at(120)
@@ -313,7 +292,6 @@ class Saving(FlowTest):
         self.assertEqual(self.computer.said, [])
         self.assertEqual(sync.status_brief(self.home)["unsaved"], False)
         self.assertStoreHolds(self.home)
-        # A step toward a recorded change, and a change with nothing left to save, say "later".
         self.assertEqual(sync.reply_field(self.home, recorded=False), sync.LATER)
         self.assertEqual(sync.reply_field(self.home, recorded=True, now=self.at(9)), sync.LATER)
 
@@ -334,11 +312,9 @@ class Saving(FlowTest):
                     calls = k
                     break
                 self.assertTrue(last.get("stopped"))
-                # A reader in the meantime loads the record as it was before this save.
                 phone = self.phone(when=self.at(30))
                 phone.start(slug=self.fake.slug, root=self.sandbox)
                 self.assertEqual(carried(phone.home), before)
-                # The next sitting settles the save from the head, and finishes it.
                 self.computer.surface.resume()
                 self.computer.now = self.at(40)
                 self.assertEqual(self.computer.check()["step"], "ready")
@@ -350,7 +326,6 @@ class Saving(FlowTest):
         self.assertGreaterEqual(calls or 0, 3, "the save was meant to take several calls")
 
     def test_a_claude_code_save_step_lists_its_documents_once_and_step_json_keeps_the_whole_step(self):
-        # C364: the documents were printed twice, as "documents" and as the tool's arguments.
         D.note(self.home, "Printed once.", self.at(5))
         step = sync.reply_field(self.home, recorded=True, now=self.at(6))["step"]
         self.assertEqual(step["code_tool"], "db_write_files")
@@ -393,7 +368,6 @@ class Saving(FlowTest):
         field, last = self.computer.save_recorded()
         self.assertTrue(last.get("stopped"))
         self.assertTrue(sync.status_brief(self.home)["unknown_outcome"])
-        # Replies in the meantime ask for the check rather than planning another save.
         self.assertEqual(sync.reply_field(self.home, recorded=True), {"then": "sync next --check"})
         self.computer.surface.resume()
         writes = len(self.fake.calls(kind="write"))
@@ -416,7 +390,6 @@ class Saving(FlowTest):
         self.assertEqual(self.computer.start()["step"], "ready")
         self.assertEqual(len(self.fake.calls(kind="write")), writes)
         first = self.computer.steps[earlier]
-        # C364: the document read is named in the tool's arguments only (this read first["path"]).
         self.assertEqual((first["step"], first["op"], first["code_args"]["path"]),
                          ("read", "get", syncids.head_path(self.rec)))
         self.assertStoreHolds(self.home)
@@ -451,10 +424,8 @@ class Saving(FlowTest):
     def test_a_save_reported_without_being_made_is_found_out_and_nothing_is_lost(self):
         D.note(self.home, "Never sent.", self.at(5))
         field = sync.reply_field(self.home, recorded=True, now=self.at(6))
-        # C364: a Claude Code step no longer repeats its documents in the generic form (this read
-        # field["step"]["documents"] and "expect_version"); the tool's arguments hold the same.
         head = [item for item in field["step"]["code_args"]["files"] if item["path"] == syncids.head_path(self.rec)][0]
-        # The tutor reports the very version the save expected, though it never made the write.
+        # The version the save expected, though the write was never made.
         self.computer.now = self.at(6)
         self.assertEqual(self.computer.follow(self.computer.call({"wrote": str(head["ifVersion"] + 1)}))["step"],
                          "ready")
@@ -500,7 +471,6 @@ class Saving(FlowTest):
         self.assertIn("saved in your Etta folder on this computer", self.computer.said_text())
         self.assertIn("full", self.computer.said_text())
         self.assertTrue(sync.status_brief(self.home)["unsaved"])
-        # Once the store has room, the next sitting saves it.
         self.computer.surface.clear_faults()
         self.computer.now = self.at(60)
         self.assertEqual(self.computer.start()["step"], "ready")
@@ -522,7 +492,6 @@ class Saving(FlowTest):
         self.assertEqual(last.get("sitting_file"), path)
         self.assertTrue(os.path.isfile(path))
         self.assertTrue(os.path.basename(path).startswith("etta-sitting-"))
-        # The chat's sandbox is gone; the learner brings the file to the computer.
         kept = os.path.join(self.tmp, os.path.basename(path))
         shutil.copyfile(path, kept)
         phone.surface.reset_sandbox(phone.home)
@@ -544,7 +513,6 @@ class Saving(FlowTest):
         self.assertEqual(written["kind"], "export")
         self.assertTrue(os.path.isfile(written["file"]))
         self.assertTrue(written["path"].startswith("exports/"))
-        # A folder that saved gives the work since its last save only.
         D.note(self.home, "Since the save.", self.at(4))
         written = sync.sitting_file(self.home, now=self.at(5))
         self.assertEqual(written["kind"], "sitting")
@@ -573,7 +541,6 @@ class TwoDevices(FlowTest):
         phone = self.loaded_phone()
         D.quiz(phone.home, self.at(62), cid="alg_001", tag="phone")
         D.note(phone.home, "From the phone.", self.at(66))
-        # The computer saves first.
         self.note_and_save(self.computer, "From the computer.", self.at(64))
         phone.now = self.at(67)
         field, last = phone.save_recorded()
@@ -585,7 +552,6 @@ class TwoDevices(FlowTest):
         self.assertEqual(syncstate.aside_dirs(phone.home), [])
         self.assertFalse(sync.status_brief(phone.home)["unsaved"])
         self.assertEqual(syncstate.read_link(phone.home).get(sync.REPLAYS_FIELD), 1)
-        # The computer's next sitting loads the combined record.
         self.computer.now = self.at(120)
         self.assertEqual(self.computer.start()["step"], "ready")
         self.assertSameRecord(self.home, phone.home)
@@ -593,14 +559,14 @@ class TwoDevices(FlowTest):
         self.assertEqual(len(quizzes), 1)
 
     def command(self, home, when, call):
-        """One quiz command on a folder, its files given the command's time."""
+        """One quiz command on a folder, its files stamped with the command's time."""
         out = call(store.load(home))
         D.stamp(home, out.get("dirty"), when)
         return out
 
     def open_quiz(self, when, wrong=None, saved=None):
-        """The computer starts a quiz, submits it (wrong in `wrong`) or saves the answers `saved`,
-        and its next save carries the quiz in progress to the store. Returns the questions."""
+        """A quiz started on the computer, submitted (wrong in `wrong`) or saved with the answers `saved`,
+        and its files saved to the store. Returns the questions."""
         home, quiz = self.home, standard_quiz("open")
         self.command(home, when, lambda state: quizflow.new(home, state, CUR, "alg_001", "standard",
                                                             copy.deepcopy(quiz), when))
@@ -612,8 +578,6 @@ class TwoDevices(FlowTest):
         return quiz
 
     def test_a_device_that_never_touched_the_open_quiz_does_not_put_its_older_answers_back(self):
-        # C001: both devices hold the quiz in progress. The computer answers it again and saves;
-        # the phone, which only wrote a note, saves second and is replayed on top.
         quiz = self.open_quiz(self.at(10), wrong=("q1",))
         phone = self.loaded_phone()
         home = self.home
@@ -636,8 +600,6 @@ class TwoDevices(FlowTest):
         self.assertEqual(store.read_pending(self.home)["answers"], later, "the later answers are still the record's")
 
     def test_a_quiz_dropped_and_replaced_on_the_device_that_saves_second_is_carried_once(self):
-        # C004: both devices hold the quiz in progress. The phone drops it and records another
-        # quiz; the computer, which only wrote a note, saves first.
         self.open_quiz(self.at(10), saved={"q1": "b"})
         phone = self.loaded_phone()
         home = phone.home
@@ -662,9 +624,7 @@ class TwoDevices(FlowTest):
 
 
     def test_a_retry_after_the_loaded_copy_could_not_be_cleared_keeps_the_sitting_set_aside(self):
-        # C003: the folder has taken the newer record, and the folder the load was read into
-        # cannot be removed. The engine says to run `sync next` again; that retry used to find
-        # the load still there, take the folder for unchanged and delete the set-aside sitting.
+        # The folder takes the newer record, but the loaded copy cannot be removed.
         phone = self.loaded_phone()
         D.quiz(phone.home, self.at(62), cid="alg_001", tag="phone")
         D.note(phone.home, "From the phone.", self.at(66))
@@ -700,19 +660,12 @@ class TwoDevices(FlowTest):
         self.assertFalse(sync.status_brief(phone.home)["unsaved"])
         self.assertStoreHolds(phone.home)
 
-    # C423: the replay stage kept "this sitting is replayed" in step.json first and added what
-    # the replay found to say afterward, in memory only. A call stopped between the two left
-    # the sitting done with nothing to say, and the next call saved the replaced answer
-    # without a word. The two are now kept together, by one write of step.json.
-
     REPLACED = "the answer this device had saved to q1 replaced the one your record had"
 
     def a_replay_that_replaces_an_answer(self, stop=None):
-        """Both devices hold one quiz in progress and each saves another answer to q1. The
-        computer saves first, so the phone's sitting is set aside and replayed on top, and its
-        answer replaces the computer's: the learner is told. With `stop`, the phone's call ends
-        (as when the session does) just "before" the replay stage keeps that the sitting is
-        replayed, or just "after"; the next call goes on. Returns the phone's tutor."""
+        """The phone's sitting, replayed on top of the computer's, replaces the computer's answer to q1.
+        With `stop`, the phone's call ends just "before" or "after" step.json keeps that the sitting is
+        replayed, and the next call goes on. Returns the phone's tutor."""
         self.open_quiz(self.at(10), saved={"q2": "b"})
         phone = self.loaded_phone()
         there, here = self.home, phone.home
@@ -778,8 +731,8 @@ class TwoDevices(FlowTest):
                 self.assertStoreHolds(phone.home)
 
     def stopped_before_the_replace(self):
-        """The phone saved first, the computer's save was refused and its sitting set aside, and
-        the call was stopped just before the folder took the newer record."""
+        """The computer's save was refused and its sitting set aside; the call stopped just before the
+        folder took the phone's newer record."""
         phone = self.loaded_phone()
         self.note_and_save(phone, "Saved from the phone.", self.at(62))
         D.note(self.home, "From the computer.", self.at(63))
@@ -800,8 +753,6 @@ class TwoDevices(FlowTest):
         self.assertIsNone(syncstate.apply_pending(self.home))
 
     def test_a_quiz_submitted_after_a_sync_stopped_before_the_replace_is_set_aside_with_the_rest(self):
-        # C009: the copy set aside before the stop was reused as it was, so work done after the
-        # stop that is not yet a recorded change was dropped when the folder took the record.
         self.stopped_before_the_replace()
         sheet = D.standard_quiz("after")
         quiz = D.quizflow.new(self.home, store.load(self.home), D.CUR, "alg_001", "standard", copy.deepcopy(sheet),
@@ -830,9 +781,8 @@ class TwoDevices(FlowTest):
         self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "Saved from the phone."])
 
     def stopped_before_the_replay(self, partway):
-        """The computer has a recorded quiz and a note unsaved, the phone saved first, and the
-        computer's sync was stopped after its folder took the newer record: before the replay,
-        or (`partway`) after two of the set-aside events were replayed."""
+        """The computer's folder took the phone's newer record, and the call stopped before its own quiz
+        and note were replayed, or (`partway`) after two of the set-aside events were."""
         phone = self.loaded_phone()
         self.note_and_save(phone, "Saved from the phone.", self.at(62))
         D.quiz(self.home, self.at(50), cid="alg_001", tag="computer")
@@ -852,8 +802,6 @@ class TwoDevices(FlowTest):
         self.assertNotIn("From the computer.", notes_of(self.home))
 
     def test_a_recorded_change_after_a_sync_stopped_before_its_replay_finishes_the_replay_first(self):
-        # C012: the save of the next recorded change began a job with no replay in it, replaced
-        # the job that still owed one, and ended in "ready" with the sitting still set aside.
         for partway in (False, True):
             with self.subTest(partway=partway):
                 self.setUp()
@@ -939,8 +887,7 @@ class TwoDevices(FlowTest):
         self.assertNotIn(sync.PRESENCE_QUESTION, closed.said)
 
     def test_a_limit_learned_from_a_refusal_is_forgotten_when_the_next_sitting_starts(self):
-        # C361: the kind of a refusal is read from its wording, so a limit can be learned from a
-        # refusal that was not about size. It used to split that folder's saves for good.
+        # A refusal's kind is read from its wording, so a limit can be learned from one not about size.
         syncstate.set_call_limit(self.home, {"documents": 4, "bytes": 600000})
         self.note_and_save(self.computer, "Saved under the learned limit.", self.at(5))
         self.assertEqual(syncstate.read_link(self.home)["call_limit"], {"documents": 4, "bytes": 600000},
@@ -960,8 +907,6 @@ class TwoDevices(FlowTest):
         self.assertEqual(len(phone.asked), 1)
         self.assertEqual([item["name"] for item in phone.asked[0]["learners"]], ["Ada", "Ben"])
         self.assertIn("Which one are you?", phone.asked[0]["text"])
-        # C021: the name is the one the record was first saved with, so each learner is also
-        # told by the day they started.
         started = phone.asked[0]["learners"][0]["started"]
         self.assertRegex(started, r"^\d{4}-\d{2}-\d{2}$")
         self.assertIn("Ada (started %s %d, %s) and Ben (started " % (
@@ -974,12 +919,10 @@ class TwoDevices(FlowTest):
         self.assertEqual(notes_of(sibling.home), ["Ben's own note."])
         found = sorted(os.listdir(os.path.join(self.sandbox, syncstate.RECORDS_DIR)))
         self.assertEqual(found, sorted([self.rec, syncstate.read_link(ben)["rec"]]))
-        # Both working copies are Etta homes the engine can open.
         for home in (phone.home, sibling.home):
             self.assertTrue(store.is_home(home))
 
     def test_two_learners_with_no_name_are_told_apart_by_the_day_they_started(self):
-        # C021: a name is optional at the start, and the page's list keeps the first one.
         for number, day in ((1, 2), (2, 9)):
             home = D.new_learner(os.path.join(self.tmp, "Nameless-%d" % number), "", self.at(2, days=day))
             D.link_new(home, self.fake.slug, "computer", self.at(2, days=day))
@@ -995,14 +938,13 @@ class TwoDevices(FlowTest):
         self.assertEqual(text.count("(started "), 3)
 
     def listing_of_learners(self):
-        """The file a read of the page's list of learners saves, as the fake store gives it."""
+        """The file a read of the page's list of learners saves."""
         reply = self.fake.default.run_code_step({"step": "read", "op": "list", "code_tool": "db_list",
                                                  "code_args": {"slug": self.fake.slug, "collection": syncids.STORE_ROOT,
                                                                "limit": 100, "as_file": True}})
         return reply["file"]
 
     def test_a_folder_on_a_surface_without_the_tools_records_locally_and_saves_next_sitting(self):
-        # No sync calls at all: the learner studies and the folder records as usual.
         D.quiz(self.home, self.at(30))
         D.note(self.home, "Written without the tools.", self.at(35))
         self.assertTrue(sync.status_brief(self.home)["unsaved"])
@@ -1061,10 +1003,7 @@ class Damage(FlowTest):
         self.assertEqual(head_of(self.fake, self.rec)["parts"][partkeys.CHARTS], entry)
 
     def test_a_check_asked_for_in_a_chat_prints_the_chat_s_form_of_each_step(self):
-        # After C364 a step is printed in one form only. `sync verify` named with no --surface
-        # took Claude Code's, so in a chat, where the instructions name the command without one,
-        # the step held a tool the chat does not have. The folder remembers the surface its
-        # sitting was started on (step.json): a check with none given goes by that.
+        # With no --surface, a check uses the surface the folder's sitting was started on (step.json).
         self.note_and_save(self.computer, "A note.", self.at(5))
         phone = self.phone(when=self.at(60))
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
@@ -1080,13 +1019,11 @@ class Damage(FlowTest):
             answer = phone.surface.run_generic_step(copy.deepcopy(reply))
             reply = synccmds.verify(phone.home, saved=answer.get("file") or "none", now=self.at(62))
         self.assertEqual(reply["step"], "ready")
-        # A surface that is given still wins, and a computer's folder still gets Claude Code's form.
         self.assertIn("code_tool", synccmds.verify(phone.home, surface="code", now=self.at(63)))
         self.assertIn("code_tool", synccmds.verify(self.home, now=self.at(64)))
 
     def test_the_device_that_finds_a_damaged_part_says_where_it_can_be_repaired(self):
-        # C367: the computer is never told what the phone found, so the phone's words, its
-        # status and its own check must each name the remedy: a check made on the computer.
+        # The computer is never told what the phone found, so each of the phone's messages names the remedy.
         D.chart(self.home, "kept", "a chart", self.at(3))
         self.note_and_save(self.computer, "With a chart.", self.at(5))
         self.damage(partkeys.CHARTS)
@@ -1100,7 +1037,6 @@ class Damage(FlowTest):
         self.assertIn("failed its check when the record was loaded", warnings)
         self.assertIn("`sync verify`", warnings)
         self.assertIn("computer", warnings)
-        # The phone's own check cannot repair it, and says who can.
         reply = synccmds.verify(phone.home, surface="chat", now=self.at(62))
         for _ in range(20):
             if reply["step"] != "read":
@@ -1110,7 +1046,6 @@ class Damage(FlowTest):
         self.assertEqual(reply["step"], "ready")
         self.assertIn("I can't repair the charts the learner drew from here", reply["say"])
         self.assertTrue(reply["say"].endswith(remedy), reply["say"])
-        # The computer is told nothing by its own start; asked to check, it repairs the part.
         self.computer.now = self.at(120)
         self.assertEqual(self.computer.start()["step"], "ready")
         self.assertEqual(self.computer.said, [])
@@ -1139,8 +1074,7 @@ class SandboxReset(FlowTest):
         self.assertEqual(self.computer.start()["step"], "ready")
 
 class Joining(FlowTest):
-    """What `sync link` does with this piece: a whole load for the comparison, then the join's
-    replay and save (sync.begin_join_load, sync.join_details and sync.complete_join)."""
+    """What `sync link` does with sync.begin_join_load, sync.join_details and sync.complete_join."""
 
     def test_a_folder_with_its_own_history_is_combined_with_the_record_and_saved(self):
         twin = os.path.join(self.tmp, "Twin")
@@ -1176,7 +1110,7 @@ class Joining(FlowTest):
         details = sync.join_details(twin, label="laptop", now=self.at(31))
         syncjoin.join(twin, choice=syncjoin.COMBINE, incoming=syncload.record_dir(twin),
                       head=details["sync"]["head"], now=self.at(31), details=details, keep_marker=True)
-        # The session ended before complete_join: the next `sync next` finishes the join first.
+        # The session ended before complete_join: `sync next` finishes the join first.
         laptop.now = self.at(40)
         self.assertEqual(laptop.next()["step"], "ready")
         self.assertEqual(syncstate.read_link(twin)["rec"], self.rec)
@@ -1193,16 +1127,13 @@ class Joining(FlowTest):
 
 
 class TheJob(FlowTest):
-    """C360: the job `sync next` keeps in step.json ("data") is made in one place and held to one
-    list of its fields (sync.JOB). The driver checks it after every call of every flow
-    (sync_driver.check_kept); here, what a job is made with, and what is not taken up."""
+    """The job `sync next` keeps in step.json ("data"), held to sync.JOB's list of fields."""
 
     def machine(self):
         return sync._Machine(self.home, syncstate.read_step(self.home), None, self.at(5), None)
 
     def job_in_progress(self):
-        """A recorded change whose save was planned and never made: step.json keeps its job,
-        waiting for the outcome of a write. Returns step.json."""
+        """step.json with a planned save whose write has no outcome yet."""
         D.note(self.home, "Planned, not yet written.", self.at(5))
         field = sync.reply_field(self.home, recorded=True, now=self.at(6))
         self.assertEqual(field["step"]["step"], "write")
@@ -1223,7 +1154,6 @@ class TheJob(FlowTest):
             self.assertEqual([stage["name"] for stage in machine.ctx["stages"]], list(stages))
             self.assertEqual(shape.undeclared(machine.ctx, sync.JOB), [])
         self.assertEqual(sorted(field.name for field in sync.STAGE if sync.MADE in field.marks), ["name"])
-        # Every stage a job can name has a function that runs it.
         self.assertEqual(sorted(sync._HANDLERS), sorted(sync.STAGES))
 
     def test_what_outlives_a_job_is_carried_into_the_next(self):
@@ -1288,11 +1218,10 @@ class TheJob(FlowTest):
         self.assertEqual(sync.status_brief(self.home), {"linked": True, "unsaved": False, "unknown_outcome": False})
         self.assertStoreHolds(self.home)
 
-    # Three fields are written only by a turn that no sitting above takes. The driver holds the
-    # job to the table after every call here as everywhere, so each must be a field it names.
+    # Three job fields that no sitting above writes. The driver checks each job against sync.JOB.
 
     def stages_kept(self):
-        """Every stage step.json is given from here on, in the order written (a copy of each)."""
+        """Every stage given to step.json from here on, in order."""
         kept, real = [], syncstate.write_step
 
         def write(home, printed, **fields):

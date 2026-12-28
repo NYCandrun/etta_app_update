@@ -1,12 +1,4 @@
-"""transfer.py: the export zip, and the `import` command's way into a fresh home.
-
-The export zip itself is tested in depth in test_export_zip.py. Here: the export file the
-`export` command writes, what `import` does with it in a new folder, and the refusal of any
-file that is not a zip. C165: until 1.15 this file tested the import of the one-file JSON
-exports (versions 2 and 3) that Etta wrote while it was being developed. No published
-version ever wrote one, the owner starts clean, and the reader is gone; each of those tests
-now holds the zip import to the same thing, or shows that such a file is refused whole.
-"""
+"""The `export` command's file, and what `import` does with one in a new folder."""
 
 import hashlib
 import json
@@ -34,8 +26,6 @@ QUIZ_ID = "q-20261219-101500-alg_001"
 OLD_QUIZ_ID = "q-20261201-090000-alg_001"
 
 
-# --- the tests -------------------------------------------------------------------------------
-
 def file_hash(path):
     with open(path, "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
@@ -48,9 +38,7 @@ def quiz_record(quiz_id, date, chart=None):
                "correct_answer": "x = -3", "feedback": "Subtract 4 from both sides.", "pattern": "sign_error"}]
     if chart:
         review[0]["figure"] = chart
-    # C418: this record once held no "questions" and no "results". A record's file is now read
-    # as a quiz's record only if it holds what every reader of one uses
-    # (store.quiz_record_fault), so they are here, with what quizflow.review reads of them.
+    # The least store.quiz_record_fault takes for a quiz's record, with what quizflow.review reads.
     return {"quiz_id": quiz_id, "kind": "standard", "concept": "alg_001", "title": "Linear equations",
             "date": date, "score": {"correct": 1, "total": 2, "percent": 50}, "passed": False,
             "questions": [{"id": "q1", "prompt": "Solve 2x = 6."}, {"id": "q2", "prompt": "Solve x + 4 = 1."}],
@@ -63,9 +51,8 @@ def quiz_record(quiz_id, date, chart=None):
 
 
 def json_export(state, version=3, **records):
-    """The text of a one-file JSON export as Etta wrote them while it was being developed
-    (export versions 2 and 3): the state with its checksum, and from version 3 the records.
-    This version reads no such file; the tests need one to show that it is refused."""
+    """The text of a one-file JSON export, a format Etta wrote only while it was being developed and
+    refuses now: the state with its checksum, and from version 3 the records."""
     body = {key: value for key, value in state.items() if not key.startswith("_") and key != "checksum"}
     bundle = {"app": "Etta", "kind": "skill-export", "export_version": version,
               "exported_at": "2026-12-20T15:00:00Z", "state": body, "state_checksum": store.checksum(body)}
@@ -86,8 +73,8 @@ def tree(folder):
 
 
 def rewritten(zip_path, out_path, change):
-    """A copy of an export zip after change(members), members being {name: bytes} of every
-    file but the list of contents, which is then brought in line: sizes and hashes match."""
+    """A copy of an export zip after change(members), members being {name: bytes} of every file but the
+    list of contents, which is then brought in line."""
     with zipfile.ZipFile(zip_path) as archive:
         names = archive.namelist()
         manifest = json.loads(archive.read(names[0]).decode("utf-8"))
@@ -104,8 +91,8 @@ def rewritten(zip_path, out_path, change):
 
 
 def with_state(change):
-    """What `rewritten` takes to alter the exported state, in state.json and its copy, with
-    the checksum put right: only the value is changed."""
+    """What `rewritten` takes to alter the exported state, in state.json and its copy, with the checksum
+    put right."""
     def changed(members):
         for name in ("state.json", "state.json.bak"):
             state = json.loads(members[name].decode("utf-8"))
@@ -135,13 +122,8 @@ class ExportTest(HomeCase):
         self.assertEqual(out["left_out"], [{"path": "backups/", "reason": partkeys.REASON_BACKUPS}])
         self.assertEqual((out["files"], out["carried"]["files"], out["carried"]["history_days"],
                           out["carried"]["record_files"]), (4, 4, 1, 3))
-        # C414: this test once required this sentence alone and no warning. Its record holds a
-        # finished lesson as a version before 1.16 saved one (no word of a page) and no page, so
-        # the export cannot tell whether a page is missing; it stays complete, and the tutor
-        # is told by the count and the warning below. In the second round the test required
-        # the learner's `say` to end "Etta cannot tell whether a page of 1 lesson is missing
-        # from it: ..."; that sentence is now said only where the export is not complete, so
-        # this is the one sentence again.
+        # Its finished lesson has no page and no word of one (as saved before 1.16), so the export cannot tell
+        # whether a page is missing: it stays complete, with a warning for the tutor.
         self.assertEqual(out["say"], "Your whole Etta record is saved in etta-export-%s.zip (%d KB), in the "
                          "exports folder of your Etta folder." % (day(0), (out["bytes"] + 999) // 1000))
         self.assertEqual(out["lesson_pages_not_recorded"], 1)
@@ -173,11 +155,10 @@ class ExportTest(HomeCase):
         self.assertEqual(transfer.export_bundle(self.home, self.state, early)["path"],
                          "exports/etta-export-%s.zip" % day(-1))
         self.assertEqual(self.saved_state()["seq"], self.state["seq"])
-        self.assertEqual(len(self.events()), 2)   # init and the set-up commit only
+        self.assertEqual(len(self.events()), 2)   # init and the set-up commit
 
 
 class ImportBundleTest(HomeCase):
-    """Export from one home, import into another."""
 
     created = datetime(2026, 11, 1, 9, 0, 0, tzinfo=timezone.utc)
 
@@ -206,7 +187,7 @@ class ImportBundleTest(HomeCase):
         return rewritten(self.export_path, os.path.join(self.tmp, "changed-%d.zip" % self.changed_files), change)
 
     def old_json(self, name="etta-export-2026-12-20.json", **options):
-        """The path of a one-file JSON export of this learner, as no version reads any more."""
+        """The path of a one-file JSON export of this learner."""
         path = os.path.join(self.tmp, name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(json_export(self.saved_state(), **options))
@@ -230,7 +211,6 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(restored["imports"], [{"source": "skill-export", "date": day(0),
                                                 "file": os.path.basename(self.export_path),
                                                 "concepts": 3, "xp": 0}])
-        # The restored learner behaves the same: same statuses, same plan.
         loaded = store.load(self.new_home)
         self.assertEqual(session.build(loaded, self.cur, TODAY), session.build(self.state, self.cur, TODAY))
 
@@ -247,8 +227,6 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(event["payload"]["file"], os.path.basename(self.export_path))
 
     def test_the_carried_history_reads_before_the_new_homes_own(self):
-        # C165: the history arrives whole, line for line, and the import's own event follows
-        # it. (A JSON export brought a summary instead, kept apart in archive/history.jsonl.)
         carried = list(store.iter_events(self.home))
         transfer.import_bundle(self.new_home, self.export_path, apply=True, now=LATER)
         events = list(store.iter_events(self.new_home))
@@ -340,9 +318,7 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(concepts["gone_001"], {"attempts": 2, "mastery": 0.75})
 
     def test_a_json_export_is_refused_and_nothing_is_written(self):
-        # C165: this file imported until 1.15. Now nothing but a zip is read: the refusal comes
-        # before the home is looked at, in a dry run and when applying, and says what an
-        # export is.
+        # Refused before the home is looked at.
         path = self.old_json()
         before = tree(self.new_home)
         for apply in (False, True):
@@ -356,9 +332,7 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(store.load(self.new_home)["seq"], 0)
 
     def test_a_json_export_of_the_state_alone_is_refused_too(self):
-        # C165: export version 2 carried the state and no records. It is no more read than
-        # version 3, whatever the home it is offered to: one that already holds progress gets
-        # the same answer, not E_HOME_NOT_EMPTY.
+        # Even a home that already holds progress gets this answer, not E_HOME_NOT_EMPTY.
         path = self.old_json("version-2.json", version=2)
         for home in (self.new_home, self.home):
             with self.assertRaises(EttaError) as caught:
@@ -384,7 +358,7 @@ class ImportBundleTest(HomeCase):
             put("one-byte.zip", b"P"),
             put("broken.json", b'{"app": "Etta", "state": {'),
             put("words.txt", b"this is my export\n"),
-            put("newer.json", json.dumps(newer).encode("utf-8")),      # C165: no longer E_NEWER_SCHEMA
+            put("newer.json", json.dumps(newer).encode("utf-8")),
             put("start-only.zip", b"PK\x03\x04 and then nothing a zip holds"),
         ]
         before = tree(self.new_home)
@@ -412,9 +386,6 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(caught.exception.code, "E_NEWER_SCHEMA")
 
     def test_an_older_data_format_is_refused_whole(self):
-        # C375: an export in a data format this engine no longer reads is refused in the dry
-        # run and when applied, and nothing is changed. (C165: shown on a zip; a JSON export
-        # is not read far enough to learn its data format.)
         def older(state):
             state["schema_version"] = C.SCHEMA_OLDEST_READ - 1
         path = self.changed(with_state(older))
@@ -428,7 +399,7 @@ class ImportBundleTest(HomeCase):
         self.assertEqual(tree(self.new_home), before)
 
     def test_a_state_that_holds_the_wrong_kind_of_value_is_refused(self):
-        # C346: with a matching checksum these imported, and the record then failed to open.
+        # The checksum matches, so only the kinds of the values are wrong.
         before = tree(self.new_home)
         for section, key, value in (("settings", "daily_goal_minutes", "twenty"), ("xp", "total", "a lot"),
                                     ("settings", "utc_offset_minutes", 999999)):
@@ -449,7 +420,7 @@ class ImportBundleTest(HomeCase):
             members[name] = members[name].replace(b"0.9", b"1.0")
 
         for change in (edit_state, edit_history):
-            # The file is changed and its list of contents is not: the hash gives it away.
+            # The list of contents still holds the old hash.
             changed = os.path.join(self.tmp, "edited.zip")
             with zipfile.ZipFile(self.export_path) as archive:
                 names = archive.namelist()
@@ -487,7 +458,6 @@ class BundleRecordsTest(HomeCase):
             "projects/alg_proj_01/feedback-2026-12-19.md": "# Feedback\n\nCloser.\n",
             "projects/alg_proj_01/feedback-2026-12-19-2.md": "# Feedback\n\nPassed.\n",
             chart: "<svg xmlns='http://www.w3.org/2000/svg'/>",
-            # C165: a JSON export left these three behind; the zip carries every file.
             "projects/alg_proj_01/BRIEF.md": "# Brief\n", "charts/unused.svg": "<svg/>",
             "projects/alg_proj_01/work.py": "print(1)\n",
         }
@@ -523,7 +493,7 @@ class BundleRecordsTest(HomeCase):
             with open(os.path.join(self.new_home, *rel.split("/")), encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), text, rel)
             self.assertIn(rel, out["dirty"])
-        # Review and amend read the record of the concept's latest quiz.
+        # Review and amend read these files.
         self.assertEqual(quizflow.review(self.new_home, QUIZ_ID), quizflow.review(self.home, QUIZ_ID))
         self.assertEqual(store.load_quiz_record(self.new_home, OLD_QUIZ_ID),
                          store.load_quiz_record(self.home, OLD_QUIZ_ID))
@@ -550,8 +520,6 @@ class BundleRecordsTest(HomeCase):
         self.assertTrue(out["applied"])
 
     def test_an_export_that_was_not_whole_says_so_on_import(self):
-        # C165: the JSON export said how many records its size limit had left out. A zip has
-        # no such limit; what it can lack is a file its own folder lacked, and it says so.
         os.remove(self.path("quizzes", "2026-12", "%s.json" % QUIZ_ID))
         out, path = self.export()
         self.assertIs(out["complete"], False)
@@ -562,7 +530,7 @@ class BundleRecordsTest(HomeCase):
                        "reason": transfer.REASON_MISSING_QUIZZES}, report["left_out_at_export"])
 
     def test_the_kind_of_file_is_told_by_its_first_bytes_not_its_name(self):
-        # C165: a zip under any name is read; a JSON export named .zip is still not a zip.
+        # A zip under any name is read; a JSON export named .zip is not a zip.
         _, path = self.export()
         zip_named_json = shutil.copyfile(path, os.path.join(self.tmp, "etta-export.json"))
         self.assertIs(transfer.import_bundle(self.new_home, zip_named_json)["can_apply"], True)
@@ -576,9 +544,7 @@ class BundleRecordsTest(HomeCase):
         self.assertTrue(transfer.import_bundle(self.new_home, zip_named_json, apply=True, now=LATER)["applied"])
 
     def test_a_zip_behind_other_bytes_is_not_opened(self):
-        # C165: with the JSON reader gone, every file that is not refused goes to the zip
-        # reader, and Python's would find a zip that starts further into a file. The first
-        # bytes decide, as they always did: a good export behind a line of text is refused.
+        # Python's zip reader would find a zip that starts further into a file; the first bytes decide.
         _, path = self.export()
         with open(path, "rb") as handle:
             whole = handle.read()
@@ -594,8 +560,7 @@ class BundleRecordsTest(HomeCase):
         self.assertEqual(tree(self.new_home), before)
 
     def test_entries_that_could_write_outside_their_place_are_refused(self):
-        # C165: the JSON reader left such entries out and wrote the rest. Now none of the
-        # file is read, so nothing it names is written, inside the folder or outside it.
+        # The file is refused whole, so nothing it names is written, inside the folder or outside it.
         text = json_export(self.state, quizzes=[{"quiz_id": "../../escape"}, "not a record"],
                            files={"../outside.md": "x", "state.json": "{}", "lessons/../../x.md": "x",
                                   "lessons/a.md": 5, "lessons/ok.md": "fine", "projects/p/BRIEF.md": "x"},

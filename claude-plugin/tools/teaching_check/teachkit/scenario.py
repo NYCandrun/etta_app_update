@@ -1,9 +1,4 @@
-"""The scenario files: what one says, and a loader that refuses one that is badly made.
-
-A scenario is a JSON file in ../scenarios/ (README.md, "Adding a scenario", explains each
-field). A long text may be written as a list of lines. A judged check is written out in the
-scenario, or named, as a text, from the shared list in scenarios/_common.json.
-"""
+"""The scenario files in ../scenarios/ (README.md explains each field), and a loader that refuses a badly made one."""
 
 import json
 import os
@@ -41,7 +36,6 @@ def _is_text(value):
 
 
 def check_judged(item, where):
-    """A judged check must have a name, a yes-or-no question and the sentence it comes from."""
     if not isinstance(item, dict) or not _is_text(item.get("id")) or not NAME.match(item["id"]):
         raise BadScenario("%s: a judged check needs an id in snake_case" % where)
     if not _is_text(item.get("question")) or not item["question"].strip().endswith("?"):
@@ -61,8 +55,8 @@ def load_common(folder=SCENARIO_DIR):
 
 
 def load(path, common, starts, mechanical):
-    """One scenario, checked and with its shared judged checks filled in. `starts` and
-    `mechanical` are the names that exist."""
+    """One scenario, checked and with its shared judged checks filled in. `starts` and `mechanical` are the names that
+    exist."""
     name = os.path.splitext(os.path.basename(path))[0]
     raw = _read(path)
 
@@ -134,7 +128,6 @@ def load(path, common, starts, mechanical):
 
 
 def load_all(starts, mechanical, folder=SCENARIO_DIR):
-    """Every scenario in the folder, in name order."""
     common = load_common(folder)
     names = sorted(name for name in os.listdir(folder) if name.endswith(".json") and not name.startswith("_"))
     if not names:

@@ -1,14 +1,11 @@
 """A hook for the tutor's session, asked before every tool call. It refuses two things:
 
-- a call that names a place outside the run's own folder, so that nothing there can be read or
-  written (the engine would otherwise make a learner's folder wherever `--home` says);
-- in a scenario with "refuse_once", the first call of one engine command, as a host that asks
-  before running commands may. Everything after it goes through.
+- a call that names a place outside the run's own folder;
+- in a scenario with "refuse_once", the first call of one engine command, as a host that asks first may.
 
     python3 -B guard.py <the run's own folder> <marker file> [<words of the engine command>]
 
-Claude Code gives a hook the call as JSON on standard input. The marker file remembers that the
-one refusal has been given. Only the session under test has the hook.
+The marker file remembers that the one refusal has been given.
 """
 
 import json

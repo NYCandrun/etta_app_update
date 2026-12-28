@@ -1,17 +1,7 @@
-"""Checks a typed fill-in-the-blank answer against the accepted answers.
+"""Checks a typed fill-in-the-blank answer against the accepted answers (`compare`).
 
-Both sides are EVALUATED to a number and compared within a tolerance, so "1/2", "0.5"
-and "$0.50$" all agree. A pair in which either side is not a number is compared as text.
-
-`compare` is what grading uses, and `numeric_value` is how every other module reads a number.
-
-What must always hold:
-- Nothing here raises on any text: an unreadable answer is None or "uncertain", never an error.
-- A blank is never correct.
-- The key does not decide a match that holds only when the letter case or a space between two
-  letters is ignored, or a tiny answer to a key of exactly 0: the tutor does ("uncertain").
-- What a space, a comma or a "$" means in a number is decided in `_tokenize` and nowhere
-  else: nothing deletes or tests them before the text is read.
+Both sides are evaluated to a number, so "1/2", "0.5" and "$0.50$" all agree; a pair in which either
+side is not a number is compared as text. Nothing here raises, whatever the text.
 """
 
 import fractions
@@ -21,7 +11,7 @@ import re
 from . import constants
 
 _ASCII_DIGITS = "0123456789"
-_NUMBER_CHARS = _ASCII_DIGITS + "."      # what a written number is made of
+_NUMBER_CHARS = _ASCII_DIGITS + "."
 _ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _OPERATORS = "+-*/^()"
 _NAMES = {"pi": math.pi, "e": math.e, "sqrt": "sqrt"}
@@ -30,46 +20,39 @@ _SIGNS = {"\u2212": "-", "\u00d7": "*", "\u00b7": "*", "\u22c5": "*", "\u00f7": 
 _GREEK_PI = "\u03c0"
 _ASCII_LOWER = {ord(upper): ord(upper.lower()) for upper in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
 
-# A written number. One with thousands separators does not start with 0: "0,125" is a decimal
-# comma or two numbers, never 125.
+# With thousands separators it does not start with 0: "0,125" is a decimal comma or two numbers, never 125.
 _WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+")
 # "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
-# "(2,000)" can only be the number: nobody writes a coordinate as 000.
+# "(2,000)" can only be the number.
 _PAIR_OR_NUMBER = re.compile(r"\(\s*[-\u2212]?\d{1,3},[1-9]\d{2}(?:\.\d*)?\s*\)")
 # White space between two numbers, as a token.
 _GAP = " "
-# The most digits a whole number is kept exactly for. A finite float has at most 309 before the
-# point; the bound keeps int() from refusing thousands of leading zeros.
+# A longer number has no exact value here: int() refuses thousands of digits.
 _WHOLE_DIGITS_MAX = 400
-# The most digits each part of a mixed number has: a length someone would write by hand.
+# Of each part of a mixed number.
 _MIXED_DIGITS_MAX = 15
-# In an answer compared as text: the white space between two numbers ("1 1/2 m"), and the
-# spaces between two letters ("m s", meter seconds, is not "ms", milliseconds).
+# The spaces that count in an answer compared as text: "1 1/2 m" is not "11/2 m", and "m s" (meter
+# seconds) is not "ms".
 _DIGIT_GAP = re.compile(r"(?<=[0-9.])\s+(?=[0-9.])")
 _LETTER_GAP = re.compile(r"(?<=[A-Za-z]) +(?=[A-Za-z])")
 _KEPT_GAP = re.compile("%s|%s" % (_DIGIT_GAP.pattern, _LETTER_GAP.pattern))
-# The longest value `_ExactParser` carries, as the bits of its numerator and denominator
-# together: a power that would be longer is refused before it is worked out.
+# The longest value `_ExactParser` carries: the bits of its numerator and denominator together.
 _EXACT_BITS_MAX = 4096
 _EXACT_WHOLE_LIMIT = 2.0 ** 53
-# Four units in the last place, relative to a number's size (see _close).
+# Four units in the last place, relative to a number's size.
 _ROUNDING_GAP = 4 * 2.0 ** -52
 _EXACT_TOLERANCE = fractions.Fraction(constants.MATH_TOLERANCE)
-# How deep an expression may nest and still be read: a bracket, a leading minus and an
-# exponent each open one level. The same number as the chart grammar's (plotexpr.DEPTH_MAX).
+# How deep an expression may nest: a bracket, a leading minus and an exponent each open one level.
 DEPTH_MAX = 32
 
 
 # --- the parser ----------------------------------------------------------------
 
 def evaluate(text, finite_steps=False):
-    """The value of a numeric expression, or None if `text` is not one. A mixed number is one, as
-    the whole answer ("1 1/2" is 1.5).
+    """The value of a numeric expression or a mixed number ("1 1/2" is 1.5), or None if `text` is neither.
 
-    `finite_steps` is the stricter reading grading uses: also None when a number in the text or
-    any step of the calculation was infinite, undefined, or too small to hold. Floating point
-    carries on from such a step (1/(1/0) is 0, sqrt(-1)^0 is 1, and 10^(-400) is 0), but that is
-    not a value the learner's arithmetic reaches."""
+    With `finite_steps` also None when a number or a step was infinite, undefined or too small to hold,
+    from which floating point carries on (1/(1/0) is 0, sqrt(-1)^0 is 1)."""
     tokens = _tokenize(_bare(text))
     if not tokens:
         return None
@@ -79,7 +62,7 @@ def evaluate(text, finite_steps=False):
     parser = _Parser(tokens)
     try:
         value = parser.expr()
-    except RecursionError:  # a backstop only: DEPTH_MAX stops the parser long before this
+    except RecursionError:  # a backstop: DEPTH_MAX stops the parser long before this
         return None
     if value is None or parser.pos != len(tokens):
         return None
@@ -97,14 +80,13 @@ def _bare(text):
 def _strip_repeated_prefix(text, prefix):
     """`text` without every leading copy of `prefix` ("x=x=4" is "4")."""
     start = 0
-    while text.startswith(prefix, start):       # by position: no copy of the text per prefix
+    while text.startswith(prefix, start):
         start += len(prefix)
     return text[start:]
 
 
 class _Number(float):
-    """A number token: the value a written number is read as, with the text it was written as
-    kept ("1,000"), because a float cannot tell 2^53 + 1 from 2^53."""
+    """A number token. It keeps the text it was written as, because a float cannot tell 2^53 + 1 from 2^53."""
 
     def __new__(cls, written):
         token = float.__new__(cls, written.replace(",", ""))
@@ -112,8 +94,7 @@ class _Number(float):
         return token
 
     def whole(self):
-        """The whole number this writes out in digits ("1,000" is 1000), or None when it has a decimal
-        point or more digits than are kept."""
+        """The whole number this writes out ("1,000" is 1000), or None with a decimal point or too many digits."""
         digits = self.written.replace(",", "")
         return int(digits) if digits.isdigit() and len(digits) <= _WHOLE_DIGITS_MAX else None
 
@@ -126,14 +107,9 @@ def _tokenize(text):
     expression. Numbers become `_Number`s; operators, parentheses and "sqrt" stay strings; pi and
     e become their values.
 
-    - One plus sign that opens the expression is dropped. No other plus sign without a value
-      before it is read ("2*+3").
-    - A "$" is dropped, but it does not join two numbers: "1$2" is not read as the number 12.
-    - White space only separates tokens. Between two numbers it becomes the token _GAP, which the
-      grammar has no place for, so "3 4" is not 34; `evaluate` reads the one exception, a mixed
-      number.
-    - A comma is read only inside a number, as a thousands separator, so the point "(1, 2)" is
-      not the number 12."""
+    White space between two numbers becomes the token _GAP, which the grammar has no place for: "3 4" is
+    not 34. A comma is read only as a thousands separator: the point "(1, 2)" is not 12. A "$" is dropped
+    but does not join two numbers. One plus sign that opens the expression is dropped."""
     tokens = []
     spaced = False
     i = 0
@@ -180,8 +156,7 @@ def _tokenize(text):
 
 def _mixed_number(tokens):
     """The value, as an exact fraction, of tokens that spell a mixed number ("-2 1/4"), else None.
-    The fraction must be a proper one (3/8, not 9/8 or 1/0), which is what tells a mixed number
-    from two numbers that merely sit side by side."""
+    The fraction must be a proper one, which tells a mixed number from two numbers side by side."""
     parts = tokens[1:] if tokens[0] == "-" else tokens
     if len(parts) != 5 or parts[1] != _GAP or parts[3] != "/":
         return None
@@ -211,8 +186,7 @@ class _Parser:
     power  := atom ('^' factor)?           right-associative; the exponent may be negative: 2^-2
     atom   := number | '(' expr ')' | 'sqrt' '(' expr ')'
 
-    Every way the grammar calls itself passes through `factor`, which counts the levels open
-    and reads nothing past DEPTH_MAX."""
+    All recursion passes through `factor`, which holds it to DEPTH_MAX."""
 
     def __init__(self, tokens):
         self.tokens = tokens
@@ -281,7 +255,7 @@ class _Parser:
             return None
         value = self.seen(_power(base, exponent))
         if value == 0 and base != 0:
-            self.left_the_reals = True  # too small for a float: the result is not really 0
+            self.left_the_reals = True  # too small for a float: not really 0
         return value
 
     def atom(self):
@@ -304,9 +278,8 @@ class _Parser:
 
 
 class _ExactParser(_Parser):
-    """The same grammar worked out in exact fractions, for `_exact_match`. None, as on any
-    failure, for what has no exact value here (pi, e, a square root, a power that is not a whole
-    number) and for a value longer than _EXACT_BITS_MAX."""
+    """The same grammar worked out in exact fractions. None, as on any failure, for what has no exact
+    value here (pi, e, a square root, a fractional power) and for one longer than _EXACT_BITS_MAX."""
 
     def seen(self, value):
         return value if _bits(value) <= _EXACT_BITS_MAX else None
@@ -348,10 +321,8 @@ def _bits(value):
 
 
 # Float operations that never raise, unlike Python's own: 1/0 is infinity and sqrt(-1) is NaN.
-# `_Parser.seen` notes such a value, which can still lead to a finite result.
 
 def _divide(a, b):
-    """x/0 is an infinity with the sign of both sides, and 0/0 (or NaN/0) is NaN."""
     try:
         return a / b
     except ZeroDivisionError:
@@ -368,9 +339,7 @@ def _sqrt(value):
 
 
 def _power(base, exponent):
-    """NaN for a negative base with a fractional power, and an infinity (negative for a negative
-    base and an odd power) for zero to a negative power or a result too large to hold. 0^0 is NaN: in
-    calculus it is an indeterminate form, and an answer left at it is not the limit."""
+    """0^0 is NaN: in calculus it is an indeterminate form, and an answer left at it is not the limit."""
     if base == 0 and exponent == 0:
         return math.nan
     try:
@@ -390,16 +359,13 @@ def _power(base, exponent):
 # --- the text form, closeness and `equivalent` -------------------------------
 
 def normalize(text):
-    """The text form with everything ignored that may be: `_text_form`, in lower case, without
-    the spaces between letters."""
+    """`_text_form` in lower case, without the spaces between letters."""
     return _LETTER_GAP.sub("", _text_form(text)).translate(_ASCII_LOWER)
 
 
 def _text_form(text):
-    """What `compare` matches text on: trimmed, without a trailing "=", "$" signs or spaces, but
-    with what makes two answers different. Case is kept (mW and MW differ by 10^9), and so are
-    the spaces between two letters ("m s" is not "ms") and between two numbers ("1 1/2 m" is not
-    "11/2 m"). A trailing "=" stays when it is the whole answer or the end of a relation sign."""
+    """What `compare` matches text on: without a trailing "=", "$" signs or the spaces that do not count.
+    Case is kept (mW is not MW). A trailing "=" stays when it is the whole answer or ends a relation sign."""
     out = str(text).strip()
     cut = out.rstrip("=").strip()
     if cut and cut[-1] not in "<>!":
@@ -413,11 +379,8 @@ def _close(x, y):
 
     There is no absolute allowance, which would accept any small number for any other (0 for G),
     except when `y`, the accepted value, is exactly 0, for float residue such as sqrt(2)^2 - 2.
-    `compare` leaves that case to the tutor, because the same allowance fits a wrong small answer.
-
     Two different whole numbers are never close (1000000008 is not 1000000007), unless float
-    rounding itself can make the gap (_ROUNDING_GAP): 8.2*10^15 comes out as 8199999999999999, one
-    away from 82*10^14."""
+    rounding itself can make the gap: 8.2*10^15 comes out as 8199999999999999."""
     if x == y:
         return True
     diff = abs(x - y)
@@ -435,8 +398,7 @@ def _exact_whole(value):
 
 
 def equivalent(a, b):
-    """Same number, or (if either side is not numeric) same text: a looser comparison than
-    `compare`. Nothing in the engine calls it; it is kept for tests."""
+    """Same number, or (if either side is not numeric) same text. Only tests call it."""
     x, y = evaluate(a), evaluate(b)
     if x is not None and y is not None:
         return _close(x, y)
@@ -446,8 +408,7 @@ def equivalent(a, b):
 # --- what grading uses -------------------------------------------------------
 
 def numeric_value(text):
-    """The number the engine reads in `text`, an answer or a key alike, or None when it is not
-    readable as one: `evaluate` with every step held to the real numbers."""
+    """The number the engine reads in `text`, an answer or a key alike, or None."""
     return evaluate(text, finite_steps=True)
 
 
@@ -457,16 +418,11 @@ def compare(answer, accepted, tolerance=None):
     "correct"   - equivalent to one of them
     "incorrect" - the answer is empty, or it and at least one accepted answer are both numbers
                   and they differ
-    "uncertain" - the answer, or every accepted answer, cannot be read as a number ("2pi",
-                  "(1, 2)", "3 4", "10^(-400)"), or the texts match only when case ("5 mW" for
-                  "5 MW") or a space between two letters is ignored, or the key is exactly 0 and
-                  the answer a tiny number that is not 0; the tutor decides before any verdict is
-                  shown
+    "uncertain" - the tutor decides: the answer, or every accepted answer, cannot be read as a number
+                  ("2pi", "3 4"), or the texts match only when case ("5 mW" for "5 MW") or a space
+                  between two letters is ignored, or the key is exactly 0 and the answer a tiny number
 
-    `tolerance` is a fill-in question's relative tolerance (0 < t <= TOLERANCE_MAX), so a learner
-    who rounds 9.81 to 9.8 is not marked wrong. None keeps the exact rule (`_close`).
-
-    A pair whose exact values are both known is decided by those, and any other by floats."""
+    `tolerance` is a fill-in question's relative tolerance; None keeps the exact rule (`_close`)."""
     answer = "" if answer is None else str(answer)
     if not answer.strip():
         return "incorrect"
@@ -496,13 +452,9 @@ def compare(answer, accepted, tolerance=None):
 
 
 def _exact_match(exact, accepted, relative, tolerance):
-    """For a pair of numbers given as exact fractions: "correct", "uncertain" (for the tutor) or None
-    (no match).
-
-    A float loses a small part beside a large one: "(10^16 + 2.5) - 10^16" is 2.0 and exactly 5/2, so
-    it is right for a key of 2.5 and wrong for a key of 2. The rule is the one the floats are held to
-    (`_number_match`), except that without a tolerance two whole numbers that differ are never the
-    same: there is no float rounding here."""
+    """`_number_match` for two exact fractions, because a float loses a small part beside a large one:
+    "(10^16 + 2.5) - 10^16" is 2.0 and exactly 5/2. Without a tolerance, two whole numbers that differ
+    never match: there is no float rounding here."""
     if exact == accepted:
         return "correct"
     if accepted == 0:
@@ -518,8 +470,7 @@ def _exact_match(exact, accepted, relative, tolerance):
 
 
 def exact_value(text):
-    """`text` as an exact fraction, a mixed number included, or None when `_ExactParser` cannot
-    give one."""
+    """`text` as an exact fraction, or None when `_ExactParser` cannot give one."""
     tokens = _tokenize(_bare(text))
     if not tokens:
         return None
@@ -536,8 +487,8 @@ def exact_value(text):
 def _number_match(value, accepted_value, relative, tolerance):
     """For a pair of numbers: "correct", "uncertain" (for the tutor) or None (no match)."""
     if accepted_value == 0 and value != 0:
-        # Float residue or a wrong small number (an electron's charge for a net force of 0):
-        # only a person can tell. A relative tolerance allows nothing around 0.
+        # Float residue or a wrong small number (an electron's charge for a net force of 0): only a
+        # person can tell.
         return "uncertain" if _close(value, accepted_value) else None
     if relative:
         if value == accepted_value or within_tolerance(value, accepted_value, tolerance):
@@ -547,9 +498,8 @@ def _number_match(value, accepted_value, relative, tolerance):
 
 
 def _text_match(answer, text, item):
-    """For a pair in which either side is not a number: "correct" when the texts match as written
-    (`text` is the answer's `_text_form`), "uncertain" when they match only by `normalize`, else
-    None."""
+    """For a pair in which either side is not a number: "correct", "uncertain" (for the tutor) or None
+    (no match). `text` is the answer's `_text_form`."""
     if text and text == _text_form(item):
         return "correct"
     if normalize(answer) == normalize(item):
@@ -558,9 +508,6 @@ def _text_match(answer, text, item):
 
 
 def within_tolerance(value, accepted, tolerance):
-    """True when `value` lies within the relative `tolerance` of `accepted`. The allowance has no
-    absolute floor, which would accept 0 for G = 6.67e-11. A tolerance above TOLERANCE_MAX is held
-    to TOLERANCE_MAX."""
     if not usable_tolerance(tolerance):
         return False
     allowed = min(float(tolerance), constants.TOLERANCE_MAX) * abs(accepted)

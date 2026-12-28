@@ -1,11 +1,4 @@
-"""Which commands, options and error codes a recording reaches.
-
-The list of what there is to reach is taken from the engine itself, so it cannot go stale:
-the commands and options from the argument parser that etta.py builds (read in a separate
-Python process), the error codes from every "E_..." written in the engine's source.
-What was reached is read from the recording: the arguments of every command, and the
-"code" of every refusal printed.
-"""
+"""Which commands, options and error codes a recording reaches, out of those the engine's parser and source name."""
 
 import json
 import os
@@ -45,7 +38,6 @@ VALUE_SETS = {
                      "route", "tz", "utc_offset_minutes", "name", "goal", "target"],
 }
 
-# Why a code is not reached, for the codes the scenarios leave out on purpose.
 NOT_REACHED = {
     "E_INTERNAL": "An internal error is a bug in the engine, not a behavior; its reply names the source file and "
                   "line, which any change to the code moves. No scenario looks for one.",
@@ -71,8 +63,8 @@ NOT_REACHED = {
 
 
 def parser_tree(engine):
-    """{command path: {"options": {option: choices or None}, "positionals": [...]}} from the
-    engine's own parser, or None when it cannot be read."""
+    """{command path: {"options": {option: choices or None}, "positionals": [...]}} from the engine's own parser, or
+    None when it cannot be read."""
     try:
         done = subprocess.run([sys.executable, "-B", "-c", WALK_PARSER, engine], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=120)
@@ -149,9 +141,7 @@ SWITCHES = {}
 
 
 def _is_switch(tree, path, option):
-    """True for an option that takes no value. The parser walk does not say, so it is learned
-    once from the engine's help text conventions: a switch is an option whose choices are
-    None and that is listed here."""
+    """True for an option that takes no value. The parser walk does not say, so they are listed here."""
     return option in ("--tomorrow", "--preference", "--testout", "--clear", "--blank-rest", "--all", "--apply",
                       "--start", "--lost", "--check", "--closing", "--new")
 

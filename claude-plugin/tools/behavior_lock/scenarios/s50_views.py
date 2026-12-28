@@ -1,5 +1,4 @@
-"""The commands that show or keep small things: charts, views of progress, the curriculum,
-briefs, requests, notes and settings."""
+"""The commands that show or keep small things: charts, views, the curriculum, briefs, requests, notes and settings."""
 
 import json
 
@@ -19,7 +18,7 @@ BARS = {"title": "Rain by year", "xlabel": "year", "ylabel": "rain (mm)", "kind"
         "data": [{"label": "north", "points": [[0, 610], [1, 580], [2, 640]]},
                  {"label": "south", "points": [[0, 410], [1, 455]]}]}
 
-# (file name, spec): every spec here is drawn, most with warnings.
+# (file name, spec), most drawn with warnings.
 DRAWN = [
     ("parabola", PARABOLA),
     ("heights", HEIGHTS),
@@ -56,7 +55,6 @@ DRAWN = [
     ("markup-in-labels", dict(HEIGHTS, title="<b>Height</b> & \"time\" <script>alert(1)</script>")),
 ]
 
-# Specs that cannot be drawn at all.
 NOT_DRAWN = [
     {},
     [PARABOLA],
@@ -82,7 +80,7 @@ def charts(t):
     t.begin("Desk")
     for name, spec in DRAWN:
         t.ok("chart", "--file", t.write(spec, name + ".json"), "--name", name)
-    t.ok("chart", "--file", t.write(PARABOLA))                         # no name: the engine names it
+    t.ok("chart", "--file", t.write(PARABOLA))
     t.ok("chart", "--file", t.write(HEIGHTS))
     t.ok("chart", "--file", t.write(HEIGHTS), "--name", "parabola")    # a name used before is written over
     t.ok("chart", "--file", "-", stdin=json.dumps(SCATTER))
@@ -119,7 +117,7 @@ def views_over_time(t):
     t.ok("mistakes", "--concept", "alg_001")
     for days in (1, 7, 14, 30, 90):
         t.ok("forecast", "--days", days)
-    for days in (91, 400, 0, -3):                   # outside 1 to 90: refused, not held to an end
+    for days in (91, 400, 0, -3):                   # outside 1 to 90
         t.refused("E_USAGE", "forecast", "--days", days)
     learner = uneven("Kai")
     for n in range(0, 8):
@@ -189,7 +187,6 @@ def curriculum_and_briefs(t):
     t.refused("E_AMBIGUOUS_CONCEPT", "concept", "equations")
     t.refused("E_USAGE", "concept")
 
-    # One concept quizzed and failed, one passed, the rest as placement left them.
     t.ok("lesson", "start", "alg_026")
     current = t.ok("session")
     queue = [item for item in current.get("queue") or [] if item.get("kind") == "new"]
@@ -240,7 +237,6 @@ def lessons_notes_requests(t):
     t.refused("E_USAGE", "lesson")
     t.ok("status")
 
-    # Notes about the learner, and things the learner asked for.
     t.ok("note", "--file", t.write("Likes a worked example before any practice.", "note.txt"))
     t.ok("note", "--file", t.write({"text": "Mixes up  the   order of operations when tired."}, "note.json"))
     t.ok("note", "--file", t.write("\"A quoted string is a piece of text too.\"", "quoted.json"))
@@ -268,7 +264,6 @@ def lessons_notes_requests(t):
     t.ok("status")
     t.ok("brief", "alg_001", "--for", "lesson")
 
-    # What the learner asked to do next.
     t.ok("next")
     t.ok("next", "alg_004")
     t.ok("next", "alg_004")                                                 # asked for already
@@ -281,7 +276,7 @@ def lessons_notes_requests(t):
     t.ok("session")
     t.ok("status")
     t.refused("E_USAGE", "next", "--testout")
-    t.ok("next", "alg_011", "--clear")                                      # one is taken back
+    t.ok("next", "alg_011", "--clear")
     t.refused("E_USAGE", "next", "--clear", "--testout")
     t.refused("E_UNKNOWN_CONCEPT", "next", "alg_999")
     t.ok("lesson", "start", "alg_001")                                      # its lesson starts: the request is met

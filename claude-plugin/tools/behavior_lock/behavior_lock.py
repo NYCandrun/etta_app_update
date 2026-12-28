@@ -1,25 +1,11 @@
 #!/usr/bin/env python3
-"""The Etta behavior lock: proof that a change to the engine's code changes nothing a tutor
-or a learner can observe.
+"""The Etta behavior lock: shows whether a change to the engine changes anything a tutor or a learner can observe.
 
     python3 behavior_lock.py record --engine <folder that holds etta.py> --out before.json [--jobs 4]
-        ... change the engine's code ...
-    python3 behavior_lock.py record --engine <folder that holds etta.py> --out after.json [--jobs 4]
+        ... change the engine's code, and record it again as after.json ...
     python3 behavior_lock.py compare before.json after.json
 
-`record` plays every scenario in the scenarios folder against the engine, each in its own
-fresh temporary folder, through the engine's command line only. For every command it keeps
-the exact arguments, the exit code, everything printed (byte for byte), and what the command
-did to the files: every file is listed with its SHA-256 after every command, and the text of
-text files is kept. `compare` prints `identical: N scenarios, M commands` and exits with 0
-when two recordings agree in everything; otherwise it exits with 1 and shows, for each
-scenario that differs, the first command that differs and what differs in it.
-
-Other commands:  list (the scenarios),  show (one scenario's commands and replies),
-coverage (which commands, options and error codes a recording reaches).
-
-README.md, beside this file, explains what a difference means and what is pinned.
-Python 3.8 or later, standard library only.
+README.md, beside this file, explains the other commands, what a difference means and what is pinned.
 """
 
 import argparse
@@ -59,7 +45,6 @@ REPLACED = {
     sandbox.ROOT_NAME_TOKEN: "the last part of that path, where it appears on its own",
     sandbox.SKILL_TOKEN: "the real path of the engine's skill folder (the folder above the one that holds etta.py)",
 }
-# What a recording leaves out because it is the engine itself, not something the engine did.
 NOT_RECORDED = [
     "the engine's own files. One scenario copies the whole skill folder into its temporary folder, to damage "
     "the copy's data; a file or folder of such a copy that is the same as in the engine's skill folder is "
@@ -69,8 +54,7 @@ NOT_RECORDED = [
     "\"written_in_the_engine_folder\".",
 ]
 
-# A mask is a hole in the proof, so there is exactly one, and it covers one value of one file
-# that the engine did not write.
+# A mask is a hole in the proof: a value that is not compared.
 MASKS = [
     "the modification time of the stand-in lock file in the scenario 'damage: locks, leftovers and things in "
     "the way'. The scenario writes that file itself, to stand for another command that is still running. The "
@@ -86,7 +70,7 @@ def load_scenarios():
 
 
 def play_one(job):
-    """Play one scenario (in a worker process). Returns (name, its recording, surprises, seconds)."""
+    """Play one scenario (in a worker process). Returns (name, its recording, surprises, seconds, folder if kept)."""
     name, engine, salt, parent, keep = job
     spec = load_scenarios()[name]
     started = time.time()
@@ -112,9 +96,6 @@ def cmd_record(args):
         os.makedirs(parent, exist_ok=True)
     where = os.path.realpath(parent or tempfile.gettempdir())
     if shlex.quote(where) != where:
-        # The engine prints commands for the tutor to run next, and puts quotes around a path
-        # in them only when the path needs quotes. A temporary folder whose own path needs
-        # them would therefore change those replies, whatever the engine's code is.
         sys.exit("record: the temporary folders would be made in %r, a path a shell has to put in quotes (it "
                  "holds a space or another special character). The engine quotes such paths in the commands "
                  "it prints, so the recording would not match one made elsewhere. Give another folder with "

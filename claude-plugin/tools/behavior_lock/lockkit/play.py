@@ -1,39 +1,8 @@
-"""What a scenario is written with.
+"""What a scenario is written with: a Tutor that stands where the real tutor (the language model) stands.
 
-A scenario is a function that is given a Tutor and plays one story with it:
-
-    @scenario("a first lesson")
-    def a_first_lesson(t):
-        t.begin("Desk")                          # init, placement skipped
-        t.learn("alg_001", marks={"q3": "wrong"})
-        t.ok("status")
-        t.refused("E_UNKNOWN_CONCEPT", "concept", "no_such_concept")
-
-The Tutor stands where the real tutor (the language model) stands. It owns a clock that only
-moves forward, writes the files a tutor writes (quiz files, answers, judgments), and runs the
-engine through its command line, one separate `python3 -B etta.py ...` each time. Everything
-it runs is recorded by its Sandbox (see sandbox.py); the Tutor decides what to run next from
-the replies alone, as the real tutor does, so a scenario follows the engine wherever it leads.
-
-Three ways to run a command:
-
-    t.run(...)           run it and take whatever comes
-    t.ok(...)            the scenario expects success (exit code 0)
-    t.refused(CODE, ...) the scenario expects the refusal CODE (exit code 2)
-
-When `ok` or `refused` gets something else, the recording keeps a "surprise" step. A
-surprise does not stop anything and is compared like every other step; it only tells the
-person who maintains the scenarios that one of them no longer plays the story it was
-written for. `record` counts them, and the base engine gives none.
-
-By default every command is `--home <the current folder> --now <the clock> <command ...>`,
-and the clock moves on one minute before each command.
-
-`quiz new` holds a quiz back when its questions draw a warning (E_QUIZ_WARNINGS, nothing
-sealed, the file kept). The quizzes of these scenarios are sealed as they are written, so
-the Tutor does what a tutor who has read the warnings and keeps the quiz does: it runs the
-same command again with --accept-warnings, at the same time on the clock. Both commands
-are recorded. `accept=False` leaves the refusal as the reply.
+It writes the files a tutor writes and runs the engine through its command line, on a clock of its own. `ok` and
+`refused` say what a scenario expects; when the engine answers otherwise, a "surprise" step is recorded and the
+scenario goes on.
 """
 
 import hashlib
@@ -59,9 +28,8 @@ class Spec(object):
 
 
 def scenario(name, tz=DEFAULT_TZ, also_tz=(), weight=1):
-    """Register a scenario. `also_tz` names time zones under which the same story is played
-    again as a scenario of its own, called "<name>@<zone>". `weight` is a rough guess of
-    how long it runs (longer ones are started first; the recording does not depend on it)."""
+    """Register a scenario. `also_tz` names time zones to play it again in, as "<name>@<zone>". `weight` is a rough
+    guess of how long it runs: longer ones are started first."""
     def register(function):
         for zone in (tz,) + tuple(also_tz):
             full = name if zone == tz else "%s@%s" % (name, zone)
@@ -73,8 +41,7 @@ def scenario(name, tz=DEFAULT_TZ, also_tz=(), weight=1):
 
 
 class Reply(dict):
-    """The JSON object a command printed, with its exit code (`exit`) and exact text (`text`).
-    Empty when the command printed something else."""
+    """The JSON object a command printed (empty when it printed something else), with its exit code and exact text."""
     exit = None
     text = ""
 
@@ -94,11 +61,11 @@ class Tutor(object):
         self.clock = START
         self.pace = PACE_SECONDS
         self.home = None            # the current learner's folder
-        self.device = None          # the current folder's side of the shared record, when it is linked
-        self.files = 0              # files written so far
-        self.sheets = 0             # quiz sheets written so far
+        self.device = None          # the syncplay.Device that saves each change, or None
+        self.files = 0
+        self.sheets = 0
         self.surprises = 0
-        self.last = None            # the last reply
+        self.last = None
 
     # --- time ---------------------------------------------------------------------------------
 
@@ -131,29 +98,24 @@ class Tutor(object):
     # --- folders and files ----------------------------------------------------------------------
 
     def folder(self, name):
-        """The path of the learner's folder called `name`: <sandbox>/<name>/Etta."""
         return self.box.path(name, "Etta")
 
     def use(self, name_or_path, device=None):
-        """Make another folder the current one."""
         self.home = name_or_path if os.path.isabs(name_or_path) else self.folder(name_or_path)
         self.device = device
         return self.home
 
     def make_folder(self, *parts):
-        """Make an empty folder in the sandbox (a folder the learner connected, say)."""
         path = self.box.path(*parts)
         os.makedirs(path, exist_ok=True)
         self.box.touched("the scenario made the folder %s" % self.box.rel(path), self.clock)
         return path
 
     def inside(self, *parts):
-        """A path inside the current learner's folder."""
         return os.path.join(self.home, *parts)
 
     def write(self, content, name=None):
-        """Write a file the way the tutor does, in the work folder outside every learner's
-        folder, and return its path. A dictionary or list is written as JSON."""
+        """Write one of the tutor's files in the work folder, outside every learner's folder, and return its path."""
         self.files += 1
         path = os.path.join(self.box.work, name or "f%04d.json" % self.files)
         self._write(path, content)
@@ -170,8 +132,6 @@ class Tutor(object):
             data = json.dumps(content, ensure_ascii=False).encode("utf-8")
         with open(path, "wb") as handle:
             handle.write(data)
-
-    # What a scenario does to a folder with its own hands (to damage it, or to build an old one).
 
     def put(self, path, content, note=None, mtime=None):
         """Write a file anywhere in the sandbox. `mtime` (a datetime) sets its time."""
@@ -191,7 +151,7 @@ class Tutor(object):
         return json.loads(self.read(path))
 
     def change_json(self, path, change, note, indent=1):
-        """Load a JSON file, let `change(value)` alter it (or return a new value), write it back."""
+        """Rewrite a JSON file: `change(value)` alters the value in place or returns a new one."""
         value = self.read_json(path)
         changed = change(value)
         value = value if changed is None else changed
@@ -216,17 +176,15 @@ class Tutor(object):
         return target
 
     def make_parent(self, path):
-        """Make the folder a file is about to be written in."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
 
     def link(self, target, path):
-        """Make a symbolic link at `path` that points to `target`."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
         os.symlink(target, path)
         self.box.touched("the scenario made the link %s" % self.box.rel(path), self.clock)
 
     def did(self, note):
-        """The scenario changed files in some other way; `note` says how."""
+        """Record that the scenario changed files in some other way; `note` says how."""
         self.box.touched(note, self.clock)
 
     def exists(self, path):
@@ -238,15 +196,14 @@ class Tutor(object):
     # --- commands ---------------------------------------------------------------------------------
 
     def run(self, *args, **options):
-        """Run one command and return its Reply.
+        """Run one command and return its Reply. Options not listed here go to Sandbox.engine.
 
         home     a folder for --home (default: the current one); False for no --home at all
-        now      False for no --now at all; a text to pass as it is; default: the clock
+        now      a text for --now (default: the clock); False for no --now at all
         late     True to put --home and --now after the command instead of before it
-        env      extra environment variables;  stdin  text for standard input;  cwd, tz, scripts
         carry    False to leave a reply's "sync" field alone on a linked folder
-        accept   False to keep the refusal of a `quiz new` whose quiz draws a warning (default:
-                 the command is run again with --accept-warnings, see the top of this file)
+        accept   False to keep the refusal of a `quiz new` whose quiz draws a warning (default: the command is run
+                 again with --accept-warnings)
         """
         home = options.pop("home", None)
         now = options.pop("now", True)
@@ -272,7 +229,6 @@ class Tutor(object):
         return reply
 
     def _engine(self, argv, options):
-        """One engine command as a Reply."""
         exit_code, text = self.box.engine(argv, self.clock, **options)
         reply = Reply()
         try:
@@ -303,8 +259,7 @@ class Tutor(object):
         self.box.note({"kind": "surprise", "after_command": self.box.commands, "wanted": wanted, "got": got})
 
     def expect(self, condition, what):
-        """Note a surprise unless `condition` holds. For the few places where a scenario is
-        only worth its time if the engine really got into the state it was written for."""
+        """Record a surprise unless `condition` holds."""
         if not condition:
             self.surprise(what, got="it did not hold")
         return bool(condition)
@@ -341,10 +296,8 @@ class Tutor(object):
             transfers=None):
         """A whole quiz: quiz new, quiz submit, quiz record. Returns the record's Reply.
 
-        `quiz` is a list of questions (default: the usual sheet for the kind, see quizkit).
-        `marks` says how the learner does: {question id: mark}, every other answer right; the
-        marks are listed in quizkit. `felt` goes on the command line, `felt_in_file` in the
-        judgments file. `save_first` names question ids answered and saved before the rest.
+        `marks` is {question id: mark} (see quizkit). `felt` goes on the command line, `felt_in_file` in the judgments
+        file. `save_first` names question ids answered and saved before the rest.
         """
         marks = dict(marks or {})
         if quiz is None:
@@ -420,7 +373,6 @@ class Tutor(object):
         return chosen, self.sit(None, kind, quiz=quiz, marks=marks)
 
     def placement(self, marks=None):
-        """Answer the placement probes. `marks` as for sit (q1 is the first probe)."""
         probes = self.ok("placement", "probes").get("probes") or []
         quiz = quizkit.sheet(self.new_sheet(), [probe["id"] for probe in probes], 1)
         return self.sit(None, "placement", quiz=quiz, marks=marks)
@@ -428,12 +380,9 @@ class Tutor(object):
     # --- a day of study, following the plan -------------------------------------------------------------
 
     def study(self, learner, new_limit=2, mixed=True, most=40, domain=None, minutes=None):
-        """Work through today's plan as the tutor would, until it is done.
+        """Work through today's plan until it is done. Returns {concept id: the record's Reply}.
 
-        `learner` decides how each quiz goes (see quizkit.Learner). At most `new_limit` new
-        concepts are begun. A mixed sheet is taken when the plan offers one and `mixed` is
-        true. A quiz that leaves its concept short brings the retry the result offers.
-        Returns {concept id: the record's Reply}.
+        `learner` is a quizkit.Learner. At most `new_limit` new concepts are begun, in at most `most` rounds.
         """
         done, started = {}, 0
         session = ["session"] + (["--domain", domain] if domain else []) + (["--minutes", minutes] if minutes else [])
@@ -487,12 +436,11 @@ class Tutor(object):
 
 
 def run_scenario(spec, sandbox):
-    """Play one scenario in its sandbox. An error in the scenario's own code ends it with an
-    "aborted" step that is the same on every run."""
+    """Play one scenario. An error in its own code ends it with an "aborted" step that is the same on every run."""
     tutor = Tutor(sandbox)
     try:
         spec.function(tutor)
-    except Exception as error:          # the scenario's code could not go on from the engine's replies
+    except Exception as error:
         import traceback
         where = traceback.extract_tb(error.__traceback__)
         mine = [frame for frame in where if os.sep + "scenarios" + os.sep in frame.filename] or list(where)

@@ -1,14 +1,9 @@
-"""Where things live. Every test (and tool) finds the skill through this module.
-
-Nothing else in the tests spells out a repository path, so moving the skill into the
-plugin folder needs no edit here: the defaults below find either layout. Each value can
-also be set with an environment variable of the same name prefixed ETTA_.
-"""
+"""Where things live. A path made with _setting can be changed by the environment variable ETTA_<name>."""
 
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_BASE = os.path.dirname(_HERE)            # .../claude-plugin (or .../skill in the layout before packaging)
+_BASE = os.path.dirname(_HERE)            # .../claude-plugin
 
 
 def _first_dir(*candidates):
@@ -32,15 +27,11 @@ SCRIPTS_DIR = _setting("SCRIPTS_DIR", os.path.join(SKILL_DIR, "scripts"))
 DATA_DIR = _setting("DATA_DIR", os.path.join(SKILL_DIR, "data"))
 TOOLS_DIR = _setting("TOOLS_DIR", os.path.join(_BASE, "tools"))
 CURRICULUM_SRC_DIR = _setting("CURRICULUM_SRC_DIR", os.path.join(TOOLS_DIR, "curriculum_src"))
-DESIGN_DIR = _setting("DESIGN_DIR", os.path.join(_BASE, "docs", "design"))   # design documents, not shipped
+DESIGN_DIR = _setting("DESIGN_DIR", os.path.join(_BASE, "docs", "design"))
 FIXTURES_DIR = os.path.join(_HERE, "fixtures")
-# {"concepts": {id: subject}, "projects": {id: subject}}: every id the curriculum has ever
-# shipped. Learner records are keyed by these ids, so none may disappear or change subject.
-# A new id is added to the file in the change that adds it (test_curriculum_build.py fails
-# until it is); a line already there is never removed or edited.
+# {"concepts": {id: subject}, "projects": {id: subject}}: every id the curriculum has ever shipped. Learner
+# records are keyed by these ids: add to this file, never remove or edit a line.
 LEGACY_IDS = os.path.join(FIXTURES_DIR, "legacy_ids.json")
-# {"versions": {curriculum version: course hash}}: the built course of each curriculum
-# version (course_hash in tools/build_curriculum.py). test_curriculum_build.py fails when the
-# course changes under a version already listed; the line of a published version is never
-# edited or removed.
+# {"versions": {curriculum version: course hash}} (course_hash in tools/build_curriculum.py). The line of a
+# published version is never edited or removed.
 CURRICULUM_RELEASE = os.path.join(FIXTURES_DIR, "curriculum_release.json")

@@ -1,9 +1,5 @@
-"""dashboard.py: progress_summary, dashboard.html and PROGRESS.md.
-
-Exact answers come from the small curriculum of test_surfaces_support (known
-shape). Tests on the shipped curriculum, whose content is revised over time,
-assert properties only: no counts, no titles.
-"""
+"""dashboard.py: progress_summary, dashboard.html and PROGRESS.md. Exact answers come from the small curriculum of
+test_surfaces_support."""
 
 import copy
 import json
@@ -31,7 +27,7 @@ from ettalib import constants as C  # noqa: E402
 
 NASTY_NAME = 'Ada <script>alert(1)</script> "quoted" & \'co\''
 NASTY_PATTERN = "<script>alert('x')</script> drops the sign"
-# The keys under which the record holds text someone typed (C171).
+# The keys under which the record holds text someone typed.
 FREE_TEXT_KEYS = ("name", "goal", "interests", "text", "q", "a", "correct", "pattern", "note", "headline",
                   "summary", "feedback", "title", "label", "notes", "preferences")
 
@@ -82,13 +78,11 @@ def visible(page):
 
 
 def section(page, heading):
-    """The HTML of the card whose <h2> is `heading`."""
     start = page.index("<h2>%s</h2>" % heading)
     return page[start:page.index("</section>", start)]
 
 
 def assert_tables_wrapped(case, page):
-    """Every table of the page sits alone in a box that scrolls sideways by itself."""
     opened = closed = 0
     for match in re.finditer(r"<table\b", page):
         opened += 1
@@ -112,12 +106,9 @@ class DashboardMixin(object):
 
 class SmallCase(DashboardMixin, SmallHomeCase):
     def mixed_learner(self):
-        """One concept in each status, a review due, mistakes, a submitted project.
-
-        alg_001, alg_002 placed; alg_003 completed; alg_004 quizzed but under the gate;
-        alg_009 (a bridge) completed with its review two days late; alg_007 lesson started,
-        no quiz yet; trig_001 available; everything else locked (alg_010 is the capstone).
-        """
+        """alg_001 and alg_002 placed; alg_003 completed; alg_004 quizzed but under the gate; alg_009 (a bridge)
+        completed, its review two days late; alg_007 lesson started, no quiz yet; trig_001 available; everything else
+        locked (alg_010 is the capstone)."""
         self.finish_onboarding()
         for cid in ("alg_001", "alg_002"):
             self.place(cid)
@@ -188,7 +179,6 @@ class HtmlTest(SmallCase):
         self.assertEqual(check.tags.count("style"), 1)
 
     def test_a_wide_table_scrolls_in_its_own_box_not_the_page(self):
-        """C122: the 'By subject' table made the whole page slide sideways on a phone."""
         self.mixed_learner()
         page = self.generate()[1]
         assert_tables_wrapped(self, page)
@@ -234,22 +224,19 @@ class HtmlTest(SmallCase):
         self.assertNotIn("script", check.tags)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
         self.assertIn("&quot;quoted&quot;", page)
-        # After parsing, the reader sees exactly what was typed.
         seen = visible(page)
         self.assertIn(" ".join(NASTY_NAME.split()), seen)
         self.assertIn(NASTY_PATTERN.lower(), seen)
         self.assertIn("physics <b>& more</b>", seen)
         self.assertIn("Clear <i>steps</i>", seen)
-        # The text twin is safe to open in a Markdown viewer that renders HTML.
+        # A Markdown viewer may render HTML.
         self.assertNotIn("<script", text)
         self.assertNotIn("<b>", text)
         self.assertNotIn("<i>", text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)
 
     def test_no_text_of_the_record_or_the_curriculum_reaches_a_page_as_markup(self):
-        """C171: escaping is done by hand at each place a text is written, so a forgotten
-        one is found here: every text the record holds and every title of the curriculum
-        carries a tag, and neither page may hold it as one."""
+        """Every free text of the record and every curriculum title gets a tag added, which must come out escaped."""
         marker = '<zz9 onload="x">'
 
         def marked(value, key=None):
@@ -348,7 +335,6 @@ class HtmlTest(SmallCase):
         self.assertIn("about %d minutes" % plan["estimated_minutes"], seen)
 
     def test_a_check_item_from_the_session_is_shown(self):
-        """SPEC-2 3.6: a check comes as {"kind", "id", "for"}; the page names both concepts."""
         self.mixed_learner()
         plan = session.build(self.state, self.cur, TODAY)
         plan["queue"].insert(0, {"kind": "check", "id": "alg_002", "for": "alg_004"})
@@ -373,8 +359,6 @@ class HtmlTest(SmallCase):
         self.assertEqual(dashboard._plan_notes({"mode": "normal", "queue": [], "over_goal_by": 0}), [])
 
     def test_plan_notes_give_the_true_reason_and_honor_the_weekly_new_topic_rule(self):
-        """The page says why the plan runs over the goal from what the plan holds, and on a day
-        the weekly new-topic rule adds a concept it does not also say "no new concept today"."""
         def notes(queue, **extra):
             plan = {"mode": "normal", "queue": queue, "goal_minutes": 15, "over_goal_by": 11}
             plan.update(extra)
@@ -398,7 +382,6 @@ class HtmlTest(SmallCase):
         self.assertNotIn("No new concept today", " ".join(weekly))
 
     def test_a_check_names_what_it_comes_before_once(self):
-        """The engine's `why` for a check already says what it comes before; the page does not repeat it."""
         view = {"titles": {"alg_004": "Four"}}
         item = {"kind": "check", "id": "alg_002", "for": "alg_004",
                 "why": "placed, not yet checked; a quick check before Four"}
@@ -414,8 +397,7 @@ class HtmlTest(SmallCase):
                       dashboard._plan_sentence(dict(plan, n_due_total=2)))
 
     def test_plan_sentence_counts_a_check_on_its_own(self):
-        """The engine's n_review counts a check with the reviews; the page names it as a check,
-        and a check is not taken for one of the due reviews when counting those left for later."""
+        """n_review counts a check with the reviews; the page counts it apart, and never as a review left for later."""
         queue = [{"kind": "review"}, {"kind": "review"}, {"kind": "check"}, {"kind": "new"}]
         plan = {"mode": "normal", "queue": queue, "n_review": 3, "n_new": 1, "n_due_total": 2,
                 "estimated_minutes": 30}
@@ -572,7 +554,6 @@ class HtmlTest(SmallCase):
         self.assertIn("undated: Measure a Tree, no score, ↻ Revise", text)
 
     def test_a_part_1_state_renders(self):
-        """A state written before badges, XP by day, submissions and quiz history existed."""
         self.mixed_learner()
         for key in ("badges", "milestones"):
             self.state.pop(key, None)
@@ -586,7 +567,7 @@ class HtmlTest(SmallCase):
 
 
 # =============================================================================
-# The parts SPEC-2 section 5 adds
+# The cards of the page
 # =============================================================================
 
 class ResumeTest(SmallCase):
@@ -638,20 +619,17 @@ class ResumeTest(SmallCase):
         with open(self.path("pending", "quiz.json"), "w", encoding="utf-8") as handle:
             handle.write('{"quiz_id": "q-1", "sealed": "x", "public": 5}')
         self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]))
-        # C124: the same for a file of the wrong shape that has not expired. Quiz status now
-        # answers "damaged" for it, so the page no longer leans on catching every exception.
         for wrong in ({"public": 5}, {"public": ["q1"]}, {"quiz_id": 7}, {"kind": None}, {"sealed": ["x"]}):
             self.pending(**wrong)
             self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]), wrong)
 
     def test_a_fault_in_quiz_status_is_not_hidden_as_no_quiz(self):
-        """C124: any exception at all used to read as "nothing is half-finished"."""
         self.mixed_learner()
         self.pending()
         with mock.patch.object(quizflow, "status", side_effect=AttributeError("a programming error")):
             with self.assertRaises(AttributeError):
                 self.generate()
-        # A refusal the engine words itself, or a file that cannot be opened, still leaves the page whole.
+        # An EttaError, or a file that cannot be opened, still leaves the page whole.
         for fault in (EttaError("E_PENDING_CORRUPT", "The quiz cannot be read.", "Discard it."), OSError("busy")):
             with mock.patch.object(quizflow, "status", side_effect=fault):
                 self.assertIn("Finish the lesson", self.resume_card(self.generate()[1]))
@@ -715,9 +693,7 @@ class SubjectMapTest(SmallCase):
             self.assertGreaterEqual(contrast(text, colors["--track"]), 4.5, text)
 
     def test_one_arrow_per_direct_step(self):
-        # C337: this counted one arrow per listed prerequisite. An arrow that another path
-        # already implies (algebra > precalculus, beside algebra > trigonometry > precalculus)
-        # is no longer drawn; the sentences under the map still list everything.
+        # An arrow that another path already implies is not drawn; the sentences under the map still list it.
         self.mixed_learner()
         svg = self.map_svg(self.generate()[1])
         listed = sum(len(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains())
@@ -740,9 +716,8 @@ class SubjectMapTest(SmallCase):
         place, width, height, layer, prereqs = dashboard._map_layout(view["domains"])
         self.assertEqual([layer[d] for d in ("algebra", "trigonometry", "precalculus", "single_variable_calculus",
                                              "multivariable_calculus", "linear_algebra")], [0, 1, 2, 3, 4, 4])
-        # C337: algebra > precalculus skipped a layer and was led round the box between; it is
-        # implied by algebra > trigonometry > precalculus and no longer drawn. Given the full
-        # list, the detour is still found.
+        # Algebra > precalculus is implied by way of trigonometry, so it is not drawn. Given the full list, it skips a
+        # layer and is led round the box between.
         edges = dashboard._map_edges(place, width, layer, prereqs)
         skipping = [e for e in edges if e["lane"] is not None]
         self.assertEqual([(e["from"], e["to"]) for e in skipping], [("algebra", "precalculus")])
@@ -763,9 +738,9 @@ class SubjectMapTest(SmallCase):
         self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("x", []), ("d", ["c", "x", "a"])]),
                          {"a": [], "b": ["a"], "c": ["b"], "x": [], "d": ["c", "x"]})
         self.assertEqual(steps([("a", []), ("b", ["a"]), ("c", ["b"]), ("d", ["a"])])["d"], ["a"])
-        # The order given is kept, and a subject listed twice is drawn once per listing as before.
+        # The order given is kept.
         self.assertEqual(steps([("a", []), ("b", []), ("c", ["b", "a"])])["c"], ["b", "a"])
-        # Subjects that list one another (faulty data) keep an arrow: none is implied by a circle.
+        # Subjects that list one another (faulty data) keep an arrow.
         circle = steps([("a", ["b", "c"]), ("b", ["a", "c"]), ("c", ["a", "b"])])
         self.assertTrue(all(circle[name] for name in "abc"), circle)
         self.assertEqual(steps([("a", ["b"]), ("b", ["a"])]), {"a": ["b"], "b": ["a"]})
@@ -785,7 +760,6 @@ class SubjectMapTest(SmallCase):
                       "nothing earlier: a starting point |", text)
 
     def test_a_subject_tested_out_of_is_not_called_not_started(self):
-        # 1.22: "Completed" stood beside "not started" for a subject whose topics are all placed.
         placement.credit_subject(self.state, self.cur, self.cur.capstone("algebra"), TODAY)
         _, page, text = self.generate()
         line = [line for line in text.splitlines() if line.startswith("| Algebra |")][0]
@@ -918,9 +892,6 @@ class ProgressSeriesTest(SmallCase):
         self.assertEqual(self.series()["completed"], [0, 2, 1, 1])
 
     def test_a_history_file_in_the_archive_folder_is_not_read(self):
-        """C165: until 1.15 the import of a one-file JSON export left a summary of the history
-        it brought in archive/history.jsonl, and the series began with it. Nothing writes that
-        file now, and one found in a folder adds nothing: the series is the folder's own."""
         self.three_weeks()
         own = self.series()
         os.makedirs(self.path("archive"))
@@ -937,8 +908,7 @@ class ProgressSeriesTest(SmallCase):
         self.assertEqual(out, own)
 
     def test_an_event_marked_full_carries_every_row(self):
-        """An event that carries every row (the import of an export whose history could not
-        rebuild its state writes one) gives the rows that the history before it lacks."""
+        """Such an event gives the rows that the history before it lacks."""
         self.finish_onboarding()
         self.commit_on(-18, alg_003=dict(attempts=1, mastery=0.9), alg_005=dict(attempts=1, mastery=0.95))
         os.remove(self.path("history", "2026-12", "%s.jsonl" % day(-18)))     # a hole in the history
@@ -1014,11 +984,6 @@ class BadgesAndXpTest(SmallCase):
         self.assertIn("- ★ %s (earned %s)" % (second["name"], dashboard._long_date(TODAY - timedelta(days=1))), text)
         self.assertIn("- 🔒 %s: %s" % (third["name"], third["requirement"]), text)
 
-    # C124: the next two tests used to pin a tolerance for a gamify with no badge list, or one
-    # with other field names ("title", "earned_on", "description"). gamify ships in the same
-    # folder, so neither can happen, and the tolerance turned any fault in the badge list into
-    # a page without its Badges section. They now pin that a fault shows and what is read.
-
     def test_a_fault_in_the_badge_list_is_not_hidden_as_no_badges(self):
         self.mixed_learner()
         with mock.patch.object(gamify, "badges", side_effect=TypeError("a programming error")):
@@ -1035,8 +1000,7 @@ class BadgesAndXpTest(SmallCase):
         self.mixed_learner()
         self.assertEqual([(b["name"], b["earned"], b["requirement"]) for b in dashboard._badges(self.state)],
                          [(b["name"], b["earned"], b["requirement"]) for b in gamify.badges(self.state)])
-        # What the state holds for a badge may be damaged: a date that cannot be read is not shown
-        # as one, and "earned" with no date is still earned.
+        # A damaged state: a date that cannot be read is not shown, and "earned" without a date still counts.
         entries = [{"id": "a", "name": "A", "earned": "2026-12-01", "requirement": "r"},
                    {"id": "b", "name": "B", "earned": None, "requirement": "do b", "progress": "1 of 3"},
                    {"id": "c", "name": "C", "earned": True, "requirement": "do c"},
@@ -1047,7 +1011,6 @@ class BadgesAndXpTest(SmallCase):
                                  {"name": "B", "earned": None, "requirement": "do b"},
                                  {"name": "C", "earned": "", "requirement": "do c"},
                                  {"name": "D", "earned": None, "requirement": "do d"}])
-        # Only the names gamify uses are read.
         with mock.patch.object(gamify, "badges", return_value=[{"title": "B", "earned_on": "2026-12-02"}]):
             with self.assertRaises(KeyError):
                 dashboard._badges({})
@@ -1106,11 +1069,10 @@ class MarkdownTest(SmallCase):
         self.assertEqual(dashboard._m("a | b\nc  <i>"), "a \\| b c &lt;i&gt;")
 
     def test_a_formula_in_a_note_is_not_read_as_markdown(self):
-        """C340: 'wrote 2*x*y as 2*x+y' lost its asterisks and gained italics in a Markdown viewer."""
         self.assertEqual(dashboard._m("wrote 2*x*y as 2*x+y when asked for [a,b]"),
                          "wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]")
         self.assertEqual(dashboard._m("use `x` \\ y"), "use \\`x\\` \\\\ y")
-        # Underscores inside words are not emphasis, and ids and subscripts stay readable.
+        # Underscores inside words are not emphasis.
         self.assertEqual(dashboard._m("alg_003 and v_0"), "alg_003 and v_0")
         self.mixed_learner()
         row = self.state["concepts"]["alg_004"]
@@ -1118,7 +1080,6 @@ class MarkdownTest(SmallCase):
                             "note": "wrote 2*x*y as 2*x+y when asked for [a,b]"}]
         text = self.generate()[2]
         self.assertIn("wrote 2\\*x\\*y as 2\\*x+y when asked for \\[a,b]", text)
-        # The HTML page shows the note as written.
         self.assertIn("wrote 2*x*y as 2*x+y when asked for [a,b]", self.generate()[1])
 
 
@@ -1208,7 +1169,6 @@ class SummaryTest(SmallCase):
         def mistakes(*patterns):
             return [{"date": day(-n), "q": "q", "a": "a", "correct": "c", "pattern": p, "note": None}
                     for n, p in enumerate(patterns)]
-        # The n-th mistake of each concept is dated n days ago.
         self.update_row("alg_003", mistakes=mistakes("rare one", "sign_error", "Sign Error", "units"))
         self.update_row("alg_002", mistakes=mistakes("p3", "sign error", "units", "p4", "p5"))
         self.update_row("alg_001", mistakes=mistakes(None, "sign_error", "", "p3"))
@@ -1218,11 +1178,9 @@ class SummaryTest(SmallCase):
         self.assertEqual([(p["pattern"], p["count"], p["last_seen"]) for p in out],
                          [("sign error", 4, day(-1)), ("p3", 2, day(0)), ("units", 2, day(-2)),
                           ("rare one", 1, day(0)), ("p4", 1, day(-3)), ("p5", 1, day(-4))])
-        # The concepts are named in curriculum order.
         self.assertEqual(out[0]["concepts"], [self.title(cid) for cid in ("alg_001", "alg_002", "alg_003")])
 
     def test_a_pattern_the_learner_left_behind_is_not_one_to_watch(self):
-        # C352: "Patterns to watch" ranked by lifetime count, with no look at what followed.
         # Two passed quizzes on the concept after the mistake was last seen settle it.
         def mistakes(*patterns):
             return [{"date": day(-9), "q": "q", "a": "a", "correct": "c", "pattern": p, "note": None, "count": 2}
@@ -1275,8 +1233,7 @@ class MasteryWordsTest(unittest.TestCase):
             self.assertEqual(dashboard.mastery_percent(value), shown, value)
 
     def test_mastery_percent_is_the_percentage_the_quiz_result_shows(self):
-        """C369: 0.575 (six of ten right on a first quiz) was 58% in the quiz result and 57% here,
-        because this module rounded with a rule of its own that lacked the float correction."""
+        """The first four values fall just under the half when multiplied by 100 in floating point."""
         for value, shown in ((0.575, 58), (0.145, 15), (0.285, 29), (0.565, 57)):
             self.assertEqual(dashboard.mastery_percent(value), shown, value)
         for step in range(10 ** C.MASTERY_DECIMALS + 1):
@@ -1349,14 +1306,11 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
             self.complete(cid, on=-5)
         target = self.target()
         remaining = len(self.cur.ids()) - 5
-        # Rounded up, never down.
         days = math.ceil(remaining * 17 / 5.0)
         self.assertEqual(target["projected_finish"], (TODAY + timedelta(days=days)).isoformat())
         self.assertIn("in the last 17 days", target["projection_note"])
 
     def test_a_month_of_reviews_does_not_move_the_finish_by_years(self):
-        # Going by 28 days, a learner who completes a topic a week was told four times as long in a month
-        # when reviews left room for one new topic.
         ids = self.path_ids(12)
         for week, cid in enumerate(ids):
             self.complete(cid, on=-7 * week, completed_on=day(-7 * week))
@@ -1392,8 +1346,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_a_check_that_confirms_a_placed_topic_is_not_progress(self):
-        # A placed topic is off the remaining count from the start. Counting its check as a topic
-        # completed told a learner who tested out of algebra 2029 where their lessons gave 2034.
+        # A placed topic is off the remaining count from the start, so passing its check is not pace.
         ids = self.path_ids(9)
         for cid in ids[:4]:
             self.complete(cid, on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3),
@@ -1402,15 +1355,15 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         self.assertIn("No concepts completed in the last 84 days", self.target()["projection_note"])
         self.complete(ids[4], on=-3, completed_on=day(-3))              # a lesson and its quiz
         self.assertIn("1 concept completed in the last 84 days", self.target()["projection_note"])
-        # its check was failed: it left the completed ones, was taught, and came back
+        # its check was failed, so it was taught and completed again
         self.complete(ids[5], on=-3, seeded=True, checked_on=day(-6), completed_on=day(-3), attempts=2,
                       lesson_started=None, lesson_done=None)
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
-        # the same on the day of the failed check, which is when the tutor is told to teach it
+        # the same when it is taught on the day of the failed check
         self.complete(ids[7], on=-3, seeded=True, checked_on=day(-3), completed_on=day(-3), attempts=2,
                       lesson_started=day(-3), lesson_done=day(-3))
         self.assertIn("3 concepts completed in the last 84 days", self.target()["projection_note"])
-        # a record from before `checked_on` is read from `recent`
+        # without `checked_on`, the check is found in `recent`
         self.complete(ids[6], on=-3, seeded=True, completed_on=day(-3), lesson_started=None, lesson_done=None,
                       recent=[{"date": day(-3), "kind": "check", "percent": 100}])
         self.assertIn("3 concepts completed in the last 84 days", self.target()["projection_note"])
@@ -1439,8 +1392,8 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
     created = NOW - timedelta(weeks=90)
 
     def everything_touched(self):
-        """Every concept quizzed and due today, every project submitted many times, every badge
-        earned, a year and a half of weekly history: the largest page the curriculum can produce."""
+        """The largest page the curriculum can produce: every concept quizzed and due today, every project submitted
+        many times, every badge earned."""
         self.finish_onboarding()
         mistakes = [{"date": day(-n), "q": "q" * 300, "a": "a" * 160, "correct": "c" * 160,
                      "pattern": "pattern %d %s" % (n, "p" * 100), "note": "n" * 200} for n in range(5)]
@@ -1459,7 +1412,6 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.state["xp"]["total"] = 123456
 
     def long_history(self, weeks):
-        """One saved change a week for `weeks` weeks, ending today."""
         ids = self.cur.ids()
         for n in range(weeks):
             when = NOW - timedelta(days=7 * (weeks - 1 - n))
@@ -1473,8 +1425,7 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         self.assertEqual(section(page, "Curriculum").count('<li><span class="mark'), len(self.cur.ids()))
         svg = svg_with_title(page, "map-title")
         self.assertEqual(svg.count("<g class=\"s-"), len(self.cur.domains()))
-        # C337: this counted one arrow per listed prerequisite (58). Only the direct steps are
-        # drawn; test_the_subject_map_draws_the_direct_steps_only says which.
+        # Only the direct steps are drawn, not one arrow per listed prerequisite.
         self.assertEqual(svg.count('class="edge"'), 12)
         for entry in self.cur.domains():
             self.assertIn(dashboard._e(entry["display_name"].split()[0]), svg)
@@ -1490,7 +1441,6 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         assert_sound_map(self, view["domains"])
 
     def test_the_subject_map_draws_the_direct_steps_only(self):
-        """C337: 58 arrows were drawn where 12 say the same, 46 of them down three shared lines."""
         view = dashboard._gather(self.home, self.state, self.cur, TODAY, NOW)
         listed = {d["domain"]: list(self.cur.domain_prereqs(d["domain"])) for d in self.cur.domains()}
         self.assertEqual(sum(len(sources) for sources in listed.values()), 58)
@@ -1503,8 +1453,7 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
                          [], "no arrow has to be led round a box")
         self.assertTrue(all(layer[target] - layer[source] == 1 for source, target in arrows))
 
-        # Nothing is lost: every listed prerequisite is still reached along the arrows, and no
-        # arrow joins two subjects the curriculum does not.
+        # Every listed prerequisite is still reached along the arrows, and no arrow is invented.
         def reached(name):
             found = set()
             for source, target in arrows:
@@ -1515,7 +1464,6 @@ class ShippedCurriculumTest(DashboardMixin, HomeCase):
         for name, sources in listed.items():
             self.assertTrue(set(sources) <= reached(name), name)
             self.assertTrue(set(direct[name]) <= set(sources), name)
-        # The words beside the map still list everything a subject builds on.
         page = self.generate()[1]
         self.assertEqual(svg_with_title(page, "map-title").count('class="edge"'), 12)
         astro = [d for d in view["domains"] if d["domain"] == "astrophysics"][0]

@@ -1,17 +1,5 @@
-"""The teaching check (tools/teaching_check): its scenario files, its mechanical checks and a
-whole dry run. No test here calls a model.
-
-- every scenario loads, names things that exist, and every judged check quotes a sentence the
-  instructions really contain (a reworded instruction needs its scenario looked at too);
-- the loader refuses a badly made scenario and says why;
-- every mechanical check passes on a small log that keeps the rule and fails on one that breaks it;
-- a run that used another copy of the skill, or a folder outside its own, is found out;
-- what the claude command prints is read rightly, and what a resumed call cost;
-- the starting folders are the same every time and hold what the scenarios say;
-- the dry run plays canned conversations with the real engine and writes every file.
-
-Standard library only.
-"""
+"""The teaching check (tools/teaching_check): its scenario files, its mechanical checks and a whole dry run.
+No test here calls a model."""
 
 import contextlib
 import importlib.util
@@ -86,7 +74,6 @@ def write(path, content, turn=0):
 
 
 def a_quiz(answers=None, sheet=SHEET, reply="1. b\n2. 11 because 6 + 5", before=(), between=(), record=True):
-    """A whole quiz as a log: brief, sealed, shown, answered, submitted, recorded."""
     events = [learner("quiz me"), engine("brief alg_001 --for quiz"), write("/run/tmp/quiz.json", KEY)]
     events += list(before)
     events += [engine("quiz new alg_001 --kind standard --file /run/tmp/quiz.json", reply={"questions": SHOWN}), says(sheet),
@@ -569,7 +556,7 @@ class StartingFolders(unittest.TestCase):
         cls.built.clear()
 
     def first(self, name):
-        """One build of each starting folder, shared by the tests that only read it."""
+        """(home, facts, fingerprint) of one build, shared by the tests that only read it."""
         if name not in self.built:
             home, facts = self.build(name, keep=True)
             self.built[name] = (home, facts, RUNNER.folder_fingerprint(home))

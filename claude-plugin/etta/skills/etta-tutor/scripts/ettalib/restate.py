@@ -1,34 +1,25 @@
 """Whether an answer only writes back an expression that its question shows.
 
-"3/(8)" for "Write 3/8 as a decimal" works nothing out, and neither does "(3*4)+2^3" where the prompt has
-$3 \\cdot 4 + 2^{3}$. As text those differ, so the answer is read into one expression and the prompt into
-every expression it shows, and their shapes are compared. A shape (_Reader) keeps the numbers, the signs
-and their order, and drops what only groups or lays out.
+"3/(8)" for "Write 3/8 as a decimal" works nothing out. The answer is read into one expression and the prompt
+into every expression it shows, and their shapes (_Reader) are compared.
 
-Rules that must hold:
-- Nothing is worked out here (mathq.py does that).
-- A part of an expression is never taken for the whole: sqrt(2) is not in \\sqrt{2gh}, nor 5/2 in 5/(2x).
-  A learner who writes one of those worked it out.
-- When in doubt the answer is False, and the key grades as if this module were not there. So a prompt is
-  cut only where one expression surely ends, and a piece counts only when all of it can be read: one with
-  |x|, n!, 50% or "2 3/8" in it shows nothing.
-
-Reading order: `repeats`, `same` and `_whole`; `_shown` and `_pieces` (where a prompt is cut); `_spelled`
-(one spelling for each sign); `_Reader` (the grammar and the shapes).
+A part of an expression is never taken for the whole: sqrt(2) is not in \\sqrt{2gh}. When in doubt the answer
+is False, so a prompt is cut only where one expression surely ends, and a piece counts only when all of it can
+be read.
 """
 
 import re
 
 from . import mathq
 
-# A formula in a prompt. One longer than this is read as words.
+# A formula longer than this is read as words.
 _FORMULA = re.compile(r"(?<!\\)\$\$(.{1,2000}?)(?<!\\)\$\$|(?<!\\)\$(.{1,2000}?)(?<!\\)\$"
                       r"|\\\((.{1,2000}?)\\\)|\\\[(.{1,2000}?)\\\]", re.DOTALL)
-_A_FORMULA = "\0"      # stands for each of them among the words
+_A_FORMULA = "\0"      # stands for each formula among the words
 _ONLY_A_POWER = re.compile(r"\$\s*\^\s*\{?(-?\d)\}?\s*\$")      # "m/s$^2$"
 
-# Units, as they follow a value. Beside a formula and in \text{} any may stand but mg, kT and kK, which are
-# products too. Among words only those that are seldom a product of letters: "1/2 kT" may be a formula.
+# Units, as they follow a value: not mg, kT or kK, which are products too. Among words (False) only those that
+# are seldom a product of letters.
 _POWER = r"(?:\^?\{?-?\d\}?)?"
 _UNDER = r"(?:\s?[/*\s]\s?(?:[kcm]?m|k?g|m?s|hr?|min|yr|K|C|mol)" + _POWER + ")*"
 _UNIT = (r"(?:(?!mg|k[TK])[kcmnpMG\u00b5\u03bc]?(?:Hz|Pa|eV|pc|mol|[mgsNJWVAKCTFH])"
@@ -48,9 +39,8 @@ _EMPHASIS = re.compile(r"(?<![^\s(])[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}(?=[\s.,;:?!
 _LABEL = re.compile(r"^[ \t]*[-*+\u2022][ \t]+"
                     r"|(?:^[ \t]*\(?|(?<=[.,:;?!\0]\s)\()(?:\d{1,2}|[a-h]|[iv]+)\)\s(?!\s*(?:[*/+^=]|-\s))",
                     re.MULTILINE)
-# Where one expression surely ends, in a formula. The end of a line is no such place when the next line
-# begins with a sign. Nor is a \text that begins with any word but these: in \sqrt{2} \text{ side} it is
-# a factor.
+# Where one expression surely ends, in a formula. Not at the end of a line when the next begins with a sign, nor
+# at a \text that begins with other words: in \sqrt{2} \text{ side} it is a factor.
 _CUT = (r"-{0,2}>|[=<?\u2248\u2260\u2264\u2265\u2192]|(?<!\\)[,;:]|\.(?!\d)"
         r"|(?:\\\\|&|\\q?quad(?![A-Za-z]))(?!(?:[\s&]|\\q?quad(?![A-Za-z])){0,6}[*/+-])"
         r"|\\(?:approx|sim|equiv|leq?|geq?|neq?|[lg]t|to|(?:long)?[Rr]ightarrow|implies|iff)(?![A-Za-z])"
@@ -58,10 +48,9 @@ _CUT = (r"-{0,2}>|[=<?\u2248\u2260\u2264\u2265\u2192]|(?<!\\)[,;:]|\.(?!\d)"
         r"|\\text(?:rm)?\{\s*(?:and|or|as|to|at|for|if|in(?!\s*\})|is|when|where|with|then|than|which)(?![A-Za-z])"
         r"[^{}]*\}")
 _FORMULA_CUT = re.compile(_CUT)
-# Among words, a word ends one too, but only what is surely a word: four letters or more, or one of
-# _SHORT_WORDS. "bh" and "mgh" are products, "theta", "Vrms" and what the prompt sets ("freq = 1") are
-# names, and after "sin", "less" or "3/8 of 16" the expression goes on, as it does before a sign
-# ("2 pi rad / T").
+# Among words, a word of four letters or more ends one too, or one of _SHORT_WORDS. "bh" is a product, "theta",
+# "Vrms" and what the prompt sets ("freq = 1") are names, and after "sin", "less" or "3/8 of 16", and before a
+# sign ("2 pi rad / T"), the expression goes on.
 _FUNCTIONS = r"(?:arc|a)?(?:sin|cos|tan|sec|csc|cot)h?|ln|log|exp|abs|max|min|det"
 _LETTERS = (r"alpha|beta|gamma|delta|epsilon|zeta|theta|kappa|lambda|sigma|omega|hbar"
             r"|[a-z](?:rms|max|min|avg|tot|esc|orb|circ)")
@@ -83,9 +72,8 @@ _WORDS_CUT = re.compile(_CUT + r"|\n(?!\s?[*/+^])|[\"\u201c\u201d\u2018\u2019\u2
                         r"|(?<![\w\\)\]}^])" + _A_WORD + r"(?!\)?\s?(?:[*/^+|]|-\s[\d(\\\0]|per(?!\w)))"
                         r"|\s(?=[(\[]" + _REMARK + r"[^()\[\]]{0,80}[)\]](?!\s?[(*/^])|-\s" + _REMARK + ")")
 
-# Each sign as it may be written, and the one spelling it is read in, also in words, so that the cut above
-# sees that "2 pi times the radius" goes on. A "|" is a sign the reader does not know, so a piece that
-# holds one is never read.
+# Each sign as it may be written, and the one spelling it is read in. The reader does not know "|", so a piece
+# that holds one is never read.
 _SPELLINGS = tuple((re.compile(written), sign) for written, sign in (
     (r"(?<=\d)(?:\{,\}|\\,)(?=\d{3}(?!\d))", ""),            # 1{,}000 and 1\,000
     (r"\\(?:times|cdot|ast)(?![A-Za-z])\s*|\\\*|[\u00d7\u00b7\u22c5\u2217]", "*"),
@@ -132,9 +120,8 @@ _PAIRS = {"(": r"\)", "[": r"\]", "{": r"\}", "\\{": r"\\\}"}
 
 
 def repeats(answer, prompt):
-    """Whether `answer` is an expression still to be worked out that `prompt` shows, wherever the
-    parentheses stand in either. A number or a letter is not one, nor is its negative ("-3");
-    "-(-3)" is one."""
+    """Whether `answer` is an expression still to be worked out that `prompt` shows, wherever the parentheses
+    stand in either. A number or a letter is not one, nor is its negative ("-3"); "-(-3)" is one."""
     shape = _whole(answer)
     if shape is None or (shape[2] if shape[:2] == ("minus", 1) else shape)[0] in ("number", "name"):
         return False
@@ -148,8 +135,7 @@ def same(one, other):
 
 
 def _whole(text):
-    """The shape of an answer, or None when it is not one expression from end to end. A leading "x ="
-    or plus sign, a period at the end and any "$" are dropped."""
+    """The shape of an answer, or None when it is not one expression from end to end."""
     text = _THOUSANDS.sub("", _spelled(_spaced(str(text or ""))).replace("$", ""))
     return _Reader(re.sub(r"\A\s*(?:x\s*=\s*)*\+?|\.\s*\Z", "", text), True).all()
 
@@ -170,8 +156,8 @@ def _shown(prompt):
 
 
 def _pieces(text, formula):
-    """The shapes of the pieces of one formula, or of the words, that can be read from end to end.
-    "3,125/1000" may hold one number or two, so it is cut both ways."""
+    """The shapes of the pieces that can be read from end to end. "3,125" may be one number or two, so it is
+    cut both ways."""
     joined = _THOUSANDS.sub("", text)
     for reading in (text,) if joined == text else (joined, text):
         for piece in (_FORMULA_CUT if formula else _WORDS_CUT).split(reading):
@@ -181,8 +167,8 @@ def _pieces(text, formula):
 
 
 def _unbracketed(piece):
-    """`piece` without a bracket at its start that is not closed in it, or one at its end that is
-    not opened: the halves of a point or an interval that was cut at its comma."""
+    """`piece` without a bracket at its start or end that has no partner in it: half of an interval that was
+    cut at its comma."""
     unclosed, unopened = [], []
     for bracket in _BRACKET.finditer(piece):
         if bracket.group()[-1] in "([{":
@@ -204,8 +190,8 @@ def _unbracketed(piece):
 
 
 def _spaced(text):
-    """`text` with one space, or one line break, for each run of white space. Without this, a pattern
-    that begins with white space takes time that grows with the square of a run's length."""
+    """One space or line break for each run of white space. Without this the patterns take time that grows
+    with the square of a run's length."""
     return re.sub(r"\s+", lambda run: "\n" if "\n" in run.group() else " ", text)
 
 
@@ -225,24 +211,19 @@ class _Reader:
     power   := atom ('^' signed)?
     atom    := number | name | '(' sum ')' | root | \\frac{sum}{sum}
 
-    It is mathq's grammar, with names, LaTeX and products without a sign, and nests no deeper
-    (mathq.DEPTH_MAX). A method returns a shape, or None when there is none here:
+    A method returns a shape, or None when there is none here:
 
     ("number", digits)  ("name", letters)  ("root", degree, shape)  ("^", base, exponent)
     ("+", ((sign, term), ...))  ("*", (("*" or "/", factor), ...))  ("minus", how many, shape)
     ("group", shape)
 
-    A sum added to a sum, and a product multiplied by a product, become one flat list, so "2+(3+4)"
-    and "(2+3)+4" are one shape; "5-(3-1)" and "5-3-1" are two. The minus signs of a product are
-    counted, not placed ("(-3)/8" and "-(3/8)"), and never canceled: "3/8" is a step on from
-    "(-3)/(-8)".
-
-    A name before a parenthesis may be a function, so what stands in it is kept together as a
-    "group": ln(x/2) is not ln(x)/2."""
+    A sum added to a sum, and a product multiplied by a product, become one flat list. The minus signs of a
+    product are counted, not placed ("(-3)/8" and "-(3/8)"), and never canceled. A name before a parenthesis
+    may be a function, so what stands in it is kept together as a "group": ln(x/2) is not ln(x)/2."""
 
     def __init__(self, text, formula):
-        """`formula`: whether `text` is from one. A space between two factors then means nothing. Among
-        words it may ("2 pi freq", "3/8 m"), so such factors are not read as a product."""
+        """`formula`: whether `text` is from one. Among words, factors with a space between them are not read
+        as a product ("2 pi freq", "3/8 m")."""
         self.text = text
         self.formula = formula
         self.at = 0
@@ -338,7 +319,6 @@ class _Reader:
         return self.raised(self.atom())
 
     def raised(self, base):
-        """`base`, raised to what follows a "^" if one does."""
         start = self.at
         if base is None or not self.take(r"\^"):
             return base

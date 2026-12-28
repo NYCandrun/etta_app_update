@@ -1,10 +1,6 @@
-"""A JSON export file as Etta wrote it while it was being developed (export versions 2 and 3).
+"""Makes a JSON export file as early versions of Etta wrote it (export versions 2 and 3), which the engine must refuse.
 
-The engine writes a zip and reads nothing else: from 1.15 it refuses one of these files
-whole, where it used to import it. The scenarios need such files to play that refusal. This
-module makes one from a learner's folder with nothing but the standard library: it reads the
-folder's files and never calls into the engine. (state_text, the text of a state file with
-its checksum, serves the scenarios that damage a folder or a zip too.)
+It reads a learner's folder and never calls into the engine.
 """
 
 import hashlib
@@ -39,7 +35,7 @@ def _files_under(home, top, suffix):
 
 
 def _history(home):
-    """One short event for each change in the history that touched a concept, numbered from 1."""
+    """One short event for each change in the history that touched a concept."""
     events = []
     for rel in _files_under(home, "history", ".jsonl"):
         for line in _read(os.path.join(home, rel)).splitlines():
@@ -55,9 +51,7 @@ def _history(home):
 
 
 def build(home, exported_at, version=3):
-    """The export of the folder `home` as a dictionary. Version 2 carries the state only;
-    version 3 adds the records (quiz records and reports, lesson notes, project feedback,
-    charts and a short history)."""
+    """The export of the folder `home` as a dictionary."""
     state = json.loads(_read(os.path.join(home, "state.json")))
     state.pop("checksum", None)
     bundle = {"app": "Etta", "kind": "skill-export", "export_version": version, "exported_at": exported_at,
@@ -80,12 +74,11 @@ def build(home, exported_at, version=3):
 
 
 def text(bundle):
-    """The file's text for a bundle, as those versions wrote it."""
     return _compact(bundle) + "\n"
 
 
 def sealed(bundle):
-    """The bundle with its checksums worked out again, after a scenario changed it on purpose."""
+    """The bundle with its checksums worked out again."""
     bundle = dict(bundle)
     state = dict(bundle["state"])
     state.pop("checksum", None)

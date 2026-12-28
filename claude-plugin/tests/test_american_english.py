@@ -1,20 +1,5 @@
-"""Etta is in American English, not British English: everything written down, everything the
-engine says while it runs, and the standing instruction that makes the tutor write that way.
-
-Four things are checked:
-
-  1. No file of the plugin, the tools, the tests or the design documents holds British
-     spelling, British wording or a day-first date ("21 December").
-  2. The engine, run the way the tutor runs it through a learner's first day, prints and
-     writes nothing British: every reply, every refusal and every file in the learner's folder.
-  3. Every date the engine puts into words is month first ("Tuesday, January 5").
-  4. The skill and both helper agents tell the tutor, with no exception, to write American
-     English. Lessons, quiz questions and feedback are written fresh by the tutor, so this
-     fixed instruction is what holds them to it.
-
-What counts as British is defined once, in the engine (ettalib/american.py). The engine also
-refuses a quiz the tutor wrote with British wording in it, which is checked here too.
-"""
+"""Etta is in American English: its files, everything the engine prints and writes, and the tutor's instructions.
+What counts as British is defined in ettalib/american.py."""
 
 import json
 import os
@@ -41,13 +26,10 @@ SKILL_MD = os.path.join(_paths.SKILL_DIR, "SKILL.md")
 AGENTS_DIR = os.path.join(_paths.PLUGIN_DIR, "agents")
 MARKETPLACE = os.path.join(os.path.dirname(os.path.dirname(_paths.PLUGIN_DIR)), ".claude-plugin", "marketplace.json")
 PUBLIC_DIR = os.path.join(os.path.dirname(_paths.PLUGIN_DIR), "public")
-# The pages the public repository has of its own, as they are named in public/.
 PUBLIC_PAGES = ("CLAUDE-page.md", "README.md", "gitignore", "index.md", "marketplace.json")
 
 
-# Correct American mathematics, physics and word problems that the engine once refused in a
-# quiz (an outside review found most of them). The names below are spelled as their owners
-# spell them. tests/test_review_grading.py puts every one through the quiz check as well.
+# American mathematics, physics and names that the quiz check must accept. test_review_grading.py uses these too.
 ORDINARY_AMERICAN = (
     # words that hold a British-looking run of letters
     "The field points radially outward from the charge. What is its magnitude at 2 m?",
@@ -92,7 +74,6 @@ ORDINARY_AMERICAN = (
     "Goethe's Theory of Colours appeared in 1810, a century after Newton's Opticks.",
     "Andrew Marvell wrote 400 lines in 8 days and William Jewell 300. How many per day each?",
     "Zed has 12 marbles and gives 5 to Ana. How many are left?",
-    # C329: the name was refused, since "defence" counted in any letter case.
     "The Ministry of Defence ordered 12 radar sets at $40,000 each. What did they cost in all?",
     # marks, levels and tests that are not about grading
     "Which part marks the boundary of the region x > 2?",
@@ -120,7 +101,7 @@ ORDINARY_AMERICAN = (
     "With her working out 3 days a week, how many days is that in 8 weeks?",
     "Check the working and reference electrodes before measuring.",
     "Their working together finishes the job in 4 hours. How long would each take alone?",
-    # the teaching check on 1.14: "working" for a learner's written steps is British, and these are not that
+    # "working" for a learner's written steps is British, and these are not that
     "The gauges show working pressures of 2 atm and 3 atm. What is their mean?",
     "The diagrams show working, idle and broken pumps. What fraction is working?",
     "He prefers working on paper to working on a screen. How many sheets is 3 reams?",
@@ -145,8 +126,8 @@ ORDINARY_AMERICAN = (
     "The source at 10 Dec +41 is circumpolar from latitude 50. True or false?",
     "On December 21 the Sun is lowest; from March 5 to April 2 is how many days?",
 )
-# Correct American too, so a quiz is never refused for them; Etta's own files keep the house
-# style ("backward", "spelled", "garbage"), so the scan of the repository still reports them.
+# American too, so a quiz may use them, but the scan of Etta's own files reports them: the house style is
+# "backward", "spelled", "garbage".
 HOUSE_STYLE_ONLY = (
     "A recipe uses 3 cups of spelt flour per loaf. How many cups for 4 loaves?",
     "A baker mixes 2 kg of spelt with 3 kg of wheat. What fraction is spelt?",
@@ -157,16 +138,16 @@ HOUSE_STYLE_ONLY = (
     "The force points upwards and the acceleration points downwards.",
     "From then onwards the speed is constant; the spiral winds inwards, then outwards.",
     "The two forwards scored 12 and 15 points. What is their mean?",
-    # C329: the noun is spelled this way in American physics too, so a quiz keeps it.
+    # The noun is spelled this way in American physics too.
     "Newton's law of gravitation is the analogue of Coulomb's law. Which constant plays the part of k?",
 )
-# British wording that a quiz is still refused for, with a form the reply must offer.
+# British wording refused in a quiz, with a form the reply must offer.
 BRITISH_IN_A_QUIZ = (
     ("What colour is the centre of the target? Give the number of rings.", "color"),
     ("Show your working. What is 3 + 4?", "show your work"),
     ("Show your working out below. What is 3 + 4?", "show your work"),
     ("Check your working, then give x.", "show your work"),
-    # the teaching check on 1.14 (finding 3): the same noun without "your", and its relatives
+    # the same noun without "your", and its relatives
     ("Show all working. What is 3 + 4?", "show your work"),
     ("Show working for each step: what is 12 * 12?", "show your work"),
     ("Show all of your working, then give x.", "show your work"),
@@ -194,13 +175,10 @@ BRITISH_IN_A_QUIZ = (
 
 
 def british(text):
-    """What the checker finds in `text`, as plain strings."""
     return ["line %d: %s -> %s" % problem for problem in american_english.problems_in(text)]
 
 
 class TheCheckerTest(unittest.TestCase):
-    """The checker must catch British English and leave American English alone, or the
-    other tests here would prove nothing."""
 
     def test_british_spelling_is_caught(self):
         for word in ("colour", "centre", "judgement", "behaviour", "normalise", "recognised", "labelled",
@@ -215,16 +193,15 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertTrue(british("x = %s(1)" % name), name)
 
     def test_a_british_spelling_that_starts_a_sentence_is_caught_but_a_name_is_not(self):
-        # These words count in lower case only, because capitalized they are parts of names.
-        # At the start of a sentence or a heading the capital proves nothing, so there the
-        # spelling counts when a lower-case word follows.
+        # These words are parts of names when capitalized, so a capital counts only at the start of a sentence
+        # or heading, when a lower-case word follows.
         for text, american_form in (("Centre of mass: find it for the rod.", "Center"),
                                     ("## Centre of mass", "Center"),
                                     ("Find x. Centre the circle at the origin.", "Center"),
                                     ("Sulphur burns with a blue flame.", "Sulfur"),
                                     ("Labour costs rise by 4% a year.", "Labor"),
                                     ("Programmes of study differ.", "Programs"),
-                                    ("Defence spending rose by 3%. What is it now?", "Defense"),   # C329
+                                    ("Defence spending rose by 3%. What is it now?", "Defense"),
                                     ("**Theatre seats** are arranged in rows.", "Theater")):
             with self.subTest(text=text):
                 self.assertEqual([better for _n, _found, better in american.problems_in(text, False)],
@@ -261,9 +238,6 @@ class TheCheckerTest(unittest.TestCase):
         self.assertEqual(british(text), [])
 
     def test_correct_mathematics_and_physics_is_never_called_british(self):
-        """The engine refuses a quiz on these rules without reading the sentence, so a rule that
-        fires on correct American mathematics or physics would make the tutor change the subject
-        matter. Each of these was once refused."""
         for sentence in (
                 "Why are the endpoints of a closed interval written in brackets?",
                 "An ordered pair is written in parentheses; a matrix is often written in brackets.",
@@ -296,8 +270,6 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertEqual(american.american_forms([sentence]), [])
 
     def test_the_house_style_is_asked_of_ettas_own_files_and_not_of_a_quiz(self):
-        """"Backwards", "towards" and the like are standard American, so the engine's check of a
-        quiz leaves them alone. The scan of Etta's own files still reports them."""
         for sentence in HOUSE_STYLE_ONLY:
             with self.subTest(sentence=sentence):
                 self.assertEqual(american.american_forms([sentence]), [], "never refused in a quiz")
@@ -312,9 +284,7 @@ class TheCheckerTest(unittest.TestCase):
                                  [use])
 
     def test_a_wording_of_the_house_style_is_asked_of_ettas_own_files_only(self):
-        """The teaching check on 1.14 (finding 3): the engine's own words to the learner said
-        that [the British noun] on paper was welcome. A person may also be working on paper,
-        so a quiz is never refused for it; Etta's own files say "work on paper"."""
+        """A person may be working on paper, so a quiz is never refused for it; Etta's files say "work on paper"."""
         sentence = "Working on paper is welcome, and a photo of it is fine."
         self.assertEqual(american.american_forms([sentence]), [])
         self.assertEqual(american.problems_in(sentence, house_style=False), [])
@@ -331,9 +301,7 @@ class TheCheckerTest(unittest.TestCase):
                 self.assertIn(use, " ".join(american.american_forms([sentence], limit=9)))
 
     def test_the_advice_is_always_a_real_american_spelling(self):
-        """The reply tells the tutor what to write by swapping the British letters inside the
-        word that was found. A swap inside a longer word that only looks British once produced
-        "radialy", "coppercent", "grayhound", "jewelery" and "checkred"."""
+        """The advice is made by swapping letters inside the word, which can go wrong in a longer word."""
         for word, use in (
                 ("colour", "color"), ("Colourful", "Colorful"), ("NEIGHBOURING", "NEIGHBORING"),
                 ("favourite", "favorite"), ("behaviour", "behavior"), ("labourer", "laborer"),
@@ -363,7 +331,6 @@ class TheCheckerTest(unittest.TestCase):
                 ("tyres", "tires"), ("cheque", "check"), ("cheques", "checks"), ("chequered", "checkered"),
                 ("plough", "plow"), ("storey", "story"), ("storeys", "stories"), ("enquiry", "inquiry"),
                 ("encyclopaedia", "encyclopedia"), ("paediatric", "pediatric"),
-                # C329: the advice was "vaporise", itself British.
                 ("vapour", "vapor"), ("vapourise", "vaporize"), ("vapourised", "vaporized"),
                 ("vapourisation", "vaporization"),
                 ("E_BAD_JUDGEMENT", "E_BAD_JUDGMENT"), ("bg_colour", "bg_color")):
@@ -398,8 +365,6 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
         self.assertEqual(report, [], "British English found:\n" + "\n".join(report[:60]))
 
     def test_the_plugin(self):
-        """The skill, its references, the engine, the curriculum, the commands and the agents:
-        everything a learner's copy of Etta holds."""
         self.check(_paths.PLUGIN_DIR)
         self.assertGreater(len(american_english.text_files(_paths.PLUGIN_DIR)), 60)
 
@@ -413,9 +378,7 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
         self.check(_paths.DESIGN_DIR, MARKETPLACE)
 
     def test_the_guides_beside_the_design_documents(self):
-        """docs/ARCHITECTURE.md and docs/CURRICULUM-AUTHORING.md (C316: a guide placed there was
-        read by no check). The audit folder beside them quotes the wording it reports, so it is
-        left out."""
+        """The folders beside these guides are left out: the audit quotes the British wording it reports."""
         docs = os.path.dirname(_paths.DESIGN_DIR)
         guides = sorted(os.path.join(docs, name) for name in os.listdir(docs) if name.endswith(".md"))
         self.assertIn(os.path.join(docs, "CURRICULUM-AUTHORING.md"), guides)
@@ -423,16 +386,12 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
         self.check(*guides)
 
     def test_the_pages_of_the_public_repository(self):
-        """C323: the public repository's own pages (its README, the page that starts the tutor
-        there, its index, its ignore rules and its marketplace file) were kept in that
-        repository alone, where no check read them. They are in public/ now, and each one
-        is read, the ignore rules too, though their name has no ending."""
         self.assertEqual(sorted(os.listdir(PUBLIC_DIR)), sorted(PUBLIC_PAGES),
                          "a page was added to public/ or taken from it: bring PUBLIC_PAGES in step")
         self.check(PUBLIC_DIR)
         scanned = american_english.text_files(PUBLIC_DIR)
         self.assertEqual(sorted(os.path.basename(path) for path in scanned), sorted(PUBLIC_PAGES))
-        # The check does read these pages: a British word put into a copy of each is found.
+        # The scan really reads each page: a British word put into a copy is found.
         folder = tempfile.mkdtemp(prefix="etta-public-")
         self.addCleanup(shutil.rmtree, folder, True)
         for name in PUBLIC_PAGES:
@@ -447,7 +406,6 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
                                 for line in report), (name, report))
 
     def test_file_and_folder_names_are_checked_too(self):
-        """A name is read like any other text, so a British word in one counts."""
         folder = tempfile.mkdtemp(prefix="etta-names-")
         self.addCleanup(shutil.rmtree, folder, True)
         os.makedirs(os.path.join(folder, "colour-notes"))
@@ -462,8 +420,6 @@ class NoBritishEnglishInTheFilesTest(unittest.TestCase):
 
 
 class TheTutorIsToldTest(unittest.TestCase):
-    """The tutor writes every lesson and quiz itself, so no test can read them ahead of time.
-    What can be fixed is the instruction, and it must be unconditional."""
 
     def read(self, path):
         with open(path, encoding="utf-8") as handle:
@@ -480,7 +436,6 @@ class TheTutorIsToldTest(unittest.TestCase):
             self.assertIn(part, rule)
         for escape in ("unless", "except", "preference"):
             self.assertNotIn(escape, rule, "the rule has no exception for the tutor's own writing")
-        # The learner's own writing is left alone: British English from them is fine.
         for part in ("A learner may write in British English, and that is fine", "do not correct it",
                      "count it as a mistake", "quote their words as they wrote them"):
             self.assertIn(part, rule)
@@ -501,8 +456,6 @@ class TheTutorIsToldTest(unittest.TestCase):
 
 
 class QuizzesAreHeldToItTest(unittest.TestCase):
-    """A quiz is the tutor's own writing, and it reaches the learner only through the engine,
-    so here American English is enforced and not only asked for."""
 
     def refused(self, quiz):
         with self.assertRaises(EttaError) as caught:
@@ -541,7 +494,7 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
         self.assertNotIn("grey", said)
 
     def test_an_accepted_answer_may_be_british(self):
-        """A learner who types "colour" for a blank is still right, so accepted answers are not checked."""
+        """A learner who types "colour" for a blank is still right."""
         quiz = standard_quiz("Blanks")
         index = next(i for i, question in enumerate(quiz) if question.get("type") == "fill_in_blank")
         quiz[index] = dict(quiz[index], blanks=list(quiz[index]["blanks"]) + ["colour"])
@@ -550,7 +503,6 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
 
 
 class DatesInWordsTest(unittest.TestCase):
-    """Each place the engine turns a date into words, called directly."""
 
     DAY = date(2027, 1, 5)          # a Tuesday
 
@@ -580,8 +532,6 @@ class DatesInWordsTest(unittest.TestCase):
 
 
 class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
-    """A learner's first day, run through the real command line. Every reply the engine
-    prints and every file it writes is read for British English."""
 
     def setUp(self):
         super().setUp()
@@ -602,7 +552,6 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         self.etta("init", "--goal-minutes", "30", "--utc-offset", "0", "--profile-file", profile)
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         self.etta("status", now=at(2))
@@ -621,7 +570,6 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         self.etta("brief", start, "--for", "quiz", now=at(32))
 
         quiz = standard_quiz("Day one")
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   start, "--kind", "standard", "--file", self.write("quiz.json", quiz), now=at(33))
         self.etta("quiz", "status", now=at(34))
@@ -683,7 +631,6 @@ class TheEngineRunsInAmericanEnglishTest(test_cli.CliCase):
         problems += american_english.scan([self.home])
         self.assertEqual(problems, [], "the engine said or wrote British English:\n" + "\n".join(problems[:60]))
 
-        # The words a learner actually sees, spot-checked: American terms are in use.
         everything = "\n".join(reply for _command, reply in self.said)
         self.assertIn("partial credit", everything)
         self.assertRegex(everything, r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, (December|January) \d")

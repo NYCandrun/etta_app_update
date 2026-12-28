@@ -1,21 +1,6 @@
-"""Identifiers of the shared learner record, and the names Etta gives its files.
+"""Identifiers of the shared learner record, and the names of its paths and of the files in .etta-sync/.
 
-  record id   the first 10 characters, in lowercase base32, of the SHA-256 of the learner's
-              state.created_at. Two devices that link the same learner aim at the same record; a
-              learner who starts afresh with `init` gets a new created_at and so a new record.
-  slot id     "s" and 9 random lowercase letters and digits: the neutral name of one stored
-              document.
-  part id     <part key>_<6 characters of the content hash><4 random characters>, made afresh
-              for every save plan, so a part id is never reused.
-  tip         the SHA-256 of the history line that holds the state's sequence number; the head
-              and its chain carry it.
-  checksum    the SHA-256 of the canonical JSON of the head's other fields.
-
-It also names the store's paths, and the files and folders in a linked folder's .etta-sync/. It
-writes nothing.
-
-Bad input from the calling code raises ValueError. Text read from the store or from a file is data:
-check it with is_record_id, is_slot_id and is_part_id first.
+Check text read from the store or from a file with is_record_id, is_slot_id or is_part_id before using it.
 """
 
 import base64
@@ -33,8 +18,8 @@ from . import partkeys
 RECORD_ID_CHARS = 10
 SLOT_ID_PREFIX = "s"
 SLOT_ID_RANDOM_CHARS = 9
-PART_HASH_CHARS = 6             # characters of the content hash in a part id ...
-PART_RANDOM_CHARS = 4           # ... followed by this many random characters
+PART_HASH_CHARS = 6
+PART_RANDOM_CHARS = 4
 PART_ID_SEPARATOR = "_"
 RANDOM_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -43,14 +28,14 @@ _SLOT_ID = re.compile(r"%s[a-z0-9]{%d}" % (SLOT_ID_PREFIX, SLOT_ID_RANDOM_CHARS)
 _PART_ID_TAIL = re.compile(r"[0-9a-f]{%d}[a-z0-9]{%d}" % (PART_HASH_CHARS, PART_RANDOM_CHARS))
 _HEX = re.compile(r"[0-9a-fA-F]+")
 
-# Every value in the head is an integer or text, because the store keeps numbers as doubles.
-# Integers beyond this cannot pass through a double unchanged.
+# The store keeps numbers as doubles, which hold every integer exactly only up to here.
 LARGEST_EXACT_INTEGER = 2 ** 53
 
 
 # --- record ids -------------------------------------------------------------------------------
 
 def record_id(created_at):
+    """Made from the state's created_at alone, so every device of one learner aims at the same record."""
     if not isinstance(created_at, str) or not created_at:
         raise ValueError("a record id is made from the state's created_at text, not %r" % (created_at,))
     digest = hashlib.sha256(created_at.encode("utf-8")).digest()
@@ -80,6 +65,7 @@ def is_slot_id(text):
 
 
 def new_part_id(key, content_sha256, rng=None):
+    """A new id every time, even for the same content."""
     if not partkeys.is_key(key):
         raise ValueError("%r is not a part key" % (key,))
     if not isinstance(content_sha256, str) or len(content_sha256) < PART_HASH_CHARS \
@@ -94,7 +80,6 @@ def is_part_id(text):
 
 
 def part_id_key(part_id):
-    """The key a part id was made for, or None when the text is not a part id."""
     if not isinstance(part_id, str) or PART_ID_SEPARATOR not in part_id:
         return None
     key, tail = part_id.rsplit(PART_ID_SEPARATOR, 1)
@@ -106,8 +91,7 @@ def part_id_key(part_id):
 # --- the head's tip and checksum --------------------------------------------------------------
 
 def tip_hash(line):
-    """The SHA-256 (hex) of one history line, with or without its line ending. Every device holds the
-    same bytes, because history files are copied byte for byte."""
+    """The SHA-256 (hex) of one history line, with or without its line ending."""
     if isinstance(line, str):
         data = line.encode("utf-8")
     elif isinstance(line, (bytes, bytearray)):
@@ -125,10 +109,8 @@ HEAD_CHECKSUM_FIELD = "checksum"
 
 
 def canonical_json(value):
-    """The one way a head's fields are written for its checksum. The store keeps numbers as doubles, so
-    a whole number read back as 3.0 is written as 3 and the checksum survives the round trip. A
-    fraction, a number too large to pass through a double unchanged, or anything JSON cannot hold
-    raises ValueError."""
+    """The text a head's checksum is taken over. A whole number the store gives back as 3.0 is written as 3; a
+    fraction, or a number too large for a double, raises ValueError."""
     return json.dumps(_canonical(value), sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                       allow_nan=False)
 
@@ -166,18 +148,16 @@ def _canonical(value):
 
 # --- the store's paths ----------------------------------------------------------------------------
 
-STORE_ROOT = "etta"             # the collection whose documents are the record's directory entries
+STORE_ROOT = "etta"             # its documents are the learners' directory entries
 PARTS_COLLECTION = "p"          # etta/<record id>/p holds the head and the slots
-HEAD_NAME = "head"              # etta/<record id>/p/head
+HEAD_NAME = "head"
 
 
 def entry_path(rec):
-    """The learner's directory entry."""
     return "%s/%s" % (STORE_ROOT, _checked_record_id(rec))
 
 
 def parts_collection(rec):
-    """The collection a full listing reads."""
     return "%s/%s/%s" % (STORE_ROOT, _checked_record_id(rec), PARTS_COLLECTION)
 
 
@@ -199,19 +179,18 @@ def _checked_record_id(rec):
 
 # --- the names inside .etta-sync/ -----------------------------------------------------------------
 
-SYNC_DIR = partkeys.SYNC_DIR    # ".etta-sync", in the learner's folder; never carried or exported
-LINK_FILE = "link.json"         # artifact, record id, learner, this device's id and label, learned limits
+SYNC_DIR = partkeys.SYNC_DIR    # never carried or exported
+LINK_FILE = "link.json"         # the artifact, record, learner and device, and learned limits
 BASE_FILE = "base.json"         # the head this folder last loaded or confirmed, and what it does not hold
 INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each carried file at the base
 STEP_FILE = "step.json"         # where `sync next` is
-OUT_DIR = "out"                 # the documents of the pending save ...
-PLAN_FILE = "plan.json"         # ... and its plan, out/plan.json
-RECORD_PAGE_FILE = "record-page.html"   # the artifact's page, written by `sync page` into out/
-INCOMING_DIR = "incoming"       # a loaded record not yet moved into place, or being compared before joining
-ASIDE_DIR = "aside"             # aside/<time>/: a sitting set aside for replay ...
-REPLAY_FILE = "replay.json"     # ... with its replay progress, aside/<time>/replay.json
+OUT_DIR = "out"                 # the documents of the pending save
+PLAN_FILE = "plan.json"         # in out/
+RECORD_PAGE_FILE = "record-page.html"   # in out/
+INCOMING_DIR = "incoming"       # a loaded record not yet moved into place
+ASIDE_DIR = "aside"             # aside/<time>/: a sitting set aside for replay
+REPLAY_FILE = "replay.json"     # in aside/<time>/: the replay's progress
 
-# Paths relative to the learner's folder, with "/".
 LINK_PATH = SYNC_DIR + "/" + LINK_FILE
 BASE_PATH = SYNC_DIR + "/" + BASE_FILE
 INDEX_PATH = SYNC_DIR + "/" + INDEX_FILE
@@ -222,9 +201,8 @@ RECORD_PAGE_PATH = OUT_PATH + "/" + RECORD_PAGE_FILE
 INCOMING_PATH = SYNC_DIR + "/" + INCOMING_DIR
 ASIDE_PATH = SYNC_DIR + "/" + ASIDE_DIR
 
-# The base.json field that lists the part keys this folder does not hold, because their part failed
-# its check on load. Saves leave those keys' entries in the head untouched, and the export names
-# them in its left_out.
+# The base.json field that lists the part keys this folder does not hold, because their part failed its check on
+# load. Saves leave those keys' entries in the head untouched.
 BASE_NOT_HELD = "not_held"
 
 
@@ -237,8 +215,6 @@ def is_linked(home):
 
 
 def read_not_held(home):
-    """The part keys base.json marks as not held, sorted; none when the folder is not linked or
-    base.json cannot be read."""
     try:
         with open(sync_path(home, BASE_FILE), "rb") as handle:
             base = json.loads(handle.read().decode("utf-8"))

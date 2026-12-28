@@ -7,9 +7,8 @@ WEEKLY_VIEWS = (("progress",), ("badges",), ("forecast",), ("mistakes",), ("dash
 
 def study_day(t, learner, n, new_limit=2, hour=15, minute=0, mixed=True, views=None, domain=None, minutes=None,
               milestone=True):
-    """One day of study: move to day `n`, look at the status, take the milestone review if
-    it is due, work through the plan, and on every seventh day look at the views a learner
-    asks for. Returns what `study` returns."""
+    """One day of study: the milestone review if it is due, the day's plan, and on every seventh day the weekly views.
+    Returns what Tutor.study returns."""
     t.day(n, hour=hour, minute=minute)
     status = t.ok("status")
     if milestone and (status.get("milestone") or {}).get("due"):
@@ -23,7 +22,7 @@ def study_day(t, learner, n, new_limit=2, hour=15, minute=0, mixed=True, views=N
 
 
 def capstone_of(t, domain):
-    """The id of a subject's capstone, and the ids of all its concepts, from `outline`."""
+    """(the id of a subject's capstone, the ids of all its concepts)."""
     outline = t.ok("outline", domain)
     capstone, every = None, []
     for module in outline.get("modules") or []:
@@ -35,8 +34,7 @@ def capstone_of(t, domain):
 
 
 def test_out_of(t, domain, marks=None, name_concepts=False):
-    """A test-out on a subject's capstone. With `name_concepts` every question names the
-    concept it tests, spread over the subject."""
+    """A test-out on a subject's capstone. With `name_concepts` every question names the concept it tests."""
     capstone, every = capstone_of(t, domain)
     spread = every[::max(1, len(every) // 10)][:10] if name_concepts else None
     return capstone, t.testout(capstone, marks=marks, concept_ids=spread)
@@ -51,17 +49,14 @@ def first_open_project(t):
 
 
 def steady(name):
-    """A learner who gets most things right."""
     return Learner(name, skill=0.94)
 
 
 def uneven(name):
-    """A learner who finds a third of the concepts hard at first and needs the retries."""
     return Learner(name, skill=0.9, hard_share=0.34, hard_skill=0.45, gain=0.25, felt_every=5)
 
 
 def struggling(name):
-    """A learner who passes about half of the time on most concepts."""
     return Learner(name, skill=0.82, hard_share=0.6, hard_skill=0.5, gain=0.12, felt_every=4)
 
 

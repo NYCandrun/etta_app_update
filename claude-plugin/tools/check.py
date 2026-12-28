@@ -3,26 +3,8 @@
 
     python3 -B tools/check.py [--fast] [--jobs N] [FILE ...]
 
-With no FILE, every tests/test_*.py is run. FILE names test files to run instead
-(test_store or test_store.py). Each file is run as `python3 -B -m unittest FILE` from the
-tests folder, the way one file is run by hand, so one file's failure, crash or leftover
-state cannot touch another's result. A line is printed as each file finishes, then the
-whole output of every file that failed, then one line of totals. The exit status is 0
-when every file passed and 1 when any did not.
-
---fast leaves out the files listed in SLOW below. What is left takes about a minute and
-covers most of the engine's rules; it is a quick check while working, not a replacement
-for the whole run before a change is handed over. So that the list is kept up to date,
-the whole run names any file outside SLOW that took longer than the middle one of the
-SLOW files did in the same run (a comparison that holds on a slow machine too).
-
---jobs is how many files run at once (default: one per processor). Do not raise it above
-the number of processors: a few tests give a command a time limit on the clock.
-
-A file is counted as failed when it runs no tests at all, unless its name ends in
-_support (those files hold fixtures that other test files share, and no tests).
-
-Standard library only; run as python3 -B.
+With no FILE, every tests/test_*.py is run. --fast leaves out the files listed in SLOW below. Do not
+raise --jobs above the number of processors: a few tests give a command a time limit on the clock.
 """
 
 import argparse
@@ -41,8 +23,7 @@ TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(TOOLS_DIR)
 TESTS_DIR = os.path.join(BASE_DIR, "tests")
 
-# The files that take a quarter of a minute or more when four files run at once. Most of
-# them start the engine as a separate program for every command.
+# The files that take a quarter of a minute or more when four files run at once.
 SLOW = (
     "test_american_english",
     "test_audit_grading",
@@ -61,7 +42,7 @@ SLOW = (
     "test_tools_teaching",
 )
 SLOW_NOTE_NEEDS = 3             # how many SLOW files must have run before others are compared
-FILE_TIMEOUT_SECONDS = 1800     # one file still running after this long is stopped and failed
+FILE_TIMEOUT_SECONDS = 1800
 NO_TESTS_SUFFIX = "_support"    # test_*_support.py: shared fixtures, no tests
 
 OK, FAILED, NO_TESTS = "ok", "FAILED", "no tests"
@@ -110,8 +91,7 @@ def line_for(result, width):
 
 
 def run(names, tests_dir=TESTS_DIR, jobs=None, say=print):
-    """Run the named files, `jobs` at a time, saying a line as each finishes. Returns the
-    results in the order of `names`."""
+    """Run the named files, `jobs` at a time. Returns the results in the order of `names`."""
     jobs = max(1, jobs or os.cpu_count() or 1)
     width = max([len(name) for name in names] + [1])
     results = {}
@@ -164,7 +144,7 @@ def main(argv=None, tests_dir=TESTS_DIR, say=None):
     args = parser.parse_args(argv)
     every = test_files(tests_dir)
     names = [name[:-3] if name.endswith(".py") else name for name in args.files] or every
-    names = list(dict.fromkeys(names))          # a file named twice runs once
+    names = list(dict.fromkeys(names))
     unknown = sorted(set(names) - set(every))
     if unknown:
         say("No such test file in %s: %s" % (tests_dir, " ".join(unknown)))

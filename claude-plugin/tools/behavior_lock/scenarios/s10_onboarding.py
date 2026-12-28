@@ -12,8 +12,8 @@ def open_looks_for_a_folder(t):
     with ~/Etta, with several folders to choose from, and with a root that is no folder."""
     documents = t.make_folder("Documents")
     other = t.make_folder("Other")
-    t.ok("open", home=False)                                         # nothing anywhere
-    t.ok("open", "--root", documents, home=False)                    # nothing: a folder is suggested
+    t.ok("open", home=False)
+    t.ok("open", "--root", documents, home=False)
     t.ok("open", "--root", documents, "--root", other, home=False)
     t.refused("E_NO_FOLDER", "open", "--root", t.box.path("Missing"), home=False)
     t.refused("E_NO_HOME", "status", home=False)
@@ -21,13 +21,13 @@ def open_looks_for_a_folder(t):
     t.refused("E_NO_HOME", "session", home=documents)
     first = t.box.path("Documents", "Etta")
     t.ok("init", home=first)
-    t.ok("open", "--root", documents, home=False)                    # found: its status, a first run
+    t.ok("open", "--root", documents, home=False)
     t.ok("open", "--root", other, "--root", documents, home=False)
     t.ok("open", home=documents)                                     # --home may name the folder above
     t.ok("status", home=documents)
     t.ok("open", home=False, env={"ETTA_HOME": first})
     t.ok("open", home=False, env={"ETTA_HOME": documents})
-    t.ok("open", home=False, cwd=documents)                          # the current folder holds Etta
+    t.ok("open", home=False, cwd=documents)
     t.ok("open", home=False, cwd=first)
     t.ok("open", home=False)                                         # not found from the work folder
     second = t.box.path("Other", "Etta")
@@ -37,7 +37,7 @@ def open_looks_for_a_folder(t):
     at_home = t.box.path("userhome", "Etta")
     t.ok("init", "--goal-minutes", 15, home=at_home)
     t.ok("open", home=False)                                         # ~/Etta
-    t.ok("open", home=at_home, late=True)                            # --home and --now after the command
+    t.ok("open", home=at_home, late=True)
     t.ok("status", home=first, late=True)
 
 
@@ -48,7 +48,6 @@ def init_options_and_refusals(t):
     made = []
 
     def folder():
-        """A folder name not used yet."""
         made.append(None)
         return t.box.path("Homes", "h%02d" % len(made), "Etta")
 
@@ -96,10 +95,8 @@ def init_options_and_refusals(t):
     t.refused("E_ALREADY_INITIALIZED", "init", home=again)
     t.ok("init", home=t.box.path("Homes", "h01"))            # the folder above an Etta home is a folder like any other
     t.ok("open", "--root", t.box.path("Homes", "h01"), home=False)
-    # A folder that holds something else is still a place for a new home.
     t.put(t.box.path("Homes", "busy", "notes.txt"), "the learner's own file\n")
     t.ok("init", home=t.box.path("Homes", "busy"))
-    # A file where the folder should be.
     t.put(t.box.path("Homes", "a-file"), "not a folder\n")
     t.run("init", home=t.box.path("Homes", "a-file"))
     t.run("init", home=t.box.path("Homes", "a-file", "Etta"))

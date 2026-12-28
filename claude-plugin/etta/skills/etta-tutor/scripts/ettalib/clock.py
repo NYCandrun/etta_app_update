@@ -1,20 +1,16 @@
-"""Time helpers. Every date shown to the learner or stored for scheduling is the learner's LOCAL date.
-
-`now()` honors the ETTA_NOW environment variable (an ISO-8601 datetime, with or without an offset); the
-command line's --now flag sets it.
-"""
+"""Time helpers. Every date shown to the learner or stored for scheduling is the learner's LOCAL date."""
 
 import os
 from datetime import date, datetime, timedelta, timezone
 
-try:  # Python 3.9+. Where the machine has no tz data this works, and looking up a zone fails.
+try:  # Python 3.9+
     from zoneinfo import ZoneInfo
 except Exception:  # pragma: no cover
     ZoneInfo = None
 
 
 def now():
-    """Current instant as an aware UTC datetime."""
+    """The current UTC time, or ETTA_NOW (ISO 8601, UTC when it has no offset), which the --now flag sets."""
     raw = os.environ.get("ETTA_NOW")
     if raw:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
@@ -63,7 +59,6 @@ def parse_iso(text):
 
 
 def parse_date(text):
-    """'YYYY-MM-DD' -> date, or None for anything missing or malformed."""
     if not text:
         return None
     try:
@@ -73,7 +68,6 @@ def parse_date(text):
 
 
 def days_between(earlier, later):
-    """Whole days from `earlier` to `later` (dates or 'YYYY-MM-DD'); None if either is missing."""
     a = earlier if isinstance(earlier, date) else parse_date(earlier)
     b = later if isinstance(later, date) else parse_date(later)
     if a is None or b is None:

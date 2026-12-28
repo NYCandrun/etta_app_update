@@ -1,8 +1,4 @@
-"""Safe math-expression compiler for function plots.
-
-`compile("x^2 - 1")` turns tutor-written text into a function from float to float. It is a small
-hand-written parser: text is never passed to eval or exec, and a name is looked up only in FUNCS and
-CONSTS.
+"""Safe math-expression compiler for function plots: `compile("x^2 - 1")` gives a function from float to float.
 
 Grammar:
     add     := mul (("+" | "-") mul)*
@@ -10,26 +6,16 @@ Grammar:
     unary   := ("-" | "+") unary | power
     power   := postfix ("^" unary)?        right-associative; -x^2 is -(x^2)
     postfix := number | x | pi | e | func "(" add ")" | "(" add ")"
-Implicit multiplication is inserted only after a number or a ")": 2x, 2sin(x),
-(x+1)(x-1).
-
-Limits: SRC_MAX characters, TOKEN_MAX tokens, and brackets (a function call's included) nested at
-most DEPTH_MAX deep. The parser recurses only where a bracket opens, and counts the brackets. Sign
-chains (---x) and power chains (2^3^2) are read with loops, so only the character limit bounds them.
 
 A bad expression raises ValueError when compiled. The compiled function itself never raises: a
-domain error (1/0, sqrt(-1), ln(-1)) gives NaN or an infinity, and the chart renderer draws a gap
-there.
-
-This parser is deliberately separate from `mathq` (answer checking). The two agree on the order of
-operations: both read -x^2 as -(x^2).
+domain error (1/0, sqrt(-1), ln(-1)) gives NaN or an infinity.
 """
 
 import math
 
 SRC_MAX = 256       # characters
 TOKEN_MAX = 512
-DEPTH_MAX = 32      # brackets nested inside one another: sin(cos(x)) is 2 deep
+DEPTH_MAX = 32      # brackets nested inside one another
 
 NAN = float("nan")
 INF = float("inf")
@@ -46,7 +32,6 @@ _LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # --- arithmetic that gives NaN or an infinity instead of raising ----------------------------------
 
 def _or_nan(fn, overflow=INF):
-    """Wrap a math.* function: a domain error gives NaN, an overflow gives `overflow`."""
     def safe(v):
         try:
             return fn(v)
@@ -64,8 +49,7 @@ def _log(fn):
 
 def _trig(fn):
     """sin, cos or tan, exactly 0 at its zeros and, for tan, infinite at its poles. No float is exactly
-    pi, so math.sin(math.pi) is 1.2e-16 and math.tan(math.pi / 2) is 1.6e16; ten such values on the
-    samples of tan(pi*x/2) flattened the whole picture."""
+    pi, so math.sin(math.pi) is 1.2e-16 and math.tan(math.pi / 2) is 1.6e16."""
     safe = _or_nan(fn)
 
     def settled(v):
@@ -97,15 +81,13 @@ def _ceil(v):
 
 
 def _round(v):
-    """Round to the nearest whole number, halves up (2.5 -> 3, -2.5 -> -2), unlike Python's round()."""
+    """Halves up (2.5 -> 3, -2.5 -> -2), unlike Python's round()."""
     if not math.isfinite(v):
         return v
     return _floor(v + 0.5)
 
 
 def _div(a, b):
-    """A nonzero number over zero is infinite, with the sign the two signs give (a zero has one too);
-    0/0 and NaN/0 are NaN."""
     try:
         return a / b
     except ZeroDivisionError:
@@ -115,17 +97,15 @@ def _div(a, b):
 
 
 def _pow(base, exponent):
-    # math.pow gives 1 for 1^NaN and for 1 or -1 to an infinite power; no value is right there, so
-    # NaN.
+    # math.pow gives 1 for 1^NaN and for 1 or -1 to an infinite power, where no value is right.
     if exponent != exponent or (abs(base) == 1 and math.isinf(exponent)):
         return NAN
     try:
         return math.pow(base, exponent)
     except ValueError:
-        # 0 to a negative power is infinite; a negative base with a fractional power has no real
-        # value, unless the power is an odd root: the cube root of -8 is -2.
         if base == 0:
             return INF
+        # A negative base has a real value only at an odd root: the cube root of -8 is -2.
         for root in ODD_ROOTS:
             times = exponent * root
             if times == math.floor(times):
@@ -167,8 +147,7 @@ def _short(text):
 
 
 def _tokenize(src):
-    """Split the source into (kind, value) pairs: "num" (value is a float), "ident", "op", "lparen",
-    "rparen"."""
+    """(kind, value) pairs: "num" (value is a float), "ident", "op", "lparen", "rparen"."""
     tokens = []
     i = 0
     n = len(src)
@@ -221,8 +200,7 @@ def _number_end(src, start):
             i += 1
         else:
             break
-    # Optional exponent. With no digits after the "e", the "e" is left alone
-    # and read next as the constant e.
+    # With no digits after the "e", it is read next as the constant e.
     if i < n and src[i] in "eE":
         j = i + 1
         if j < n and src[j] in "+-":
@@ -260,8 +238,7 @@ def _insert_implicit_mul(tokens):
 
 
 # --- parser ----------------------------------------------------------------------
-# Each parse step returns a function of x; the finished tree of small functions is the compiled
-# expression.
+# Each parse step returns a function of x.
 
 def _binary(op, left, right):
     return lambda x: op(left(x), right(x))
@@ -290,12 +267,12 @@ _SIGNS = (("op", "-"), ("op", "+"))
 
 
 class _Parser:
-    """Recursive descent. Only brackets recurse, and they are counted (DEPTH_MAX)."""
+    """Recursive descent. Only brackets recurse, up to DEPTH_MAX: sign and power chains are read with loops."""
 
     def __init__(self, tokens):
         self.tokens = tokens
         self.pos = 0
-        self.depth = 0   # brackets currently open
+        self.depth = 0
 
     def peek(self):
         return self.tokens[self.pos] if self.pos < len(self.tokens) else _END
@@ -343,9 +320,7 @@ class _Parser:
         return _negate(fn) if negative else fn
 
     def parse_power(self):
-        # The base has no leading sign, so -3^2 is -(3^2) while (-3)^2 is 9. Each exponent is a
-        # unary, so 2^-3 works, and the chain groups to the right: 2^3^2 is 2^(3^2), 2^-3^2 is
-        # 2^(-(3^2)).
+        # -3^2 is -(3^2), and a chain groups to the right: 2^3^2 is 2^(3^2), 2^-3^2 is 2^(-(3^2)).
         bases = [self.parse_postfix()]
         exponent_signs = []    # exponent_signs[i] is the sign in front of bases[i + 1]
         while self.peek() == ("op", "^"):

@@ -1,27 +1,13 @@
-"""The curriculum: concepts grouped into modules and domains, their prerequisite
-graph, and the projects.
+"""The curriculum: concepts grouped into modules and domains, their prerequisite graph, and the projects.
 
-The data is in <skill>/data/curriculum/:
-  index.json     the whole graph in compact form (ids, titles, tiers, prerequisites).
-                 Almost every command needs only this file.
-  <domain>.json  the authored text (learning objectives, error patterns, project
-                 descriptions). Opened only when one concept's text is asked for.
+In <skill>/data/curriculum/, index.json holds the whole graph in compact form and <domain>.json the authored text,
+which is opened only when asked for.
 
-"Canonical order" is the order of the course: domains in constants.DOMAIN_ORDER, then
-modules in their `order`, then concepts as written in the file. index.json lists concepts
-in that order, and `position(cid)` is a concept's place in it. A method that returns a list of
-concepts keeps to it, with two exceptions: a concept's prerequisites come as the data writes
-them, and `search` puts matches in a title first. Ids are names, not positions: a concept added
-to a module later gets the next free number, so never sort concepts by their id string.
+"Canonical order" is the order of the course, in which index.json lists the concepts. Never sort concepts by id: one
+added to a module later gets the next free number.
 
-A concept has a kind: an ordinary "concept", a "bridge" (a short concept that carries a
-method from one subject into another) or a "capstone" (the one synthesis concept a subject may
-end with; nothing depends on it).
-
-This module knows nothing about a learner and never changes the data. Its public methods
-return copies. A data file that cannot be read, or is not built as expected, ends in
-E_CURRICULUM_DATA when it is loaded. `build_index` and `check` are plain functions, so that the tool that builds
-the data and `Curriculum.validate()` apply the same rules.
+A "bridge" is a short concept that carries a method from one subject into another; a "capstone" is the one synthesis
+concept a subject may end with.
 """
 
 import copy
@@ -46,14 +32,13 @@ INDEX_FILE = "index.json"
 DATA_DIR = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "curriculum"))
 
-CANDIDATES_LISTED = 8   # how many matches an "ambiguous" message spells out
+CANDIDATES_LISTED = 8
 
 
 # --- index building and validation --------------------------------------------
 
 def build_index(domain_files):
-    """The compact index for a list of domain records given in canonical order. A concept's kind
-    is key "k", left out for an ordinary concept."""
+    """The compact index for a list of domain records given in canonical order."""
     index = {"curriculum_id": constants.CURRICULUM_ID,
              "version": constants.CURRICULUM_VERSION,
              "domains": [], "concepts": {}, "projects": {}}
@@ -118,11 +103,8 @@ def check(index, domain_files):
 
 
 def _check_modules(modules, module_ids, concepts, problems):
-    """Check one subject's modules and their concepts, adding what is wrong to `problems`.
-
-    `module_ids` and `concepts` hold what earlier subjects brought, so that an id used twice
-    anywhere in the curriculum is caught; both gain this subject's. Returns the ids of the
-    subject's capstones."""
+    """Check one subject's modules and concepts, adding what is wrong to `problems` and what it brings to
+    `module_ids` and `concepts`. Returns the ids of the subject's capstones."""
     last = None          # (id, order) of the module before
     in_domain = []
     for module in modules:
@@ -172,7 +154,6 @@ def _concept_problems(cid, concept):
 
 
 def _prerequisite_problems(concepts, capstones):
-    """Prerequisites that name no concept, or name a capstone (nothing may build on one)."""
     problems = []
     for cid, concept in concepts.items():
         for pre in concept["prerequisites"]:
@@ -214,8 +195,7 @@ def _index_problems(index, domain_files):
         return ["index.json does not match the domain files; "
                 "rebuild it with tools/build_curriculum.py"]
     if any(list(index[part]) != list(fresh[part]) for part in ("concepts", "projects")):
-        # Equal dictionaries may still list their keys in another order, and the order of the
-        # index is the order of the course.
+        # Equal dictionaries may differ in key order, and the order of the index is the order of the course.
         return ["index.json lists its concepts or projects in another order than the domain files; "
                 "rebuild it with tools/build_curriculum.py"]
     return []
@@ -240,7 +220,6 @@ def _cycle_members(concepts):
 
 
 def _subject_problems(name, subjects):
-    """A subject builds only on known subjects that come before it in DOMAIN_ORDER."""
     if not isinstance(subjects, list) or not all(isinstance(s, str) for s in subjects):
         return ["%s: prerequisites must be a list of subject names" % name]
     problems = []
@@ -280,10 +259,8 @@ def _is_text_list(value):
 # --- text matching --------------------------------------------------------------
 
 def the(named):
-    """`named`, which begins with a concept's title ("Chain Rule quiz of 2027-01-05"), with "the"
-    before it, for the middle of a sentence. A title that brings its own article gives it up:
-    "The Unit Circle test-out" is "the Unit Circle test-out". Every message that puts "the" before
-    a title asks here. No title begins with another article."""
+    """`named`, which begins with a concept's title, with "the" before it for the middle of a sentence. A title's
+    own article gives way: "The Unit Circle test-out" is "the Unit Circle test-out"."""
     text = str(named)
     if text[:4].lower() == "the ":
         text = text[4:]
@@ -291,8 +268,7 @@ def the(named):
 
 
 def _words(text):
-    """Lower-case words of `text` with punctuation and accents ignored, so that
-    "Slope-Intercept Form" and "slope intercept form" compare equal."""
+    """Lower-case words of `text`, with punctuation and accents ignored."""
     plain = unicodedata.normalize("NFKD", str(text)).lower()
     plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
     return re.findall(r"[^\W_]+", plain)
@@ -310,18 +286,15 @@ def _data_error(detail):
 # --- the curriculum ---------------------------------------------------------------
 
 class Curriculum:
-    """The curriculum as read from one data folder.
-
-    Built from index.json alone; a domain file is opened the first time one of its authored
-    records is asked for. A method that takes a concept id raises E_UNKNOWN_CONCEPT for an id that
-    is not a concept, unless it says otherwise."""
+    """The curriculum as read from one data folder. A method that takes a concept id raises E_UNKNOWN_CONCEPT for an
+    unknown one, unless it says otherwise."""
 
     def __init__(self, data_dir=None):
         self.data_dir = data_dir or DATA_DIR
-        self.files_read = []     # every data file opened so far, in order
+        self.files_read = []
         self._domain_data = {}
         self._records = {}       # by concept or project id: its full authored record
-        self._ancestors = {}     # filled on demand, as is _closures
+        self._ancestors = {}
         self._closures = {}
         self._index = self._read(INDEX_FILE)
         try:
@@ -364,12 +337,10 @@ class Curriculum:
         return isinstance(cid, str) and cid in self._concepts
 
     def position(self, cid):
-        """Place of the concept in canonical order (0 for the first). An id this curriculum does not
-        know (a learner record may keep one from another version) sorts after all of them."""
+        """Place in canonical order, from 0. An unknown id (a record may keep one from another version) sorts last."""
         return self._position[cid] if self.has(cid) else len(self._order)
 
     def kind(self, cid):
-        """"concept" (ordinary), "bridge" or "capstone"."""
         return self._entry(cid).get("k") or ORDINARY
 
     def capstone(self, domain):
@@ -377,7 +348,6 @@ class Curriculum:
         return self._capstones.get(domain) if isinstance(domain, str) else None
 
     def domain_prereqs(self, domain):
-        """The subjects this subject builds on (empty for an unknown subject)."""
         entry = self._domains.get(domain) if isinstance(domain, str) else None
         return list((entry or {}).get("prerequisites") or [])
 
@@ -415,7 +385,6 @@ class Curriculum:
         return self._entry(cid)["d"]
 
     def domain_rank(self, cid_or_domain):
-        """1-based position of the domain in DOMAIN_ORDER; 0 if unknown."""
         if self.has(cid_or_domain):
             return _rank(self._concepts[cid_or_domain]["d"])
         return _rank(cid_or_domain)
@@ -449,8 +418,8 @@ class Curriculum:
         return domain
 
     def outline(self, domain, module=None):
-        """Modules of a domain with their concepts. `module` narrows it to one module, given as its
-        number within the domain (3) or its id ("alg_m03")."""
+        """Modules of a domain with their concepts. `module` narrows it to one, given as its number within the
+        domain (3) or its id ("alg_m03")."""
         domain = self.resolve_domain(domain)
         wanted = None if module is None else str(module).strip().lower()
         if wanted and wanted.isdigit():
@@ -471,8 +440,8 @@ class Curriculum:
         return out
 
     def resolve(self, text):
-        """Concept id for an id or a title. A title may be prefixed with its domain
-        ("trigonometry: Applications of Vectors") to pick between look-alikes."""
+        """Concept id for an id or a title. A title may be prefixed with its domain ("trigonometry: Applications of
+        Vectors")."""
         raw = str(text if text is not None else "").strip()
         if raw.lower() in self._concepts:
             return raw.lower()
@@ -524,8 +493,8 @@ class Curriculum:
                 "learning_objectives": list(record["learning_objectives"])}
 
     def search(self, text, domain=None, limit=8):
-        """Concepts whose title contains every word of `text`, then concepts whose
-        learning objectives do. Part of a word is enough ("deriv" finds derivatives)."""
+        """Concepts whose title contains every word of `text`, then those whose learning objectives do. Part of a
+        word is enough."""
         words = _words(text)
         if not words or limit <= 0:
             return []
@@ -547,7 +516,7 @@ class Curriculum:
                 for cid in hits[:limit]]
 
     def validate(self):
-        """Problems found in the shipped data (empty list = ok). Reads every file."""
+        """Problems found in the data files (empty list = ok)."""
         try:
             files = [self._domain_file(name) for name in self._domains]
             problems = check(self._index, files)
@@ -577,9 +546,7 @@ class Curriculum:
         return None
 
     def _title_matches(self, pool, text):
-        """Ids in `pool` whose title matches `text`, strictest reading first: the
-        same title, then the same words ignoring punctuation, then a title that
-        contains the phrase as whole words."""
+        """Ids in `pool` whose title matches `text` by the strictest reading that finds any."""
         exact = text.strip().lower()
         phrase = _plain(text)
         if not phrase:

@@ -18,7 +18,7 @@ def every_kind_of_judgment(t):
     """A first quiz answered and judged in every way there is, with the quiz looked at between
     each step; then a review with a saved half, a blank rest and a set-aside repeat."""
     t.begin("Desk", profile={"name": "Gil"})
-    t.ok("quiz", "status")                                   # nothing is pending yet
+    t.ok("quiz", "status")
     t.ok("lesson", "start", "alg_001")
     t.ok("lesson", "done", "alg_001", "--rungs", 2, "--worked", "analogy")
     quiz = standard(t.new_sheet())
@@ -39,7 +39,6 @@ def every_kind_of_judgment(t):
     t.ok("brief", "alg_001", "--for", "explain")
     t.ok("status")
 
-    # The next day: a review whose first two answers are saved before the learner has to stop.
     t.day(1)
     quiz = choices(t.new_sheet(), 5, transfers=1)
     t.ok("quiz", "new", "alg_001", "--kind", "review", "--file", t.write({"questions": quiz}))
@@ -83,8 +82,7 @@ def _with(quiz, index, **changes):
 
 
 def bad_quizzes(t):
-    """(what is wrong, the refusal's code, the quiz file's content) for every problem the
-    checker names in a standard quiz."""
+    """[(what is wrong, the refusal's code, the quiz file's content)]. The code "standard" stands for E_BAD_QUIZ."""
     def sheet():
         return standard(t.new_sheet())
 
@@ -104,8 +102,7 @@ def bad_quizzes(t):
     no_transfer = sheet()
     for question in no_transfer:
         question["is_transfer"] = False
-    # The two texts below are joined from pieces so that this file itself passes the
-    # American English scan; the engine still receives the British spelling and the day-first date.
+    # Joined from pieces so that this file itself passes the American English scan.
     british = _with(sheet(), 0, prompt="Problem 9001: which col" + "our does the met" + "re rule show?")
     day_first = _with(sheet(), 0, explanation="The data were taken on 25 " + "December 2030, so use that row for problem 9002.")
     fenced = _with(sheet(), 0, prompt="Problem 9003: read the figure.\n```etta-chart\n{\"funcs\": [{\"expr\": \"x\"}]}\n```")
@@ -161,7 +158,6 @@ def files_the_checker_refuses(t):
     t.refused("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", inside)
     t.ok("quiz", "status")
 
-    # Files that are sealed with warnings: each is looked at and then discarded.
     number = t.new_sheet()
     five_options = standard(number)
     five_options[0]["options"].append({"id": "e", "text": "fifth choice", "isCorrect": False})
@@ -182,7 +178,6 @@ def files_the_checker_refuses(t):
     text_tolerance[5].update(blanks=["north"], tolerance=0.01)
     other_names = standard(t.new_sheet())
     other_names[7]["type"] = "essay"                         # another name for a free response
-    # Two options with the same text drew a warning until 1.14; a new quiz is refused for them now.
     t.refused("E_BAD_QUIZ", "quiz", "new", "alg_001", "--kind", "standard", "--file",
               t.write(same_text, "bad%03d.json" % (t.files + 1)))
     for content in (five_options, id_as_text, all_choice, odd_blanks, precise, text_tolerance, other_names):
@@ -248,7 +243,7 @@ def answers_and_judgments_refused(t):
         t.refused(code, "quiz", "submit", "--file", t.write(content, "answers%03d.json" % (t.files + 1)))
     t.refused("E_BAD_FILE", "quiz", "submit", "--file", t.box.path("work", "nowhere.json"))
     t.refused("E_UNKNOWN_QUESTION", "quiz", "save", "--file", t.write({"answers": {"q99": "a"}}))
-    t.ok("quiz", "save", "--file", t.write({"answers": {"q1": 2, "q6": 6006.0, "q7": None}}))     # numbers are answers too
+    t.ok("quiz", "save", "--file", t.write({"answers": {"q1": 2, "q6": 6006.0, "q7": None}}))
     t.ok("quiz", "status")
     marks = {"q3": "wrong", "q5": "blank", "q6": "equivalent", "q7": "slip", "q8": 0.5}
     answers = quizkit.answers_for(quiz, marks)
@@ -290,7 +285,6 @@ def answers_and_judgments_refused(t):
     t.ok("quiz", "status")
     t.ok("status")
 
-    # Every question set aside: there is nothing left to record.
     t.day(1)
     quiz = choices(t.new_sheet(), 4, transfers=1)
     t.ok("quiz", "new", "alg_001", "--kind", "review", "--file", t.write(quiz))
@@ -317,25 +311,23 @@ def expired_damaged_and_left_over(t):
     t.refused("E_QUIZ_EXPIRED", "quiz", "submit", "--file", t.write(quizkit.answers_for(quiz)))
     t.ok("status")
     t.run("quiz", "discard")
-    # After an expired quiz a new one may be sealed straight away (the old one is cleared).
+    # An expired quiz is cleared when a new one is sealed.
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
     t.wait(hours=250)
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
 
-    # The pending file is damaged.
     pending = t.inside("pending", "quiz.json")
     whole = t.read(pending)
     t.put(pending, whole[:len(whole) // 2], note="the scenario cut pending/quiz.json in half")
-    t.ok("quiz", "status")                                   # says that the quiz is damaged
+    t.ok("quiz", "status")
     t.refused("E_PENDING_CORRUPT", "quiz", "record")
     t.refused("E_PENDING_CORRUPT", "quiz", "submit", "--file", t.write(quizkit.answers_for(quiz)))
     t.ok("status")
     t.ok("doctor")
     t.ok("quiz", "discard")
 
-    # The sealed answer key inside the pending file is damaged.
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
 
@@ -350,7 +342,6 @@ def expired_damaged_and_left_over(t):
     t.run("quiz", "record")
     t.run("quiz", "discard")
 
-    # A quiz recorded, and its pending copy put back afterward.
     t.run("quiz", "discard")
     quiz = standard(t.new_sheet())
     t.ok("quiz", "new", "alg_001", "--kind", "standard", "--file", t.write(quiz))
@@ -397,13 +388,11 @@ def who_may_sit_which_kind(t):
     t.refused("E_MILESTONE_NOT_DUE", "quiz", "plan", "--kind", "milestone")
     t.refused("E_USAGE", "quiz", "plan")
     t.refused("E_USAGE", "quiz", "plan", "--kind", "standard")
-    # The concept may be named by its title, in any letter case.
     t.ok(*new("standard", "Real", "Number", "System"))
     t.ok("quiz", "discard")
     t.ok(*new("standard", "real number system"))
     t.ok("quiz", "discard")
 
-    # A test-out on one concept: failed, refused again the same day, passed the next day.
     t.testout("alg_004", marks=wrong(1, 2, 3))
     t.refused("E_TESTOUT_LIMIT", *new("testout", "alg_004"))
     t.ok("status")
@@ -488,7 +477,6 @@ def questions_asked_before(t):
     t.refused("E_STALE_QUIZ", "quiz", "new", "alg_001", "--kind", "retry", "--file", t.write(one_old))
     t.ok("quiz", "new", "alg_001", "--kind", "retry", "--file", t.write(choices(t.new_sheet(), 4, transfers=1)))
     t.ok("quiz", "discard")
-    # The questions of a failed test-out may not be asked again.
     asked = choices(t.new_sheet(), 8, transfers=2)
     t.sit("alg_004", "testout", quiz=copy.deepcopy(asked), marks=wrong(1, 2, 3, 4))
     t.day(1)
@@ -532,7 +520,6 @@ def sheets_written_by_hand(t):
     t.refused("E_BAD_QUIZ", "quiz", "new", "--kind", "mixed", "--file", t.write(unnamed))
     t.refused("E_USAGE", "quiz", "new", chosen[0], "--kind", "mixed",
               "--file", t.write(quizkit.sheet(t.new_sheet(), chosen, per, transfer_first=True)))
-    # One concept's share goes badly, another has one slip, the rest are right.
     good = quizkit.sheet(t.new_sheet(), chosen, per, transfer_first=True)
     marks = dict(("q%d" % k, "wrong") for k in range(1, per + 1))
     marks["q%d" % (per + 1)] = "slip"
@@ -545,7 +532,7 @@ def sheets_written_by_hand(t):
     t.ok("session")
     t.ok("status")
 
-    # The milestone: planned, left for a day (the plan is for the day it was made), planned again.
+    # A milestone plan is only for the day it was made.
     for n in range(12, 20):
         t.day(n)
         status = t.ok("status")

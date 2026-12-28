@@ -1,27 +1,10 @@
 """Placement: decide where a learner starts, and credit a whole subject after a capstone test-out.
 
-The tutor asks one question per probe concept (data/placement.json). The answers are turned into "seeds":
-concepts marked as already known.
+The tutor asks one question per probe concept (data/placement.json), and the answers become "seeds": concepts
+marked as already known. The ladder is probes in rising order; a side probe counts only when the learner reached
+its `min_rung` on the ladder. A step's `except` lists concepts in its modules that its probe gives no evidence for.
 
-  ladder  probes in rising order. Each one passed, with every earlier one also passed, seeds
-          the modules listed for it, the probe and everything the probe depends on. A single
-          wrong rung with harder answers right above it does not end the ladder (_rung_reached).
-  side    probes outside the ladder (trigonometry, precalculus). One answered correctly counts
-          only when the learner reached its `min_rung` on the ladder.
-
-A step may list `except`: concepts inside its modules that its probe gives no evidence for. A concept no
-probe vouches for is never placed, whatever the score, nor one whose own question was answered wrong, in a
-placement or in a subject's test-out.
-
-A seed is not a quiz result: the concept keeps attempts == 0, is never queued for review and does not fade
-until the learner really attempts it. The row's `seeded_by` says what placed it: "placement", or the quiz
-id of the test-out.
-
-What must always hold:
-  - a placement never changes a concept that has been quizzed, is already placed, or has a
-    lesson begun (`untouched` is the one test);
-  - concepts are marked in the curriculum's order, never in the order of a set, so the saved
-    state is the same on every run.
+A seed is not a quiz result: the concept keeps attempts == 0, is never queued for review and does not fade.
 """
 
 import copy
@@ -36,7 +19,7 @@ from .errors import EttaError
 PLACEMENT_FILE = "placement.json"
 SCHOOL_SUBJECTS = ("algebra", "trigonometry", "precalculus")    # placed whole by a later subject's test-out
 BY_PLACEMENT = "placement"          # `seeded_by` on a row the placement quiz placed
-BY_TESTOUT = "testout"              # credit_subject's default; the quiz flow passes the test-out's quiz id
+BY_TESTOUT = "testout"              # only a default: the quiz flow passes the test-out's quiz id
 
 
 def probes(cur):
@@ -52,8 +35,7 @@ def probes(cur):
 
 
 def placed(state):
-    """True once a real placement has been recorded (not a skip, and not a test-out that finished
-    onboarding)."""
+    """True once a real placement is recorded, not a skip or a test-out that finished onboarding."""
     onboarding = state.get("onboarding") if isinstance(state.get("onboarding"), dict) else {}
     record = onboarding.get("placement")
     return (bool(onboarding.get("complete")) and isinstance(record, dict)
@@ -71,10 +53,8 @@ def refuse_if_placed(state):
 def apply_result(home, state, cur, results, now):
     """Seed the learner from the placement answers and finish onboarding, in one commit.
 
-    `results` is [{"concept_id", "correct"}]; a probe that is missing counts as wrong. Refused
-    (E_ALREADY_PLACED) after a real placement; after a skip, or a test-out that finished onboarding, it only
-    adds seeds. When the learner's start is a concept no probe vouches for, the reply carries
-    "start_untested": true."""
+    `results` is [{"concept_id", "correct"}]; a probe that is missing counts as wrong. "start_untested" says that
+    no probe vouches for the concept the learner starts at."""
     refuse_if_placed(state)
     plan = _plan(cur)
     today = clock.today(state.get("settings"), now)
@@ -128,9 +108,8 @@ def _answers(results):
 
 
 def _rung_reached(plan, answered):
-    """How many rungs count: the unbroken run of right answers from the bottom. The whole ladder when only one
-    rung was missed and the last rung and one more harder answer (a rung or a side probe) are right: that is a
-    slip or a single gap, not where the learner stands, and _seeds_earned leaves that one topic out."""
+    """How many rungs count: the unbroken run of right answers from the bottom. One missed rung is a slip, and the
+    whole ladder counts, when every rung above it and at least two harder answers (side probes too) are right."""
     right = [bool(answered.get(step["probe"])) for step in plan["ladder"] + plan["side"]]
     ladder = right[:len(plan["ladder"])]
     rung = (ladder + [False]).index(False)
@@ -140,7 +119,7 @@ def _rung_reached(plan, answered):
 
 
 def _seeds_earned(cur, plan, answered, rung):
-    """The concepts the check places. Never a probe answered wrong, whatever else vouches for it."""
+    """The concepts to place: never a probe answered wrong, whatever else vouches for it."""
     seeds = set()
     for step in plan["ladder"][:rung]:
         seeds.update(_seeds_for(cur, step))
@@ -152,8 +131,7 @@ def _seeds_earned(cur, plan, answered, rung):
 
 
 def _first_step(state, cur, today):
-    """(the first thing to study, the check that comes just before it or None). A check measures a placed
-    concept; it is not where the learner starts."""
+    """(the first thing to study, the check that comes just before it or None)."""
     check = None
     for item in session.build(state, cur, today)["queue"]:
         if item["kind"] == "check":
@@ -164,7 +142,7 @@ def _first_step(state, cur, today):
 
 
 def skip(home, state, cur, now):
-    """Finish onboarding without a placement quiz, in one commit. A placement can still be taken later."""
+    """Finish onboarding without a placement quiz. One can still be taken later."""
     refuse_if_placed(state)
     if (state.get("onboarding") or {}).get("complete"):
         raise EttaError("E_ALREADY_PLACED", "Onboarding is already complete; there is nothing to skip.",
@@ -191,9 +169,8 @@ def skip(home, state, cur, now):
 
 
 def credit_subject(state, cur, capstone_id, today, by=BY_TESTOUT):
-    """Place a whole subject after a passed test-out on its capstone; `by` is the test-out's quiz id. Never the
-    capstone itself: its own quiz is the evidence. Nor a concept whose own question was missed in it.
-    Changes `state` only; the caller commits."""
+    """Place a whole subject after a passed test-out on its capstone, except a concept whose own question was
+    missed in it. `by` is the test-out's quiz id. Changes `state` only; the caller commits."""
     missed = missed_in(state, {by})
     ids = [cid for cid in subject_credit_ids(state, cur, capstone_id) if cid not in missed]
     day = clock.parse_date(today if isinstance(today, str) else today.isoformat())
@@ -212,14 +189,11 @@ def missed_in(state, quiz_ids):
 
 
 def subject_credit_ids(state, cur, capstone_id):
-    """What credit_subject would place, in course order: the untouched concepts of the capstone's subject,
-    every untouched concept those build on, in any subject, and the earlier SCHOOL_SUBJECTS whole. Without the
-    last, whoever passed calculus would be sent back to the algebra that calculus happens not to use. A school
-    subject whose own capstone test-out was taken and not passed is not placed whole.
+    """What credit_subject would place, in course order: the untouched concepts of the capstone's subject, those
+    they build on, and the earlier SCHOOL_SUBJECTS whole, unless that subject's own test-out was not passed.
 
-    Never a concept of a later subject, nor one that rests on such a subject the learner does not hold, nor
-    anything only those concepts build on: the test-out asked nothing about them. Nor a concept missed on an
-    earlier test-out that passed: the learner was told that it stays to be taught."""
+    Never the capstone, a concept that waits for a later subject (subject_left_out), or one missed on an earlier
+    test-out that passed: the learner was told that it stays to be taught."""
     rank = cur.domain_rank(capstone_id)
     left = set(subject_left_out(cur, capstone_id, state)["ids"])
     members = [cid for cid in cur.domain_concepts(cur.domain(capstone_id)) if cid not in left]
@@ -241,16 +215,15 @@ def subject_credit_ids(state, cur, capstone_id):
 
 
 def concept_credit_ids(state, cur, cid):
-    """What a passed test-out on one concept that is not a capstone would place besides the concept itself: its
-    untouched prerequisites, near and far, in its own subject. It is no evidence for another subject."""
+    """What a passed test-out on a concept that is not a capstone would place besides the concept itself. It is no
+    evidence for another subject."""
     return [aid for aid in cur.ancestors(cid)
             if untouched(store.row(state, aid)) and cur.domain(aid) == cur.domain(cid)]
 
 
 def subject_left_out(cur, capstone_id, state):
-    """The concepts of a capstone's subject that rest on a LATER subject, the capstone among them when it
-    does, unless what they need of it is held already in `state`. A test-out on the capstone credits none of
-    them; they are taught once the subjects in "waits_for" are in place."""
+    """The concepts of a capstone's subject that rest on a LATER subject the learner does not hold yet. A test-out
+    on the capstone credits none of them; they are taught once the subjects in "waits_for" are in place."""
     rank = cur.domain_rank(capstone_id)
     ids, waits = [], []
     for cid in cur.domain_concepts(cur.domain(capstone_id)):
@@ -267,8 +240,6 @@ def subject_left_out(cur, capstone_id, state):
 # --- internals -------------------------------------------------------------------------
 
 def _plan(cur):
-    """The ladder and side probes, read from the placement file beside this curriculum's data and checked. Data
-    that cannot be used is E_CURRICULUM_DATA, never a crash."""
     data_dir = cur.data_dir
     path = os.path.join(os.path.dirname(os.path.normpath(data_dir)), PLACEMENT_FILE)
     try:
@@ -317,8 +288,7 @@ def _seed(state, cur, seeds, today):
 
 def mark(state, ids, today, by):
     """Write the placement onto each row in `ids`. `by` is BY_PLACEMENT or a test-out's quiz id. Changes `state`
-    only. The only writer of the mark. A lesson asked for earlier leaves the list of requests: the learner
-    has shown another way that they know it."""
+    only."""
     due = clock.add_days(today, C.SEED_REVIEW_DAYS).isoformat()
     for cid in ids:
         row = store.row(state, cid)
@@ -332,8 +302,7 @@ def mark(state, ids, today, by):
 
 
 def unplace(row):
-    """Take a placement off a row that was never quizzed: the fields `mark` sets go back to what a new row
-    holds. Changes the row only."""
+    """Take a placement off a row that was never quizzed. Changes the row only."""
     for field in ("seeded", "mastery", "last_correct", "due"):
         row[field] = copy.deepcopy(store.ROW_DEFAULTS[field])
     row["seeded_by"] = row["seeded_also"] = None
@@ -348,7 +317,7 @@ def _by_domain(cur, ids):
 
 
 def _counted_by_subject(cur, by_domain, more=""):
-    """The counts by subject in words: "51 more Algebra, 3 Trigonometry and 1 Pre-Calculus concept"."""
+    """The counts in words: "51 more Algebra, 3 Trigonometry and 1 Pre-Calculus concept"."""
     names = {entry["domain"]: entry["display_name"] for entry in cur.domains()}
     parts = ["%d %s" % (n, names.get(domain, domain)) for domain, n in by_domain.items()]
     if more:

@@ -1,20 +1,4 @@
-"""The lossless export zip and its import (docs/design/SYNC.md, sections 8.1 and 11.1).
-
-What is promised:
-  - `export` writes exports/etta-export-<date>.zip: its list of contents (etta-export.json)
-    first, then every file the shared record carries, byte for byte, with no size cap. A heavy
-    year's quiz records all go in, where the JSON export left most of them out.
-  - What stays behind is named in left_out with its reason: backups/, exports/, .etta-sync/,
-    files beyond the size limits, links, and any part the shared record could not vouch for
-    ("not held"). The reply says whether the export is complete, and gives a sentence to relay.
-  - Above 25 MB the reply warns that the file is too large to rely on attaching to a chat.
-  - An import is recognized by its first bytes. A zip is checked whole before anything is
-    written, goes only into a fresh home, arrives byte for byte with its exact modification
-    times, and gets one import event after its history, so rebuild works. JSON exports of
-    versions 2 and 3 still import.
-  - Escaping paths, oversize files, bad hashes and lists that do not match are refused, and
-    nothing is written.
-"""
+"""The export zip and its import."""
 
 import hashlib
 import json
@@ -46,7 +30,7 @@ START = datetime(2026, 12, 14, 15, 0, 0, tzinfo=timezone.utc)
 EXPORTED = datetime(2026, 12, 20, 15, 0, 0, tzinfo=timezone.utc)
 LATER = datetime(2026, 12, 25, 16, 0, 0, tzinfo=timezone.utc)
 QUIZ_ID = "q-20261218-101500-alg_001"
-OLD_NANOSECONDS = 1234567890123456789       # February 13, 2009, with every digit of the nanoseconds set
+OLD_NANOSECONDS = 1234567890123456789       # every digit of the nanoseconds set
 
 
 def snapshot(folder):
@@ -87,10 +71,8 @@ def quiz_record(quiz_id, day, rng, questions=10):
     review = [{"id": "q%d" % n, "prompt": text(60), "verdict": rng.choice(["correct", "incorrect"]),
                "your_answer": text(12), "correct_answer": text(12), "feedback": text(40)}
               for n in range(1, questions + 1)]
-    # C418: this record once held no "title", "questions" or "results". A record's file is now
-    # read as a quiz's record only if it holds what every reader of one uses
-    # (store.quiz_record_fault), and an export of a folder with one that does not is not
-    # complete, so they are here. The score is the one ten questions give, whatever `questions`.
+    # The least store.quiz_record_fault takes for a quiz's record. The score is for ten questions,
+    # whatever `questions` is.
     return {"quiz_id": quiz_id, "kind": "standard", "concept": quiz_id.split("-")[-1], "title": text(3),
             "date": day, "questions": [{"id": entry["id"], "prompt": entry["prompt"]} for entry in review],
             "results": [{"id": entry["id"], "verdict": entry["verdict"], "score": None} for entry in review],
@@ -145,12 +127,10 @@ class ExportCase(unittest.TestCase):
         store.write_text(self.home, "PROGRESS.md", "# Progress\n")
         store.write_text(self.home, "notes/caf\u00e9 ideas.txt", "free text\n")
         store.write_pending(self.home, {"quiz_id": "q-20261220-140000-alg_002", "sealed": "x"})
-        # C165: nothing writes this file any more (the import of a one-file JSON export did);
-        # one that a folder holds is carried like any other file under archive/.
+        # Nothing writes this file any more; one that a folder holds is carried like any other under archive/.
         write_bytes(self.path("archive", "history.jsonl"),
                     b'{"compact":true,"date":"2026-11-01","patch":{"concepts":{"alg_009":{"mastery":0.5}}},'
                     b'"seq":1,"type":"quiz_record"}\n')
-        # Files that are never carried.
         write_bytes(self.path("exports", "older-export.zip"), b"PK old")
         write_bytes(self.path(".etta-sync", "base.json"), b"{}")
         write_bytes(self.path("lessons", "algebra", "draft.md.tmp"), b"half")
@@ -269,8 +249,7 @@ class ExportContents(ExportCase):
             self.assertNotIn("elsewhere", names)
             self.assertIn("2 files beyond the sizes Etta carries, 1 link to other places and your own file named "
                           "etta-export.json stay on this device only.", out["say"])
-        # C414: this test once required the name etta-export-2026-12-20.zip here. An export that
-        # is not complete has a name of its own, so it never takes the place of a complete one.
+        # An export that is not complete has a name of its own, so it never replaces a complete one.
         self.assertTrue(out["say"].startswith("Your Etta record is saved in etta-export-2026-12-20-incomplete.zip ("))
         self.assertIn(", but not all of it.", out["say"])
 
@@ -302,7 +281,7 @@ class ExportContents(ExportCase):
             "lessons-single_variable_calculus": "the lesson notes for single variable calculus",
             "project-alg_proj_01": "the files of project alg_proj_01",
             "charts": "the charts", "views": "the dashboard and progress page",
-            "archive": "the files kept in the archive folder",      # C165: no import brings history there now
+            "archive": "the files kept in the archive folder",
             "other": "the other files in the Etta folder",
         }
         for key, words in cases.items():
@@ -330,18 +309,14 @@ class ExportContents(ExportCase):
             os.remove(rel)
         out, _ = self.export()
         missing = {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
-        # C063: 5, not 4. The count left out the record's first event (seq 0), which is in one
-        # of the day files removed here, so a history lacking only that event counted as whole.
+        # Seq 0, the record's first event, is one of the five.
         self.assertEqual(missing, {"quiz_records": 1, "history_events": 5})
-        # C414: this test once required "copy the learner's quizzes/ and history/ folders" here;
-        # those two do not make a working copy whole, so the warning asks for the whole folder.
         self.assertIn("needs the learner's whole Etta folder: copy all of it in (everything but .etta-sync/)",
                       out["warnings"][0])
         self.assertIn("This folder lacks 1 quiz record and 5 history entries of your record, so they are not in it.",
                       out["say"])
 
     def test_a_file_that_goes_while_the_export_reads_the_folder_stops_it(self):
-        # C451. Failed before the fix: the export was written without the file, and said it was complete.
         self.study()
         real, page = transfer._hash_file, "lessons/algebra/alg_001-number-sense.md"
         write_bytes(self.path(*page.split("/")), b"# A page")
@@ -403,7 +378,7 @@ class ExportContents(ExportCase):
         self.assertFalse(os.path.exists(self.path("exports")))
 
     def test_a_folder_too_large_for_this_machines_memory_is_said_in_plain_words(self):
-        # C064: the zip is built in memory, and running out of it was reported as a bug in the scripts.
+        # The zip is built in memory.
         self.study()
         first, zip_path = self.export()
         before = read_bytes(zip_path)
@@ -439,7 +414,6 @@ class ExportContents(ExportCase):
 # --- a heavy year ------------------------------------------------------------------------------------
 
 class HeavyYear(ExportCase):
-    """The year the JSON export failed: 1,449 quiz records, of which it left out 924."""
 
     QUIZZES = 1449
 
@@ -513,8 +487,8 @@ class ZipImport(ExportCase):
             self.assertEqual(imported[section], source_state[section], section)
 
     def test_the_imported_folder_names_itself_anew_and_its_events_are_its_own(self):
-        # C007: the source folder goes on being used, so the folder made from its export must
-        # not write events with the source's origins.
+        # The source folder goes on being used, so the folder made from its export must not write events with
+        # the source's origins.
         source = store.load(self.home)
         transfer.import_zip(self.fresh, self.zip_path, now=LATER)
         imported = store.load(self.fresh)
@@ -523,7 +497,7 @@ class ZipImport(ExportCase):
         (event,) = [json.loads(line) for line in
                     read_bytes(os.path.join(self.fresh, "history/2026-12/2026-12-25.jsonl")).splitlines()]
         self.assertEqual(event["origin"], "f20261225T160000Z-%d-20261225T160000Z" % imported["seq"])
-        # A change saved in each folder in the same second is named from its own folder.
+        # A change saved in each folder in the same second.
         after = LATER + timedelta(hours=1)
         origins = []
         for home in (self.home, self.fresh):
@@ -631,8 +605,6 @@ class ZipImport(ExportCase):
         self.assertEqual(caught.exception.code, "E_BAD_IMPORT", "a dry run checks every hash too")
 
     def test_a_dry_run_names_the_files_that_are_not_etta_s_own_kind(self):
-        # C169: an export may carry any file, a hidden settings file or a CLAUDE.md among them,
-        # and the dry run gave only their number ("other_files": 1 inside `carried`).
         report = transfer.import_bundle(self.fresh, self.zip_path)
         self.assertEqual(report["other_files"], {"paths": ["notes/caf\u00e9 ideas.txt"], "more": 0})
         self.assertEqual(report["carried"]["other_files"], 1, "the count is where it was")
@@ -664,7 +636,6 @@ class ZipImport(ExportCase):
         self.assertIs(report["can_apply"], True, "carrying every file is the design: it is said, not refused")
 
     def test_a_home_where_the_learner_has_asked_for_something_takes_no_import(self):
-        # C452. Failed before the fix: each was replaced by the export's, with no word of it.
         said = os.path.join(self.tmp, "said.txt")
         write_bytes(said, b"Asks for diagrams")
         for number, words in enumerate((["note", "--file", said], ["note", "--preference", "--file", said],
@@ -787,9 +758,7 @@ class ZipImport(ExportCase):
 # --- a JSON export is not read ------------------------------------------------------------------------
 
 class JsonExportsAreRefused(ExportCase):
-    """C165: until 1.15 the one-file JSON exports of versions 2 and 3, written while Etta was
-    being developed and by no published version, still imported. The owner starts clean:
-    nothing but a zip is read now, and such a file is refused whole, with nothing written."""
+    """The one-file JSON exports of versions 2 and 3, written only while Etta was being developed."""
 
     def setUp(self):
         super().setUp()
@@ -813,9 +782,6 @@ class JsonExportsAreRefused(ExportCase):
         self.assertEqual(snapshot(fresh), before)
 
     def test_a_refused_file_leaves_the_fresh_folder_ready_for_the_zip(self):
-        # C007 was shown on a JSON import: the fresh folder keeps the name it gave itself.
-        # After the refusal it still has it, nothing has been learned there, and the same
-        # learner's zip imports.
         fresh = self.fresh_home()
         with self.assertRaises(EttaError):
             transfer.import_bundle(fresh, self.json_path, apply=True, now=LATER + timedelta(hours=1))
@@ -845,8 +811,8 @@ class JsonExportsAreRefused(ExportCase):
         self.assertEqual(caught.exception.code, "E_BAD_IMPORT")
 
     def test_a_json_export_is_refused_as_no_export_in_a_linked_folder_too(self):
-        # The file is refused for what it is, before the folder is asked whether it could
-        # take an import (a linked folder takes none: E_HOME_NOT_EMPTY for a zip).
+        # The file is refused for what it is, before the folder is asked: a linked folder refuses even a zip,
+        # with E_HOME_NOT_EMPTY.
         fresh = self.fresh_home()
         write_bytes(os.path.join(fresh, ".etta-sync", "link.json"), b"{}")
         with self.assertRaises(EttaError) as caught:
@@ -1043,8 +1009,7 @@ class ZipRefusals(ExportCase):
         self.refused(self.remake(newer_data), code="E_NEWER_SCHEMA")
 
     def test_an_export_in_an_older_data_format_is_refused_whole(self):
-        # C375: an export made by a version that wrote an earlier data format (every version
-        # before 1.15 wrote format 1) is not read in part or converted. The dry run says so.
+        # Every version before 1.15 wrote data format 1.
         def older_data(manifest, members):
             for member in members:
                 if member[0] in ("state.json", "state.json.bak"):
@@ -1072,8 +1037,8 @@ class ZipRefusals(ExportCase):
 
     @staticmethod
     def with_state(change):
-        """What `remake` takes to give an export whose state `change` has altered, with the
-        checksum, the size and the hash put right: only the value is wrong."""
+        """What `remake` takes to give an export whose state `change` has altered, with the checksum, the
+        size and the hash put right."""
         def remade(manifest, members):
             for member in members:
                 if member[0] in ("state.json", "state.json.bak"):
@@ -1087,9 +1052,7 @@ class ZipRefusals(ExportCase):
         return remade
 
     def test_an_export_whose_state_holds_the_wrong_kind_of_value_is_refused_in_the_dry_run(self):
-        # C346, as reproduced: each of these imported cleanly (valid hashes, a matching
-        # checksum) and the record then failed to open, or the import stopped part-way and
-        # left the folder refusing every command.
+        # The hashes and the checksum match, so only the kinds of the values are wrong.
         with_state = self.with_state
         for change, field in (
                 (lambda state: state["settings"].update(daily_goal_minutes="twenty"), "settings.daily_goal_minutes"),
@@ -1100,9 +1063,8 @@ class ZipRefusals(ExportCase):
             error = self.refused(self.remake(with_state(change)), words=field)
             self.assertIn("wrong kind of value", error.message)
             self.assertIn("Nothing was changed", error.fix)
-        # A field the engine does not know is no reason to turn a learner's export away, and
-        # neither is a wrong value that stops no command (a date that does not read is taken
-        # as no date): the export may be the learner's only copy. doctor reports the second.
+        # A field the engine does not know, or a wrong value that stops no command (a bad date is taken as no
+        # date), is no reason to refuse an export: it may be the learner's only copy.
         for change in (lambda state: state["settings"].update(theme="dark"),
                        lambda state: next(iter(state["concepts"].values())).update(due="soon")):
             self.assertIs(transfer.import_bundle(self.fresh, self.remake(with_state(change)), apply=False,
@@ -1113,12 +1075,8 @@ class ZipRefusals(ExportCase):
         self.assertEqual(store.wrong_kinds(store.load(self.fresh), breaking=True), [])
 
     def test_a_wrong_kind_that_stops_a_command_is_refused_in_a_field_that_may_hold_nothing_too(self):
-        # Review of C346: only the fields that may never hold nothing were asked about, so
-        # each of these still imported cleanly, and then a command stopped with E_INTERNAL
-        # on the record: `open` and `status` (the study time, the notes, the requests, the
-        # placement's total), `progress` (the target), the brief of the concept (its quiz
-        # ids, its last quiz or test-out, what worked) or the recording of a quiz (the
-        # modules and subjects completed).
+        # Each of these fields may hold nothing, but a wrong kind of value there stops some command with
+        # E_INTERNAL.
         def row(**fields):
             return lambda state: next(iter(state["concepts"].values())).update(fields)
         for change, field in (
@@ -1138,9 +1096,7 @@ class ZipRefusals(ExportCase):
                 (row(explain="a picture"), ".explain")):
             error = self.refused(self.remake(self.with_state(change)), words=field)
             self.assertIn("wrong kind of value", error.message)
-        # Nothing in such a field is not a wrong value, and an entry of the wrong kind in one
-        # of these lists stops no command (the engine passes over it): neither turns an
-        # export away.
+        # None is not a wrong value there, and the engine passes over a list entry of the wrong kind.
         for change in (lambda state: state["learner"].update(notes=None, target=None),
                        lambda state: state.update(requests=None),
                        lambda state: state["onboarding"].update(placement={"total": None}),
@@ -1158,7 +1114,7 @@ class SizeWarning(ExportCase):
 
     def test_the_warning_starts_just_above_the_limit(self):
         self.study(1)
-        self.export()               # the first export makes the exports folder, which the next ones name
+        self.export()               # makes the exports folder, which the next exports name
         out, _ = self.export()
         with mock.patch.object(C, "EXPORT_WARN_BYTES", out["bytes"]):
             same, _ = self.export()

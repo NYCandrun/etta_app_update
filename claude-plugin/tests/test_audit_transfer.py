@@ -1,19 +1,4 @@
-"""Faults an outside audit found in the export and the import, each with the test that pins its fix.
-
-What is promised:
-  - A folder whose state had to be recovered still gives an export that imports: the export
-    carries the recovered state as state.json and says so. Nothing in the folder is changed.
-  - Every export is checked the way an import checks it before it is written. One that would
-    be refused is not written, and an earlier export of the same name is left as it was.
-  - The applied import report counts the record as it loads, not the exported state.json.
-  - An import never overwrites a file of the learner's own that differs, and the dry run says
-    when a quiz in progress would be discarded.
-  - The export counts a missing quiz record whichever field of a concept row names it, and a
-    missing placement quiz record, which no row names.
-  - What an import would refuse is left out of the export, named, and makes it incomplete: a
-    file or folder whose name holds a backslash or is not valid UTF-8 text, a file larger than
-    an import takes, and files beyond what an import takes in all.
-"""
+"""Exports of recovered, damaged and incomplete folders, and what an import reports and leaves alone."""
 
 import hashlib
 import io
@@ -44,11 +29,7 @@ POSIX = os.sep == "/"       # a backslash or a colon can be part of a file name 
 
 
 def whole_record(quiz_id, kind="standard"):
-    """The least a quiz record's file may hold and still be read as that quiz's record
-    (store.quiz_record_fault), for a test that only needs a record to be there.
-
-    C418: the tests that use this once stored a record of two fields ("quiz_id" and
-    "kind"). Such a file is damage now, and an export of its folder is not complete."""
+    """The least a quiz record's file may hold and still be read as one (store.quiz_record_fault)."""
     return {"quiz_id": quiz_id, "kind": kind, "title": "A quiz", "date": "2026-12-16", "questions": [],
             "results": [], "score": {"correct": 0, "total": 0, "percent": 0}, "passed": False, "review": []}
 
@@ -58,14 +39,14 @@ def sha256(data):
 
 
 def empty(path):
-    """Leave a file with nothing in it, as a cut-short write or a failed download does."""
+    """Leave a file with nothing in it, as a cut-short write does."""
     with open(path, "wb"):
         pass
 
 
 def rewritten(zip_path, out_path, replace):
     """A copy of an export zip with some members' bytes replaced ({name: bytes}) and its list of
-    contents brought in line, so that it still passes the import's check."""
+    contents brought in line."""
     with zipfile.ZipFile(zip_path) as archive:
         names = archive.namelist()
         manifest = json.loads(archive.read(names[0]).decode("utf-8"))
@@ -79,16 +60,14 @@ def rewritten(zip_path, out_path, replace):
     return out_path
 
 
-# --- a recovered folder, and the check before an export is written (S1, S7) ---------------------------
+# --- a recovered folder, and the check before an export is written ------------------------------------
 
 class ThroughTheCommandLine(CliCase):
-    """The export and the import run as the tutor runs them."""
 
     def placement(self):
         """A recorded placement quiz, the first two probes right. Returns the record reply."""
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         answers = answers_for(quiz, wrong=("q3", "q4", "q5", "q6"))
@@ -152,7 +131,6 @@ class ThroughTheCommandLine(CliCase):
         self.init()
         probes = self.etta("placement", "probes")["probes"]
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "--kind", "placement", "--file", self.write("placement.json", quiz), now=at(1))
         self.etta("quiz", "discard", now=at(2))
@@ -243,7 +221,7 @@ class CheckedBeforeWritten(ExportCase):
             empty(self.path(name))
         before = snapshot(self.home)
         with self.assertRaises(EttaError) as caught:
-            # Every file as it is on disk: the zip would hold no state an import can read.
+            # verbatim: every file as it is on disk, so the zip would hold no state an import can read.
             transfer.export_zip(self.home, good["path"], now=EXPORTED, verbatim=True)
         self.assertEqual(caught.exception.code, "E_BAD_EXPORT")
         self.assertIn("state.json is missing or damaged", caught.exception.message)
@@ -301,7 +279,7 @@ class CheckedBeforeWritten(ExportCase):
         self.assertEqual(len(checked["state"]["concepts"]), 5)
 
 
-# --- what the import reports and what it leaves alone (S1, S2) ---------------------------------------
+# --- what the import reports and what it leaves alone --------------------------------------------------
 
 class ImportReport(ExportCase):
 
@@ -310,8 +288,7 @@ class ImportReport(ExportCase):
         _, zip_path = self.export()
         behind = json.loads(read_bytes(self.path("state.json.bak")).decode("utf-8"))
         self.assertEqual(len(behind["concepts"]), 4, "the copy is one change behind")
-        # An export as an earlier version wrote it from a folder whose last save was cut short:
-        # its state.json lacks the last change, which its history holds.
+        # Made from a folder whose last save was cut short: its history holds a change its state.json lacks.
         stale = rewritten(zip_path, os.path.join(self.tmp, "stale.zip"),
                           {"state.json": read_bytes(self.path("state.json.bak"))})
         fresh = self.fresh_home()
@@ -356,8 +333,7 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertIn("charts/slope.svg (and 1 more)", dry["blocked"])
 
     def test_the_same_file_and_the_views_are_no_obstacle(self):
-        # A file that is already the export's (an import that stopped part-way and is run again),
-        # and the two views, which the engine draws again, do not block.
+        # The first is already the export's, as when a stopped import is run again. The engine draws the views again.
         store.write_text(self.fresh, "lessons/physics/kinematics.md", "# Kinematics\n")
         store.write_text(self.fresh, "dashboard.html", "<html>the new folder's own</html>")
         store.write_text(self.fresh, "PROGRESS.md", "# Nothing yet\n")
@@ -369,9 +345,6 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertEqual(read_bytes(os.path.join(self.fresh, "lessons", "mine.md")), b"# Only here\n")
 
     def test_a_json_export_overwrites_nothing_because_it_is_not_read(self):
-        # C165: until 1.15 a one-file JSON export was imported, and held to the same rule (a
-        # differing file of the learner's blocks it). It is no longer read at all: whatever
-        # files it names, the folder is left as it was, with or without a file in the way.
         json_path = os.path.join(self.tmp, "etta-export-2026-12-20.json")
         with open(json_path, "w", encoding="utf-8") as handle:
             handle.write(json_export(store.load(self.home),
@@ -405,8 +378,7 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
                          "the exported record's own quiz in progress took its place")
 
     def test_the_learners_own_files_under_archive_and_pending_are_kept(self):
-        # C059: only the engine's own two files there (archive/history.jsonl and pending/quiz.json)
-        # are the record's. Anything else under those names is the learner's, at any depth.
+        # Only archive/history.jsonl and pending/quiz.json are the record's.
         own = {"Archive/2019/taxes.txt": b"2019\n", "archive/deep/a/b/c.txt": b"deep\n",
                "Pending/invoice.txt": b"invoice\n", "pending/todo.txt": b"to do\n"}
         for rel, data in own.items():
@@ -425,7 +397,6 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
                          read_bytes(self.path("archive", "history.jsonl")))
 
     def test_a_file_of_the_learners_own_under_archive_that_differs_blocks_the_import(self):
-        # C059: such a file is one of the learner's, so it is never overwritten either.
         write_bytes(self.path("archive", "old-notes.txt"), b"from the other computer\n")
         _, zip_path = self.export()
         write_bytes(os.path.join(self.fresh, "archive", "old-notes.txt"), b"my own\n")
@@ -445,7 +416,7 @@ class NothingOfTheLearnersIsOverwritten(ExportCase):
         self.assertIn("its file is damaged", damaged["say"])
 
 
-# --- which quiz records the folder should hold (S6) ------------------------------------------------------
+# --- which quiz records the folder should hold ----------------------------------------------------------
 
 class MissingQuizRecords(ExportCase):
 
@@ -462,8 +433,7 @@ class MissingQuizRecords(ExportCase):
         store.set_row(state, "alg_001", dict(store.row(state, "alg_001"), last_testout=testout,
                                              quiz_ids=[testout]))
         store.commit(self.home, state, "test_setup", {}, EXPORTED - timedelta(hours=1))
-        # C346: the two entries that are not quiz ids were once saved with the rest. A save
-        # now refuses them, so they are written into the file by hand, as damage would be.
+        # A save refuses the two entries that are not quiz ids, so they are written into the file by hand.
         path = os.path.join(self.home, "state.json")
         with open(path, encoding="utf-8") as handle:
             held = json.load(handle)
@@ -494,8 +464,6 @@ class MissingQuizRecords(ExportCase):
                 ("placement", {"skipped": False}))):
             state["xp"]["total"] += 1                     # any change, so that each event is saved
             store.commit(self.home, state, kind, payload, day + timedelta(minutes=seq))
-        # C165: asked of the two functions the export itself uses. (transfer._own_history, which
-        # gave both answers at once, served only the writer of the one-file JSON export.)
         self.assertEqual(transfer.record_check(self.home, store.load(self.home))["history"]["missing"], 0)
         self.assertEqual(transfer._recorded_quizzes(self.home), {"q-20261214-170000-placement-2"})
         out, _ = self.export()
@@ -504,7 +472,7 @@ class MissingQuizRecords(ExportCase):
         self.assertEqual(self.missing(self.export()[0]), {})
 
 
-# --- what an import would refuse stays out of the export, and is named (S7) -----------------------
+# --- what an import would refuse stays out of the export, and is named ----------------------------
 
 class WhatAnImportWouldRefuse(ExportCase):
 

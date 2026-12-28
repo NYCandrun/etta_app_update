@@ -1,23 +1,8 @@
-"""The learner's progress pages: dashboard.html and its text twin PROGRESS.md.
+"""The learner's progress pages: dashboard.html and its text twin PROGRESS.md, drawn from one `view` (_gather).
 
-Both are snapshots written into the learner's folder from the saved state and, for progress
-over time, from the history files. `progress_summary` gives the same numbers in compact form
-for the tutor to quote in chat. Nothing here changes the state or the history, or decides a
-status, a score or a schedule: session, mastery and gamify decide, and this module words and
-draws their answers.
-
-dashboard.html is one self-contained file: inline CSS and inline SVG, no script, no links,
-nothing fetched. A status is always shown as a mark or shape AND a word, never by color alone.
-Lists that grow with time are bounded, so the page stays a sensible size after years of study.
-
-What must always hold:
-  - both pages are rendered from one `view` (_gather), so they cannot disagree;
-  - text from the learner, the tutor or the curriculum goes through _e (HTML) or _m
-    (Markdown) before it enters a page;
-  - a mastery below the gate is never shown as the gate's percentage, and a mastery reads
-    the same here as in a quiz result (mastery_percent);
-  - a missing or damaged optional part of the state shows as nothing, never as an error
-    (_as_dict, _whole, _text), so a state written by an older version still renders.
+Nothing here decides a status, a score or a schedule: session, mastery and gamify do. dashboard.html is one
+self-contained file: inline CSS and SVG, no script, nothing fetched. Text from the learner, the tutor or the
+curriculum goes through _e (HTML) or _m (Markdown). A status is shown as a mark and a word, never by color alone.
 """
 
 import html
@@ -34,10 +19,10 @@ HTML_FILE = "dashboard.html"
 MARKDOWN_FILE = "PROGRESS.md"
 
 # --- what is shown -----------------------------------------------------------------
-PATTERNS_SHOWN = 8           # the rest are counted ("... and N more") and, on the page, folded away
+PATTERNS_SHOWN = 8           # the rest are counted and, on the page, folded away
 PATTERN_CONCEPTS_SHOWN = 3
-PROGRESS_WEEKS = 52         # weeks of progress over time on the page (older weeks are not drawn)
-SUMMARY_TREND_WEEKS = 5     # weeks of progress over time in progress_summary
+PROGRESS_WEEKS = 52         # weeks of progress on the page
+SUMMARY_TREND_WEEKS = 5     # weeks of progress in progress_summary
 MD_PLAN_ITEMS = 8           # PROGRESS.md stays under 150 lines, so its lists are capped
 MD_ACTIVE_CONCEPTS = 10
 MD_PROJECTS = 8
@@ -45,10 +30,10 @@ MD_WEEKS = 6
 MD_JOURNAL = 4
 MD_BADGES_EARNED = 4
 MD_BADGES_NEXT = 3
-BADGES_NEXT = 6             # locked badges listed openly on the page; the rest fold away
+BADGES_NEXT = 6             # locked badges on the page before the fold
 DAYS_IN_WEEK = 7
 
-# mark and word for each status; "placed" = counted as known by the placement check, never quizzed
+# "placed": counted as known by the placement check, never quizzed
 STATUS_MARKS = {
     "completed": ("✓", "Completed"),
     "placed": ("✓", "Placed (unverified)"),
@@ -65,7 +50,7 @@ PROJECT_MARKS = {
 KIND_WORDS = {"bridge": "Bridge", "capstone": "Capstone"}
 PLAN_KIND_WORDS = {"review": "Review", "relearn": "Relearn", "check": "Check",
                    "continue": "Continue", "new": "New", "testout": "Test-out"}
-# How the plan sentence counts each kind of queue item: (one, more than one), in this order.
+# (one, more than one) for each kind, in the order the plan sentence names them
 PLAN_COUNT_WORDS = (("review", ("review", "reviews")), ("check", ("check", "checks")),
                     ("new", ("new concept", "new concepts")),
                     ("continue", ("lesson to finish", "lessons to finish")),
@@ -83,7 +68,7 @@ QUIZ_TITLES = {"placement": "Placement check", "mixed": "Mixed review sheet",
 JOURNAL_RESULTS = {"pass": ("✓", "Pass"), "revise": ("↻", "Revise")}
 REVIEW_DUE = "review due"
 PLACED_NOT_CHECKED = "placed, not yet checked"
-NO_LEVEL = "no quizzes yet"       # a subject whose concepts are untouched, or placed and never quizzed
+NO_LEVEL = "no quizzes yet"
 NO_PATTERNS = "No mistake patterns recorded yet."
 PROJECTS_OPEN_WHEN = "a project opens when the concepts it draws on are completed"
 STARTING_POINT = "nothing earlier: a starting point"
@@ -102,7 +87,7 @@ COLUMN_CORNER = 4
 TREND_W, TREND_H = 640, 220
 TREND_LEFT, TREND_RIGHT, TREND_TOP, TREND_BOTTOM = 40, 44, 18, 34
 TREND_TICKS = 4
-TREND_LABEL_GAP = 40        # least room between two month labels on the time axis
+TREND_LABEL_GAP = 40        # least room between two month labels
 SPARK_W, SPARK_H, SPARK_PAD = 104, 28, 4
 
 # --- the subject map --------------------------------------------------------------------
@@ -110,20 +95,16 @@ MAP_MIN_W = 640
 MAP_NODE_W, MAP_NODE_H = 144, 64
 MAP_GAP_X, MAP_GAP_Y = 14, 34
 MAP_SIDE, MAP_TOP = 16, 8
-MAP_NAME_CHARS = 21         # characters per line of a subject name inside its box
+MAP_NAME_CHARS = 21
 MAP_NAME_LINES = 2
 MAP_PORT_STEP = 16          # spacing of arrow ends along a box edge
 MAP_LANE_MARGIN = 10        # room kept between a detouring arrow and a box
 MAP_ARROW = 7               # arrowhead length
 
-# Every table is written between these two, so that one too wide for a phone scrolls sideways
-# inside its own box (.tablewrap) and the page does not.
+# A table too wide for a phone scrolls inside its own box, and the page does not.
 TABLE_OPEN = '<div class="tablewrap"><table>'
 TABLE_CLOSE = "</table></div>"
 
-# Colors: one accent for every bar, meter and line (blue, checked for both themes),
-# a paler step of the same blue for the unfilled track, gray inks for text, and a
-# mid gray for the subject map's arrows. Print uses the light values on white.
 CSS = """
 :root{color-scheme:light dark;--page:#f9f9f9;--surface:#ffffff;--ink:#191919;--ink2:#666666;
 --line:rgba(11,11,11,.10);--axis:#c2c2c2;--accent:#257de0;--track:#cce3fd;--good:#006c10;--edge:#8a8a8a}
@@ -225,8 +206,7 @@ body{font-size:11pt}.page{max-width:none;padding:0}
 # =============================================================================
 
 def progress_summary(state, cur, today, home=None):
-    """Compact progress numbers for chat. With `home`, also "weekly": the last
-    SUMMARY_TREND_WEEKS weeks of progress over time."""
+    """Compact progress numbers for chat. "weekly", from the history, is added when `home` is given."""
     today = _as_date(today)
     statuses = session.statuses(state, cur, today)
     out = _summary(state, cur, today, statuses)
@@ -240,8 +220,7 @@ def progress_summary(state, cur, today, home=None):
 
 
 def generate(home, state, cur, today, now=None):
-    """Write dashboard.html and PROGRESS.md into the learner's folder. `now` (default: the clock)
-    only tells whether a quiz in progress has expired."""
+    """Write both pages into the learner's folder. `now` only tells whether a quiz in progress has expired."""
     view = _gather(home, state, cur, _as_date(today), now or clock.now())
     paths = [store.write_text(home, HTML_FILE, render_html(view)),
              store.write_text(home, MARKDOWN_FILE, render_markdown(view))]
@@ -249,9 +228,8 @@ def generate(home, state, cur, today, now=None):
 
 
 def mastery_percent(value):
-    """A mastery score as a whole-number percentage, rounded half up as mastery.percent_shown
-    does it. A score under the gate never shows as the gate's percentage or more (79.96% is shown
-    as 79%, not 80%), so the number never claims a completion the engine has not granted."""
+    """A mastery score as a whole-number percentage, rounded half up, except that a score under the gate never
+    shows as the gate's percentage (79.96% is shown as 79%)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     held = mastery_calc.round_mastery(max(0.0, min(1.0, float(value))))
@@ -259,8 +237,7 @@ def mastery_percent(value):
 
 
 def concept_label(info, row=None):
-    """(mark, words) for one concept's status, e.g. ("✓", "Completed · 85%"). `info` is
-    session.status(); `row` the learner's row for the concept."""
+    """(mark, words) for one concept's status, e.g. ("✓", "Completed · 85%"). `info` is session.status()."""
     placed = info["status"] == "completed" and info.get("unverified")
     mark, word = STATUS_MARKS["placed" if placed else info["status"]]
     row = row if isinstance(row, dict) else {}
@@ -270,14 +247,9 @@ def concept_label(info, row=None):
 
 
 def progress_series(home, state, cur, today, weeks=PROGRESS_WEEKS):
-    """Progress over time, week by week (weeks start on Monday), rebuilt from the history.
-
-    For each of the last `weeks` weeks (fewer when the history is shorter), as it
-    stood at the end of that week (this week: today, from the saved state):
-      completed - concepts quizzed with mastery at or above the gate
-                  (placed concepts count once a quiz has checked them);
-      mastery   - the average mastery of the concepts started (quizzed at least once),
-                  or None when nothing had been started."""
+    """Progress at the end of each of the last `weeks` weeks (from Monday; fewer when the history is shorter).
+    "completed" counts the concepts quizzed with mastery at or above the gate. "mastery" is the average over the
+    concepts quizzed at least once, or None when there were none. "domains" holds both for each subject."""
     today = _as_date(today)
     this_week = _monday(today)
     domain_of = {cid: cur.domain(cid) for cid in cur.ids()}
@@ -297,7 +269,7 @@ def progress_series(home, state, cur, today, weeks=PROGRESS_WEEKS):
         _apply_rows(rows, event)
     if current is not None and current < this_week:
         snapshots.append((current, _week_totals(rows, domain_of, names)))
-    # This week is read from the saved state, so the last point always matches the rest of the page.
+    # This week is read from the saved state, so that the last point matches the rest of the page.
     now_rows = {}
     for cid, row in _as_dict(state.get("concepts")).items():
         if isinstance(row, dict):
@@ -355,9 +327,7 @@ def _summary(state, cur, today, statuses):
 
 
 def _target(state, cur, today, statuses):
-    """Progress along the path to the learner's target domain (or the whole curriculum).
-
-    session.path says which concepts are on it, for this and for session.pace."""
+    """Progress along the path to the learner's target domain (or the whole curriculum)."""
     domain = _as_dict(state.get("learner")).get("target")
     names = _domain_names(cur)
     route = _as_dict(state.get("settings")).get("route") or C.ROUTE_DEFAULT
@@ -394,11 +364,8 @@ def _path_sentence(target):
 
 
 def _projection(state, ids, statuses, completed, today):
-    """(finish date or None, an honest sentence about it).
-
-    Pace is the number of path concepts completed in the last C.PACE_WINDOW_DAYS days, without the placed
-    ones that a check only confirmed. A concept whose row has no `completed_on` date counts only when it was
-    also started inside the window, so the projection errs on the late side rather than the early one."""
+    """(finish date or None, a sentence about it), from the path concepts completed in the last C.PACE_WINDOW_DAYS
+    days. One without a `completed_on` date counts only when it was also started in them, so the date errs late."""
     remaining = len(ids) - completed
     if remaining <= 0:
         return None, "Every concept on this path is completed."
@@ -441,10 +408,8 @@ def _first_worked(row):
 
 
 def _pattern_tally(state, cur):
-    """{"ranked": every mistake pattern still live, most frequent first, then most recently
-    seen; "mistakes": every recorded mistake, repeats counted}. A mistake its concept's
-    later quizzes have settled (session.mistake_settled) is counted but is not a pattern
-    to watch."""
+    """{"ranked": the mistake patterns not settled yet, most frequent first, then most recently seen;
+    "mistakes": the number of recorded mistakes, repeats and settled ones included}."""
     tally = {}
     total = 0
     for cid, row in _as_dict(state.get("concepts")).items():
@@ -485,7 +450,7 @@ def _pattern_tally(state, cur):
 
 
 def _gather(home, state, cur, today, now):
-    """Everything both pages show, worked out once."""
+    """Everything both pages show."""
     statuses = session.statuses(state, cur, today)
     concepts = _as_dict(state.get("concepts"))
     names = _domain_names(cur)
@@ -536,8 +501,7 @@ def _gather(home, state, cur, today, now):
 
 
 def _plan(plan, cur):
-    """session.build()'s plan, with a title, subject, kind and number of minutes filled in for a
-    queue item that lacks one, so that the pages do not fail on it."""
+    """session.build()'s plan, with whatever a queue item lacks filled in."""
     queue = []
     for item in plan.get("queue") or []:
         if not isinstance(item, dict):
@@ -558,7 +522,6 @@ def _plan(plan, cur):
 
 
 def _subject_status(ids, statuses):
-    """"in_progress" as soon as anything is begun or credited."""
     found = [statuses[cid]["status"] for cid in ids]
     if found and all(name == "completed" for name in found):
         return "completed"
@@ -580,11 +543,7 @@ def _resume(home, state, cur, today, now):
 
 
 def _pending_quiz(home, state, now):
-    """The quiz in progress in the shape session.resume() reads, or None. A quiz that is already
-    recorded (a stray copy) gives None: nothing of it is left to pick up.
-
-    Only a refusal the engine words itself, or a file that cannot be opened, is taken as "no
-    quiz"; any other exception is a fault in the code and is left to show."""
+    """The quiz in progress in the shape session.resume() reads, or None."""
     from . import quizflow
     try:
         live = quizflow.status(home, state, now)
@@ -606,8 +565,8 @@ def _pending_quiz(home, state, now):
 
 
 def _badges(state):
-    """gamify.badges(state) as the pages show it. "earned" is the date, None while the badge is
-    locked, or "" when the state says earned without a date that can be read."""
+    """gamify.badges(state) as the pages show it. "earned" is the date, None while the badge is locked, or ""
+    when it was earned on an unknown date."""
     from . import gamify
     out = []
     for badge in gamify.badges(state):
@@ -645,7 +604,6 @@ def _journal(state, cur):
 
 
 def _submission_result(status, score):
-    """By the entry's stored status when it has one, else by its score."""
     if isinstance(status, str) and status.strip().lower() in ("passed", "pass"):
         return "pass"
     if isinstance(status, str) and status.strip():
@@ -656,7 +614,7 @@ def _submission_result(status, score):
 # --- progress over time, from the history ---------------------------------------------
 
 def _apply_rows(rows, event):
-    """Fold one history event into {concept id: (attempts, mastery)}. A patch carries each changed
+    """Fold one history event into `rows`, {concept id: (attempts, mastery)}. A patch carries each changed
     concept's whole row (null when removed); an event marked "full" carries every row."""
     patch = event.get("patch")
     if not isinstance(patch, dict):
@@ -686,7 +644,7 @@ def _week_totals(rows, domain_of, names):
     for cid, (attempts, mastery) in rows.items():
         domain = domain_of.get(cid)
         if domain not in totals or attempts <= 0:
-            continue   # an id this curriculum does not know, or a concept not started
+            continue
         entry = totals[domain]
         entry[2] += 1
         entry[1] += mastery
@@ -734,7 +692,6 @@ def _html_header(view):
 
 
 def _html_resume(view):
-    """Before onboarding is complete, and with nothing half-finished, there is no card."""
     item = view["resume"]
     if item is None:
         if not view["onboarded"]:
@@ -783,7 +740,7 @@ def _html_tiles(view):
 
 
 def _xp_today(game):
-    """(XP today, 7-day average), or None when gamify.summary() does not report them."""
+    """(XP today, 7-day average), or None."""
     today, average = game.get("xp_today"), game.get("xp_7day_average")
     if not _is_number(today) or not _is_number(average):
         return None
@@ -804,8 +761,7 @@ def _xp_comparison(today, average):
 
 
 def _tile(label, value, note, bar="", about=False):
-    """One figure at the top of the page. `note` and `bar` are HTML already. `about` marks an
-    estimate: the figure is preceded by a small "about"."""
+    """`note` and `bar` are HTML already. `about` marks an estimate."""
     shown = ('<span class="about">about</span> ' if about else "") + _e(value)
     return ('<div class="tile"><p class="label">%s</p><p class="value">%s</p>%s<p class="note">%s</p></div>'
             % (_e(label), shown, bar, note))
@@ -840,7 +796,7 @@ def _plan_why(item, view):
     why = _text(item.get("why"))
     if item.get("kind") == "check" and item.get("for") in view["titles"]:
         before = "a quick check before %s" % view["titles"][item["for"]]
-        if before not in why:   # the engine's own `why` usually says it already
+        if before not in why:
             why = "; ".join(part for part in (why, before) if part)
     return why
 
@@ -855,8 +811,7 @@ def _plan_sentence(plan):
         if plan.get("next_due"):
             text += " Next review: %s." % _long_date(clock.parse_date(plan["next_due"]))
         return text
-    # The plan's own n_review counts a check with the reviews. The page counts checks on their
-    # own, since a check is a measurement, and a lesson already begun, since it is not new.
+    # Counted here because the plan's own n_review counts a check with the reviews.
     kinds = {}
     for item in plan["queue"]:
         kind = item.get("kind") if isinstance(item, dict) else None
@@ -890,7 +845,6 @@ def _plan_notes(plan):
     notes = []
     over = _whole(plan.get("over_goal_by"))
     if over > 0 and plan["queue"]:
-        # At the end of a sitting most of the excess is time already spent, not the plan's size.
         studied = _whole(plan.get("minutes_today"))
         lead = "With the %s already studied today, that" % _count(studied, "minute") if studied else "That"
         reason = "" if over <= studied else ", " + _over_goal_reason(plan["queue"])
@@ -963,9 +917,8 @@ def _html_subjects(view):
 
 
 def _map_layout(domains):
-    """Where each subject's box goes, the canvas size, each subject's layer and what it builds on.
-    A subject sits one layer below the deepest subject it builds on; inside a layer, subjects are
-    ordered by where their prerequisites sit, then by curriculum order, and centered."""
+    """(each subject's box corner, width, height, each subject's layer, what each builds on). A subject sits one
+    layer below the deepest subject it builds on; a layer is ordered by where the prerequisites sit."""
     order = [d["domain"] for d in domains]
     prereqs = {d["domain"]: [p for p in d["builds_on"] if p in order and p != d["domain"]] for d in domains}
     layer = {}
@@ -1006,13 +959,8 @@ def _map_layout(domains):
 
 
 def _direct_steps(prereqs, layer):
-    """{subject: the subjects an arrow is drawn from}: `prereqs` without each subject that another
-    of the listed ones already builds on, at any number of steps.
-
-    The curriculum lists everything a subject builds on (Calculus lists Algebra, Trigonometry and
-    Pre-Calculus), and one arrow for each would make the map a tangle; the arrow from Pre-Calculus
-    alone says the same. Only steps to a higher row are followed, so subjects that list one
-    another (faulty data) cannot loop here."""
+    """{subject: the subjects an arrow is drawn from}: `prereqs` without each subject that another of the listed
+    ones already builds on. Only steps to a higher row are followed, so a cycle in the data cannot loop here."""
     above = {}
 
     def reach(name):
@@ -1030,8 +978,8 @@ def _direct_steps(prereqs, layer):
 
 
 def _map_edges(place, width, layer, prereqs):
-    """The arrows, each with "x0" and "x1" (where it leaves one box and enters the other) and
-    "lane" (the x where it passes the layers between, None for boxes in neighboring layers)."""
+    """The arrows, each with "x0" and "x1" (where it leaves one box and enters the other) and "lane" (the x where
+    it passes the layers between, None for boxes in neighboring layers)."""
     center = {name: x + MAP_NODE_W / 2.0 for name, (x, _) in place.items()}
     by_layer = {}
     for name, number in layer.items():
@@ -1044,7 +992,7 @@ def _map_edges(place, width, layer, prereqs):
                 lane = _free_lane(center[source], center[target], width, place,
                                   [by_layer.get(n, []) for n in range(layer[source] + 1, layer[target])])
             edges.append({"from": source, "to": target, "lane": lane})
-    # Spread the arrow ends along each edge of a box, in the order they leave or arrive.
+    # Spread the arrow ends along the box edges.
     outgoing, incoming = {}, {}
     for edge in edges:
         leave_toward = edge["lane"] if edge["lane"] is not None else center[edge["to"]]
@@ -1061,8 +1009,8 @@ def _map_edges(place, width, layer, prereqs):
 
 
 def _free_lane(x0, x1, width, place, layers_between):
-    """An x where an arrow can pass down through the layers between two subjects without crossing a
-    box: the free one nearest the middle of the two, or the left margin when no x is free."""
+    """The x nearest the middle of two subjects where an arrow can pass the layers between them without crossing
+    a box, or the left margin when there is none."""
     free = [(MAP_SIDE / 2.0, width - MAP_SIDE / 2.0)]
     for names in layers_between:
         for name in names:
@@ -1108,15 +1056,14 @@ def _map_svg(view):
 
 def _map_edge(edge, place):
     x0, x1 = edge["x0"], edge["x1"]
-    y0 = place[edge["from"]][1] + MAP_NODE_H      # bottom of the box it leaves
-    y1 = place[edge["to"]][1]                     # top of the box it enters
-    tip = y1 - MAP_ARROW                          # where the line stops and the head begins
+    y0 = place[edge["from"]][1] + MAP_NODE_H
+    y1 = place[edge["to"]][1]
+    tip = y1 - MAP_ARROW        # where the line stops and the head begins
     if edge["lane"] is None:
         bend = (y0 + tip) / 2.0
         path = "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" % (x0, y0, x0, bend, x1, bend, x1, tip)
     else:
-        # Out into the gap below its own layer, sideways to a free lane, straight down
-        # past the layers in between, then in to the target from the gap above it.
+        # Sideways to the lane in the gap below its own layer, straight down, then in to the target.
         lane = edge["lane"]
         down, up = y0 + MAP_GAP_Y, y1 - MAP_GAP_Y
         bend_out, bend_in = (y0 + down) / 2.0, (up + tip) / 2.0
@@ -1259,7 +1206,6 @@ def _trend_svg(series):
 
 
 def _spark_svg(levels, weeks, name):
-    """A tiny line of average mastery with the gate dashed across it; "" when nothing was started."""
     marked = [(i, v) for i, v in enumerate(levels) if v is not None]
     if not marked:
         return ""
@@ -1300,7 +1246,7 @@ def _spark_svg(levels, weeks, name):
 
 
 def _nice_ticks(top):
-    """0 and about TREND_TICKS round steps up to at least `top` (whole numbers, at least 1 apart)."""
+    """0 and about TREND_TICKS round whole-number steps, up to at least `top`."""
     top = max(1, top)
     raw = top / float(TREND_TICKS)
     magnitude = 10 ** int(math.floor(math.log10(raw))) if raw >= 1 else 1
@@ -1337,7 +1283,6 @@ def _html_forecast(view):
 
 
 def _forecast_svg(days):
-    """A column per day, each labeled with its count, so no value axis is needed."""
     band = (CHART_W - 2 * CHART_SIDE) / float(len(days))
     width = min(COLUMN_MAX_WIDTH, band * 0.6)
     base = CHART_H - CHART_BOTTOM
@@ -1427,7 +1372,7 @@ def _html_locked_badge(badge):
 
 
 def _earned_badges(badges):
-    """The earned badges, newest first (one earned on an unknown date sorts last)."""
+    """Newest first; one earned on an unknown date sorts last."""
     earned = [b for b in badges if b["earned"] is not None]
     earned.sort(key=lambda b: b["earned"], reverse=True)
     return earned
@@ -1527,7 +1472,6 @@ def _html_concept(concept):
 # =============================================================================
 
 def render_markdown(view):
-    """The same snapshot as plain text, short enough to read in one go."""
     learner = view["learner"]
     name = _text(learner.get("name"))
     dated = "_Snapshot of %s._" % _long_date(view["today"])
@@ -1731,14 +1675,13 @@ def _md_projects(view):
 # =============================================================================
 
 def _e(text):
-    """Escape text for HTML, both between tags and inside attribute values."""
+    """Escape text for HTML, attribute values included."""
     return html.escape(str(text), quote=True)
 
 
 def _m(text):
-    """One line of text made safe for Markdown: no raw HTML, no table breaks, and no emphasis,
-    code or link read into a formula (2*x*y, [a,b]). An underscore is left alone: inside a word
-    (alg_003, v_0) it is not emphasis, and the raw file stays readable."""
+    """One line of text made safe for Markdown. An underscore is left alone: inside a word (alg_003) it is not
+    emphasis."""
     line = " ".join(str(text).split())
     line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     for mark in ("\\", "*", "`", "[", "|"):   # the backslash first, so the ones added here stay single
@@ -1763,7 +1706,7 @@ def _whole(value):
 
 
 def _percent(part, whole):
-    """Whole-number percentage, rounded half up and never above 100."""
+    """Whole-number percentage, rounded half up."""
     if not whole or whole <= 0:
         return 0
     return int(max(0, min(100, math.floor(100.0 * part / whole + 0.5))))
@@ -1797,12 +1740,10 @@ def _times(n):
 
 
 def _long_date(d):
-    """A date as "December 22, 2026"."""
     return "%s %d, %d" % (MONTHS[d.month - 1], d.day, d.year)
 
 
 def _short_date(date_text, with_year=False):
-    """A date string as "Dec 22" ("Dec 22, 2026" with the year); text that is no date is returned as it is."""
     d = clock.parse_date(date_text)
     if d is None:
         return str(date_text)
@@ -1815,13 +1756,11 @@ def _journal_date(entry):
 
 
 def _date_text(value):
-    """"YYYY-MM-DD" for a value that reads as a date, else ""."""
     parsed = clock.parse_date(value) if isinstance(value, str) else None
     return parsed.isoformat() if parsed else ""
 
 
 def _day_label(date_text, offset):
-    """"Today" for the first forecast day, else "Tue, Dec 22"."""
     if offset == 0:
         return "Today"
     d = clock.parse_date(date_text)

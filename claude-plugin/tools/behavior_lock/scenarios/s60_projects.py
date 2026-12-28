@@ -73,9 +73,8 @@ def projects(t):
         t.refused("E_BAD_RESULT", "project", "record", first, "--file", t.write(content, "result%03d.json" % (t.files + 1)))
     t.refused("E_BAD_FILE", "project", "record", first, "--file", t.write("{broken", "broken.json"))
     t.refused("E_BAD_FILE", "project", "record", first, "--file", t.box.path("work", "nowhere.json"))
-    t.ok("project", "list")                                                 # nothing was recorded so far
+    t.ok("project", "list")
 
-    # A first draft that does not pass, then three more reviews the same day.
     t.ok("project", "record", first, "--file", t.write(PROJECT_DRAFT))
     t.ok("project", "list")
     t.ok("project", "record", first, "--file", t.write(dict(PROJECT_DRAFT, score=69.4, summary="Closer.")))
@@ -89,7 +88,6 @@ def projects(t):
     t.ok("badges")
     t.ok("dashboard")
 
-    # The next day: a pass that is followed by a weaker review, and a second project.
     t.day(1)
     t.ok("project", "record", first, "--file", t.write(dict(PROJECT_DRAFT, score=40, summary="A weaker rewrite.")))
     t.ok("project", "list")

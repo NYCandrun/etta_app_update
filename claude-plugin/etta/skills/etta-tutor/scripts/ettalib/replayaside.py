@@ -1,38 +1,12 @@
-"""The common point of two copies of a record, a sitting set aside for replay, and sitting files.
+"""A sitting set aside for replay (replay.py), the common point it goes on from, and sitting files.
 
-When a folder holds work the shared record lacks, and another device saved first, the folder's own work is
-set aside and later replayed on top of the newer record (replay.py). Three things live here:
-  - the common point: the newest sequence number at which the folder's history and the other record's
-    history hold the identical event line. Every event of the folder after it is work the other record may
-    lack;
-  - a set-aside copy: everything the replay needs, copied out of the folder before the newer record
-    replaces its files;
-  - the sitting file, exports/etta-sitting-<date>.zip: the same content without the old state, for a
-    learner to download when the shared record cannot take the work, and to bring back later.
+The common point is the newest sequence number at which the folder's history and the other record's hold the
+identical event line. A set-aside copy is a folder with aside.json (written last), events.jsonl (every event
+after the common point), pending-quiz.json, state.json and files/<path>; replay.py adds replay.json. A sitting
+file is the same content without state.json, as a zip.
 
-A set-aside copy holds:
-
-  aside.json          what was set aside, and from which learner (written last, so a
-                      folder without it was never finished)
-  events.jsonl        every event of the folder after the common point, in sequence order
-  pending-quiz.json   the quiz in progress, if there was one (its answer key still sealed)
-  state.json          the folder's state.json as it was, for reference
-  files/<path>        the learner's files that learner_files_since chooses, at their own paths
-                      and with their own modification times
-  replay.json         the replay's progress, added by replay.py
-
-Rules that must always hold:
-  - Nothing in the learner's folder is changed, moved or deleted: the only writes are a set-aside copy and
-    a sitting file.
-  - .etta-sync/base.json is never read to find the common point. If a save was wrongly taken as done, the
-    head's chain does not name it, so the common point falls before that save and nothing of it is lost.
-  - A set-aside copy or a sitting file is checked before it is used, and nothing is written when a check
-    fails.
-  - History lines are copied as bytes, never parsed and written again, so a line's SHA-256 (its "tip")
-    still names it.
-  - A path named by a manifest is used only once partkeys.clean_path returns it unchanged and
-    partkeys.part_key places it among the learner's own files, so a damaged or hostile manifest cannot
-    name the engine's files or a file outside the copy.
+History lines are copied as bytes, never parsed and written again, so a line's SHA-256 (its "tip") still
+names it.
 """
 
 import hashlib
@@ -51,7 +25,7 @@ from .errors import EttaError
 # --- names --------------------------------------------------------------------------------
 
 ASIDE_KIND = "sitting-aside"
-ASIDE_FORMAT = 1                  # a reader refuses a higher one
+ASIDE_FORMAT = 1
 SITTING_KIND = "sitting"
 SITTING_FORMAT = 1
 
@@ -71,12 +45,10 @@ WHY_CHANGED = "changed since the common point"
 WHY_NAMED = "named by an event set aside"
 WHY_NEW = "not in the other record"
 
-# A learner file changed up to this long before the common point's time is set aside as well: the
-# device that wrote that event may have had a clock running a little ahead of this one. A file too
-# many does no harm, because the replay copies a file only where the newer record lacks it.
+# A file changed up to this long before the common point is set aside too: the device that wrote that event may
+# have had a clock running a little ahead.
 CLOCK_ALLOWANCE_SECONDS = C.ASIDE_CLOCK_ALLOWANCE_SECONDS
 
-# With the history weeks, the carried parts that are not the learner's own files.
 _ENGINE_KEYS = (partkeys.CORE, partkeys.ARCHIVE, partkeys.VIEWS)
 _LOG_KEY_PREFIX = partkeys.LOG + "-"
 
@@ -106,7 +78,6 @@ class _Line(object):
 
     @property
     def tip(self):
-        """The SHA-256 of the line's bytes: what a head's chain names the line by."""
         return syncids.tip_hash(self.raw)
 
 
@@ -172,12 +143,8 @@ def find_common_point(home, store_home, head=None):
     """The common point as {"seq", "at", "tip", "by"} ("by" is "chain" or "history"), or None.
 
     `store_home` is a folder holding the other record; it may be None when `head`, the shared record's
-    head, is given. The head's chain of recent heads is tried first, and the two histories are compared
-    when nothing in it matches.
-
-    A sequence number counts as shared only when every line this folder holds at it is the other record's
-    line there, byte for byte: two commands that once ran at the same moment can leave two lines at one
-    number."""
+    head, is given. A number counts as shared only when every line this folder holds at it is the other
+    record's: two commands that once ran at the same moment can leave two lines at one number."""
     if store_home is None and head is None:
         raise ValueError("find_common_point needs the other record's folder, its head, or both")
     if head is not None and not isinstance(head, dict):
@@ -216,11 +183,8 @@ def find_common_point(home, store_home, head=None):
 
 
 def _before_first_difference(mine, other, found, by):
-    """The point, moved back when the two histories differ before it.
-
-    An identical line says nothing about the lines before it: two copies of one folder made by hand that
-    ran the same command in the same second write the same line after different histories. An earlier
-    point is the safe side: more is set aside, and the replay drops what the record already holds."""
+    """The point, moved back when the two histories differ before it: two copies of one folder made by hand
+    can write the same line after different histories."""
     differ = [seq for seq in mine if seq < found and seq in other and not _shared(mine, other, seq)]
     if not differ:
         return found, by
@@ -242,7 +206,7 @@ def _first_line(lines, seq):
 
 
 def _chain_points(head):
-    """[(sequence number, tip)] from the head itself and its chain, newest number first."""
+    """[(sequence number, tip)] from the head and its chain, newest number first."""
     entries = [head]
     chain = head.get("chain")
     if isinstance(chain, (list, tuple)):
@@ -257,8 +221,7 @@ def _chain_points(head):
 
 
 def _chain_point(entry):
-    """(sequence number, tip) from one entry of a head's chain, {"seq", "tip", ...} or [gen, plan, seq,
-    tip]; None when it is neither."""
+    """(sequence number, tip) from {"seq", "tip", ...} or [gen, plan, seq, tip]; None when it is neither."""
     if isinstance(entry, dict):
         seq, tip = entry.get("seq"), entry.get("tip")
     elif isinstance(entry, (list, tuple)) and len(entry) == 4:
@@ -285,12 +248,9 @@ def _whole(value):
 # --- setting a sitting aside ------------------------------------------------------------------
 
 def set_aside(home, seq, aside_dir, store_home=None, now=None):
-    """Copy everything after the common point `seq` out of the folder into `aside_dir`, and check the
-    copy. Returns summary_of's summary. With `store_home`, a folder holding the other record, the
-    learner's files that it lacks are set aside too.
-
-    `aside_dir` must not exist yet, or be empty. It may be inside the learner's folder only under
-    .etta-sync/, so a set-aside copy is never carried or exported."""
+    """Copy everything after the common point `seq` out of the folder into `aside_dir`, check the copy, and
+    return summary_of's summary. With `store_home`, a folder holding the other record, the learner's files
+    that it lacks are set aside too."""
     if type(seq) is not int or seq < 0:
         raise ValueError("set_aside needs the common point as a whole sequence number, not %r" % (seq,))
     home = os.path.abspath(home)
@@ -329,8 +289,7 @@ def set_aside(home, seq, aside_dir, store_home=None, now=None):
 
 
 def _engine_file_copy(home, name, copy_name, describe, blobs):
-    """The aside.json entry for one of the engine's own files, its bytes added to `blobs`; None when the
-    folder has no such file."""
+    """The aside.json entry for one of the engine's own files, or None. Its bytes are added to `blobs`."""
     data, mtime_ns = _read_file(home, name)
     if data is None:
         return None
@@ -344,19 +303,16 @@ def _learner_file_copies(home, chosen, blobs):
     for item in chosen:
         data, mtime_ns = _read_file(home, item["path"])
         if data is None:
-            continue        # removed while the folder was being read: it is not there
+            continue        # removed while the folder was being read
         files.append({"path": item["path"], "why": item["why"]})
         blobs.append((FILES_DIR + "/" + item["path"], data, mtime_ns))
     return files
 
 
 def learner_files_since(home, since, named=(), store_home=None):
-    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]).
-
-    One is chosen when it changed since `since` (every file is, when that is None: the time is not known),
-    when its path is in `named`, or when `store_home` is given and lacks it (a file copied in with an old
-    date kept is found this way). The second list names the files that changed but that the shared record
-    does not carry because of their size: they stay in the folder."""
+    """The learner's files to set aside: ([{"path", "size", "mtime_ns", "why"}], [left out]). Every file is
+    chosen when `since` is None: the time is not known. Left out are changed files that the shared record
+    does not carry because of their size."""
     found = partkeys.carried_files(home)
     threshold = None
     if since is not None:
@@ -434,8 +390,8 @@ def _named_files(events):
 
 
 class _Named(object):
-    """The learner files that the events set aside wrote and a replay reads. The engine's own folder names
-    are compared in lower case, as partkeys compares them."""
+    """The learner files that the events set aside wrote. The engine's own folder names are compared in
+    lower case, as partkeys compares them."""
 
     def __init__(self):
         self.paths = set()
@@ -463,8 +419,8 @@ def _plain_name(name):
 # --- what the folder holds ----------------------------------------------------------------------
 
 def _learner_of(home):
-    """The folder's learner, from state.json or state.json.bak, whichever first passes its checksum; else
-    from the record as the engine recovers it (store.load)."""
+    """The folder's learner, from the first of state.json and its .bak that passes its checksum, else from
+    store.load."""
     state = None
     for name in (store.STATE_FILE, store.BAK_FILE):
         data, _mtime = _read_file(home, name)
@@ -546,8 +502,7 @@ def _events_info(lines):
 
 
 def _unreadable_after(unreadable, point_path):
-    """How many damaged lines may have been events after the common point, which nothing can replay: those
-    in its day file and in every later one."""
+    """How many damaged lines may have been events after the common point: in its day file and every later one."""
     return sum(count for path, count in unreadable.items() if path >= point_path)
 
 
@@ -596,12 +551,9 @@ def _inside(folder, path):
 
 def _write_aside(aside_dir, manifest, blobs):
     """Write `blobs` ([(relative path, bytes, modification time in nanoseconds or None)]) and the manifest
-    as a set-aside copy, or raise E_WRITE_FAILED with nothing at `aside_dir`.
-
-    Everything goes into "<aside_dir>.partial" first and is read back and checked; aside.json is written
-    last; then the folder is moved to `aside_dir` in one step. So `aside_dir` either holds a whole,
-    checked copy or does not exist. A ".partial" folder left by a killed process is cleared by the next
-    call for the same `aside_dir`; syncstate.aside_dirs passes over it until then."""
+    as a set-aside copy. Everything goes into "<aside_dir>.partial" and is read back first, so `aside_dir`
+    either holds a whole, checked copy or does not exist. The next call clears a ".partial" folder left by
+    a killed process."""
     partial = aside_dir + _PARTIAL_SUFFIX
     _clear_partial(partial)
     os.makedirs(partial)
@@ -646,7 +598,6 @@ def _describe(manifest, written):
 
 
 def _clear_partial(partial):
-    """Remove a ".partial" folder an interrupted call left, after checking it is Etta's."""
     if not os.path.lexists(partial):
         return
     if not os.path.isdir(partial) or os.path.islink(partial) \
@@ -669,8 +620,7 @@ def _sha256(data):
 # --- reading a set-aside copy -------------------------------------------------------------------------
 
 def read_aside(aside_dir, check=True):
-    """The manifest (aside.json) of a set-aside copy. Refused with E_BAD_FILE: a manifest that is missing,
-    damaged or of a newer format, and (with `check`) a copy whose files are missing or have changed."""
+    """The manifest (aside.json) of a set-aside copy, or E_BAD_FILE. With `check`, its files are checked too."""
     data, _mtime = _read_file(aside_dir, MANIFEST_FILE)
     manifest = _json_object(data)
     if manifest is None:
@@ -717,8 +667,8 @@ def aside_events(aside_dir):
 
 
 def _events_from(folder, manifest, aside_dir):
-    """The events in `folder`'s events.jsonl, each checked to come after the common point and in order. An
-    error names `aside_dir`; `folder` is another folder only while a copy is still being written."""
+    """The events in `folder`'s events.jsonl. An error names `aside_dir`, which is another folder while a
+    copy is still being written."""
     data, _mtime = _read_file(folder, EVENTS_FILE)
     if data is None:
         raise _bad_aside(aside_dir, "%s is missing" % EVENTS_FILE)
@@ -743,8 +693,7 @@ def _split_lines(data):
 
 
 def _bad_aside(aside_dir, what):
-    """Its "aside" is the copy's folder, for a caller that has to know which sitting the refusal is about
-    (synccmds._save_error)."""
+    """Its "aside" tells the caller which sitting the refusal is about (synccmds._save_error)."""
     error = EttaError("E_BAD_FILE", "The sitting set aside in %s cannot be used: %s." % (aside_dir, what),
                      "Nothing was replayed from it, and it was left as it is. Tell the learner that the work "
                      "set aside there could not be read back, and ask whether they kept a sitting file "
@@ -795,12 +744,8 @@ def sitting_file_name(day):
 
 
 def write_sitting_file(aside_dir, out_path, now=None):
-    """Write a set-aside copy as a sitting file: a zip the learner can download and bring back. `out_path`
-    is the zip's path, or a folder, in which an earlier sitting file is never replaced.
-
-    The zip holds etta-sitting.json first (what aside.json says, with each member's size, SHA-256 and
-    modification time), then the events, the quiz in progress and the learner's files under the names they
-    have in the set-aside copy. The old state.json is left out: the replay does not need it."""
+    """Write a set-aside copy as a sitting file. `out_path` is the zip's path, or a folder, in which an
+    earlier sitting file is never replaced."""
     manifest = read_aside(aside_dir)
     now = now or clock.now()
     sitting = {key: manifest.get(key) for key in ("record", "created_at", "settings", "common_point",
@@ -864,8 +809,7 @@ def _zip_bytes(members):
 
 
 def _zip_date_time(when):
-    """A zip can hold only whole seconds in the years 1980 to 2107; the real modification times travel in
-    etta-sitting.json."""
+    """A zip can hold only the years 1980 to 2107; the real modification times are in etta-sitting.json."""
     when = when.astimezone(timezone.utc)
     year = min(max(when.year, 1980), 2107)
     if year != when.year:
@@ -874,19 +818,15 @@ def _zip_date_time(when):
 
 
 def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, same_learner=False):
-    """Bring a sitting file back as a set-aside copy in `aside_dir`, ready for the replay. Everything is
-    checked before anything is written. The learner is the one whose `created_at` is given, or else the
-    learner of `home`, or else of the folder `aside_dir` is in.
+    """Bring a sitting file back as a set-aside copy in `aside_dir`. The learner is the one whose
+    `created_at` is given, or else the learner of `home`, or else of the folder `aside_dir` is in.
 
-    E_SYNC_WRONG_RECORD refuses another learner's file, and also one that names this learner's created_at
-    when the learner's folder does not hold the event line at the file's common point. A created_at is one
-    second, which two learners can share, so that line is the only evidence in the file that it goes on
-    from this record. `same_learner` lets such a file through: true only once the learner has said that
-    the file is from their own record. The check needs the folder: given only a created_at, it is not
-    made.
+    A file whose common point the learner's folder does not hold is refused (E_SYNC_WRONG_RECORD) unless
+    `same_learner`, which is true only once the learner has said that the file is theirs: a created_at is
+    one second, which two learners can share.
 
-    Returns summary_of's summary, with "point_in_folder": whether the folder holds that line (None when
-    there was no folder to look in)."""
+    Returns summary_of's summary, with "point_in_folder": whether the folder holds that line, or None when
+    there was no folder to look in."""
     if home is None and created_at is None:
         home = _home_of_aside(aside_dir)
     if home is not None:
@@ -934,11 +874,8 @@ def read_sitting_file(path, aside_dir, home=None, created_at=None, now=None, sam
 
 
 def _may_be_another_learners(path, sitting, settings, now):
-    """The refusal of a sitting file that goes on from an event line this learner's folder does not hold.
-
-    The folder may still be the same learner's: one that has not loaded the newest work of its record yet
-    (so the fix has the tutor load first), or one whose history went another way since (a join or an
-    import). Past the load only the learner can say which, so "say" asks them."""
+    """The refusal of a sitting file that goes on from an event line this folder does not hold. The folder
+    may still be the same learner's, so "say" asks them."""
     point = sitting["common_point"]
     written = clock.parse_iso(point.get("at")) if isinstance(point.get("at"), str) else None
     saved = " (saved on %s)" % _day_words(clock.today(settings, written)) if written else ""
@@ -996,8 +933,7 @@ def _open_sitting_file(path, expected_created_at):
 
 
 def _checked_contents(archive, path, expected_created_at):
-    """(the manifest, {member name: bytes, "events": [(line, event)]}). The first check that fails is the
-    one reported."""
+    """(the manifest, {member name: bytes, "events": [(line, event)]})."""
     by_name = _members_by_name(archive, path)
     sitting = _checked_manifest(archive, by_name, path, expected_created_at)
     expected = _expected_members(sitting, path)
@@ -1008,7 +944,6 @@ def _checked_contents(archive, path, expected_created_at):
 
 
 def _members_by_name(archive, path):
-    """The sizes the zip states are added up before anything is unpacked."""
     infos = archive.infolist()
     names = [info.filename for info in infos]
     if len(set(names)) != len(names):
@@ -1022,9 +957,8 @@ def _members_by_name(archive, path):
 
 
 def _checked_manifest(archive, by_name, path, expected_created_at):
-    """The record id is checked against the created_at the file itself names before that is compared with
-    the learner's. So a file that was edited is called damaged (E_BAD_FILE), and only a whole file of
-    another learner is called theirs (E_SYNC_WRONG_RECORD)."""
+    """The record id is checked first, so a file that was edited is called damaged, and only a whole file is
+    called another learner's."""
     sitting = _json_object(_member(archive, by_name[SITTING_MANIFEST], path))
     if sitting is None or sitting.get("app") != "Etta" or sitting.get("kind") != SITTING_KIND:
         raise _bad_sitting(path, "its %s does not describe a sitting" % SITTING_MANIFEST)

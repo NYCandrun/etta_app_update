@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """Find British English in text: spelling, wording and day-first dates.
 
-Etta is written in American English throughout: the tutor's instructions, every message the
-engine prints, the curriculum, the names in the code and the documents. What counts as
-British is defined once, in the engine's ettalib/american.py; this tool reads files and reports.
-
     python3 tools/american_english.py <file or folder> ...
 
 prints each problem as "path:line: found -> use instead" and exits 1 when there is any.
-Reading from standard input checks one piece of text (a tutor's reply, say):
+Reading from standard input checks one piece of text:
 
     python3 tools/american_english.py - < reply.txt
-
-Spelling is matched inside names too, so `E_BAD_JUDGEMENT` and `judgements_for` are caught.
 """
 
 import os
@@ -21,12 +15,11 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.environ.get("ETTA_SCRIPTS_DIR")
                 or os.path.join(os.path.dirname(_HERE), "etta", "skills", "etta-tutor", "scripts"))
-from ettalib.american import problems_in  # noqa: E402  (the one definition of what is British)
+from ettalib.american import problems_in  # noqa: E402
 
 TEXT_ENDINGS = (".md", ".py", ".json", ".html", ".txt", ".css", ".js", ".toml", ".yml", ".yaml", "")
 SKIPPED_FOLDERS = (".git", "__pycache__", "dist", "downloads", "node_modules")
-# Files that must name British words to do their job: the definition, this tool, the test, and the
-# teaching check's learner who writes British English.
+# Files that must name British words to do their job.
 SKIPPED_FILES = ("american.py", "american_english.py", "test_american_english.py", "british_learner.json")
 
 

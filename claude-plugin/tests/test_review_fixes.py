@@ -1,9 +1,4 @@
-"""Fixes from the pre-release review: the record, the platform and the command line.
-
-Each test class says in its docstring which problem it guards against. The engine, quiz
-and plan fixes are tested beside the code they change (test_engine_session, test_quizflow_*,
-test_grading*, test_flows_core_*); these are the ones with no natural home there.
-"""
+"""The record, the platform, the command line, and the counts the README and public pages state."""
 
 import json
 import os
@@ -67,7 +62,7 @@ class HomeCase(unittest.TestCase):
         return os.path.join(self.home, *parts)
 
     def commit_row(self, when, cid="alg_001", **fields):
-        """One load-change-commit cycle, as one command would do it."""
+        """One load, change and commit, as a separate command would do it."""
         state = store.load(self.home)
         row = store.row(state, cid)
         row.update(fields)
@@ -84,7 +79,6 @@ class HomeCase(unittest.TestCase):
 
 
 class TailWithAHole(HomeCase):
-    """Replaying the log after an older snapshot checks that no change is skipped."""
 
     def build_six_days(self):
         for n in range(1, 7):
@@ -100,7 +94,7 @@ class TailWithAHole(HomeCase):
 
     def test_an_old_snapshot_with_changes_in_an_older_day_file_reads_every_file(self):
         final = self.build_six_days()
-        self.restore_old_snapshot(2)            # seq 2; seq 3 sits in the day-3 file, outside the newest three
+        self.restore_old_snapshot(2)            # seq 2; seq 3 is in the day-3 file, outside the newest three
         loaded = store.load(self.home)
         self.assertEqual(saved_part(loaded), saved_part(final))
         self.assertNotIn("_log_gap", loaded)
@@ -118,7 +112,7 @@ class TailWithAHole(HomeCase):
         code, doctor = self.etta("doctor", now=day(6, 18))
         self.assertIn("hole in the history log", doctor["home"]["state"])
         self.assertIs(doctor["healthy"], False)
-        # the next save records the whole state, so the log can rebuild it again
+        # The next save records the whole state, so the log can rebuild it again.
         self.commit_row(day(6, 19), cid="alg_009", attempts=1)
         self.assertTrue(json.loads(open(self.day_files()[-1]).read().splitlines()[-1]).get("full"))
         self.assertNotIn("_log_gap", store.load(self.home))
@@ -138,9 +132,7 @@ class TailWithAHole(HomeCase):
         self.assertNotIn("_log_gap", loaded)
 
     def test_a_second_hole_after_a_whole_state_event_does_not_throw_that_event_away(self):
-        # C069: with a hole on each side of a whole-state event, the load fell back to the
-        # events before the first hole, and the next save made that smaller record the current
-        # one, although the whole-state event alone holds everything up to its own change.
+        # A hole on each side of a whole-state event, which alone holds everything up to its own change.
         self.build_six_days()
         with open(self.path("backups", "state-%s.json" % day(2)[:10]), "rb") as handle:
             old_snapshot = handle.read()
@@ -161,13 +153,9 @@ class TailWithAHole(HomeCase):
         self.assertEqual(sorted(loaded["concepts"]),
                          ["alg_%03d" % n for n in range(1, 9)], "everything up to the second hole")
         self.assertEqual(loaded["seq"], 10, "the next save continues after the highest seq")
-        # The next save records what the history can vouch for, the whole-state event included.
         self.commit_row(day(10, 19), cid="alg_011", attempts=1)
         self.assertEqual(store.load(self.home)["concepts"]["alg_007"]["attempts"], 7)
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(store.load(self.home)))
-
-    # C416: an event whose line still reads and still carries its number, and has lost its
-    # patch, was folded in as a change of nothing: the load moved past it and said nothing.
 
     def drop_patch(self, n):
         """Take the patch out of the one event of day n's file. Returns the event's number."""
@@ -193,8 +181,6 @@ class TailWithAHole(HomeCase):
         self.assertIs(doctor["healthy"], False)
 
     def test_past_an_event_without_its_patch_a_whole_state_event_is_a_new_start(self):
-        # C069's rule holds for this kind of hole as for a lost line: what comes after a later
-        # whole-state event can be replayed, and nothing is reported as lost.
         self.build_six_days()
         before_hole = store.load(self.home)
         before_hole["_history_behind"] = True          # day 7's event records the whole state
@@ -211,9 +197,7 @@ class TailWithAHole(HomeCase):
 
 
 class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
-    """C416: with the patch of the newest lesson's event gone, `doctor` said healthy, the
-    export said complete, a dry `rebuild` named no missing event, and `rebuild --apply`
-    replaced the snapshot with a record in which the lesson had never been done."""
+    """The newest lesson's event has lost its patch: a history without it says the lesson was never done."""
 
     def setUp(self):
         super().setUp()
@@ -269,15 +253,13 @@ class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
         self.assertIs(self.etta("doctor", now=day(2, 16))[1]["healthy"], True)
         code, again = self.etta("rebuild", now=day(2, 17))
         self.assertEqual((again["identical"], "log_incomplete" in again), (True, False))
-        # The history alone now brings the whole record back.
         for name in ("state.json", "state.json.bak"):
             os.remove(self.path(name))
         shutil.rmtree(self.path("backups"))
         self.assertEqual(self.kept(store.load(self.home)), self.kept(self.before))
 
     def test_where_the_hole_is_not_mended_the_snapshot_is_still_never_replaced(self):
-        # A week the folder's link marks as not held explains a hole, so nothing is mended
-        # (bringing that week in fills it); the rebuild is refused as for a line cut short.
+        # A week the folder's link marks as not held explains a hole: bringing that week in fills it.
         from ettalib import partkeys, syncids
         week = partkeys.part_key(os.path.relpath(self.day_files()[-1], self.home).replace(os.sep, "/"))
         os.makedirs(self.path(".etta-sync"))
@@ -290,7 +272,6 @@ class ARepairNeverRestsOnAnEventWithoutItsPatch(HomeCase):
 
 
 class OneCommandAtATime(HomeCase):
-    """A save that would overwrite another command's change is refused."""
 
     def test_the_second_of_two_overlapping_commands_saves_nothing(self):
         first, second = store.load(self.home), store.load(self.home)
@@ -323,7 +304,6 @@ class OneCommandAtATime(HomeCase):
 
 
 class MissingMarker(HomeCase):
-    """A record whose etta.json went missing is found, opened and repaired."""
 
     def setUp(self):
         super().setUp()
@@ -363,27 +343,22 @@ class MissingMarker(HomeCase):
 
 
 class WorkingCopies(HomeCase):
-    """What a bridged working copy (a copy in the sandbox of a folder the scripts cannot
-    write) is told."""
+    """What a working copy is told: a copy in the sandbox of a folder the scripts cannot write."""
 
     def test_export_counts_what_this_folder_does_not_hold(self):
         for n in range(1, 4):
             self.commit_row(day(n), attempts=n, last_quiz=QUIZ_ID)
         whole = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
-        # left_out is a list of named entries since the zip export (export version 4)
         missing = {item["missing"]: item["count"] for item in whole["left_out"] if "missing" in item}
         self.assertEqual(missing, {"quiz_records": 1})
         self.assertIs(whole["complete"], False)
-        # a working copy: the state and today's day file only
+        # A working copy: the state and today's day file only.
         for path in self.day_files()[:-1]:
             os.remove(path)
         out = transfer.export_bundle(self.home, store.load(self.home), at(day(3, 16)))
         missing = {item["missing"]: item["count"] for item in out["left_out"] if "missing" in item}
-        # C063: 3, not 2. The count left out the record's first event (seq 0), which is in one
-        # of the day files removed here.
+        # Seq 0, the record's first event, is one of the three.
         self.assertEqual(missing, {"history_events": 3, "quiz_records": 1})
-        # C414: this test once required "copy the learner's quizzes/ and history/" here; those
-        # two folders do not make a working copy whole, so the warning asks for the whole folder.
         self.assertIn("needs the learner's whole Etta folder: copy all of it in (everything but .etta-sync/)",
                       out["warnings"][0])
 
@@ -427,7 +402,7 @@ class WorkingCopies(HomeCase):
         state = self.commit_row(day(1, 10), attempts=2)
         self.assertEqual(len(state["_warnings"]), 1)
         self.assertIn("instead of copying it over", state["_warnings"][0])
-        # an ordinary first change of a new day is not warned about
+        # An ordinary first change of a new day.
         state = self.commit_row(day(2, 9), attempts=3)
         self.assertNotIn("_warnings", state)
 
@@ -443,7 +418,6 @@ class WorkingCopies(HomeCase):
 
 
 class TimeZones(unittest.TestCase):
-    """With no time-zone data at all, the fix names --utc-offset."""
 
     def test_no_zone_data_says_to_pass_an_offset(self):
         with mock.patch.object(clock, "ZoneInfo", None):
@@ -460,7 +434,7 @@ class TimeZones(unittest.TestCase):
 
 
 class IsolatedPython(unittest.TestCase):
-    """The engine finds its own library under python3 -I (no script folder on sys.path)."""
+    """python3 -I puts no script folder on sys.path."""
 
     def test_selfcheck_runs_isolated_from_another_folder(self):
         work = tempfile.mkdtemp(prefix="etta-isolated-")
@@ -474,7 +448,6 @@ class IsolatedPython(unittest.TestCase):
 
 
 class StatusDates(HomeCase):
-    """next_review is never a date already past; what is due now is counted."""
 
     def test_next_review_is_the_first_day_after_today(self):
         state = store.load(self.home)
@@ -487,7 +460,6 @@ class StatusDates(HomeCase):
 
 
 class ChartKeys(unittest.TestCase):
-    """A key a chart does not know is reported, never silently replaced by a default."""
 
     def test_a_misspelled_key_is_named_with_the_known_keys(self):
         spec, problems, _ = chart.check({"funcs": [{"expr": "x^2"}], "domian": [0, 4]})
@@ -517,7 +489,6 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 
 
 class ReadmeCounts(unittest.TestCase):
-    """The README's counts of concepts, subjects and projects are those of the built data."""
 
     def number(self, text):
         return int(text) if text.isdigit() else NUMBER_WORDS[text.lower()]
@@ -541,10 +512,7 @@ PUBLIC_DIR = os.path.join(os.path.dirname(_paths.PLUGIN_DIR), "public")
 
 
 class PublicPageCounts(unittest.TestCase):
-    """C323: the public repository's README and index state how large the course is, in
-    whole and subject by subject. They were written by hand in that repository alone, and one
-    count stayed wrong through two releases. The pages are kept in public/ now, and every
-    number they state about the course is held to the built curriculum."""
+    """The pages in public/ are written by hand; the course counts they state must match the curriculum."""
 
     @classmethod
     def setUpClass(cls):
@@ -604,8 +572,7 @@ class PublicPageCounts(unittest.TestCase):
                    said(totals["projects"])),
                 "Every one of the %s concepts is written out the same way." % said(totals["concepts"])):
             self.assertIn(line, self.readme)
-        # Each count is stated nowhere with another number: every "N concepts in", "N learning
-        # objectives" and the like in the page is the one above.
+        # The page states each of these counts nowhere with another number.
         for pattern, key in ((r"\*\*([\d,]+)\*\* concepts \|", "concepts"),
                              (r"([\d,]+) concepts in ", "concepts"),
                              (r"one of the ([\d,]+) concepts", "concepts"),
@@ -667,8 +634,7 @@ class PublicPageCounts(unittest.TestCase):
                           for subject in self.subjects])
 
     def test_the_public_pages_say_nothing_of_testing(self):
-        # The owner's rule: tests, simulations, bug reports and remarks on what has or has not
-        # happened are for this repository. The public pages hold what helps a person use Etta.
+        # The owner's rule: tests, bug reports and the like stay in this repository.
         said = re.compile(r"\{\{tests\}\}|\btest (suite|run)|\btests\b|\b(is|not|un) ?tested\b|\bsimulations\b|\baudit"
                           r"|\bbugs?\b|\bmeasured\b|only the first steps", re.I)
         for name in sorted(os.listdir(PUBLIC_DIR)):
@@ -676,8 +642,7 @@ class PublicPageCounts(unittest.TestCase):
                 self.assertEqual([line for line in handle if said.search(line)], [], name)
 
     def test_the_version_is_left_for_the_release_to_fill_in(self):
-        # The figure that changes with every release is written as {{version}}, and tools/release.py
-        # fills it in. A page that stated it as a number would be wrong from the next release on.
+        # tools/release.py fills {{version}} in.
         self.assertEqual(self.readme.count("This is version {{version}}."), 1)
         self.assertEqual(self.readme.count("{{version}}"), 1)
         for name in sorted(os.listdir(PUBLIC_DIR)):
@@ -686,7 +651,6 @@ class PublicPageCounts(unittest.TestCase):
             with self.subTest(page=name):
                 self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\b", text), [], "a full version number")
                 self.assertEqual(sorted(set(re.findall(r"\{\{[^{}]*\}\}", text)) - {"{{version}}"}), [])
-        # The version the release fills in is the engine's own.
         with open(os.path.join(_paths.PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as handle:
             self.assertEqual(json.load(handle)["version"], constants.SKILL_VERSION)
 

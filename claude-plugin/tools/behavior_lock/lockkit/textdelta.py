@@ -1,31 +1,22 @@
-"""Keeping the text of a file that changes a little at a time, without storing it whole each time.
-
-A learner's state.json is rewritten by almost every command, and a day's history file grows
-by a line each time. Storing every version whole would make a recording of several thousand
-commands hundreds of megabytes large. So a version is stored as the lines that changed since
-the version before it:
+"""A file's text stored as the lines that changed since the version before it, which keeps a recording small.
 
     delta(old_lines, new_lines) -> [[start, end, [lines]], ...]
     apply(old_lines, delta)     -> new_lines
 
-Each entry replaces old_lines[start:end] with its lines; the entries are in order and do not
-overlap. The delta does not have to be the smallest one, only correct and quick to make: it
-is found from the lines that appear exactly once in both versions (as "patience" diffs do),
-which in a JSON file written one key per line is nearly every line that names a key.
+Each entry replaces old_lines[start:end] with its lines; the entries are in order and do not overlap. The delta is made
+from the lines that appear once in both versions (as "patience" diffs do): correct and quick, not always the smallest.
 """
 
 import bisect
 
 
 def delta(old, new):
-    """The changes that turn the list of lines `old` into `new`."""
     out = []
     _between(old, new, 0, len(old), 0, len(new), out, anchors=True)
     return out
 
 
 def apply(old, changes):
-    """`old` with the changes of `delta` made."""
     out, position = [], 0
     for start, end, lines in changes:
         out.extend(old[position:start])

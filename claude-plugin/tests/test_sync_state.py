@@ -1,21 +1,7 @@
-"""Tests for a linked folder's sync state and the identity checks (docs/design/SYNC.md, sections
-1.1, 2.2 and 4):
+"""Tests for a linked folder's sync state: the files in .etta-sync/, the scan for unsaved changes, and
+the identity checks before every save and load.
 
-  - where .etta-sync/out/, incoming/ and aside/<time>/ are, and the chat working copies
-    etta-records/<record id> and etta-records/new, which `open --root` finds;
-  - link.json, base.json (with the keys not held), index.json and step.json are written and
-    read back, every write atomic, inside .etta-sync/ and never through write_text, and a
-    damaged or newer file is refused in plain words;
-  - the folder scan hashes only files whose size or modification time changed, groups the
-    carried files by part key, and reports the changed keys, the keys gone and the files kept
-    on this device only;
-  - the checks before every save (record ids, learners, store paths, an unknown outcome, a
-    half-applied load) and before every load (record id and learner, then format), none of
-    which writes anything.
-
-Real Etta folders are made with the engine's own init; heads are made with the pack format's
-own plan_save, so these tests use the files exactly as the sync commands will.
-"""
+The folders are made by the engine's own init and the heads by syncpack.plan_save."""
 
 import datetime
 import hashlib
@@ -92,15 +78,12 @@ class FolderTest(unittest.TestCase):
         return syncstate.write_link(home, syncstate.make_link(SLUG, self.learner(home), label, now=NOW))
 
     def write(self, rel, data, mtime_ns=None, home=None):
-        """A learner's file, written by the engine's raw writer with an exact time."""
         if isinstance(data, str):
             data = data.encode("utf-8")
         store.write_raw(home or self.home, rel, data, mtime_ns)
 
     def save(self, home=None, now=NOW, version=None):
-        """One save of what the scan finds changed, as the save will make it: pack the changed
-        keys, plan, and on confirmation record base.json first, then index.json. Returns
-        (the plan, the scan)."""
+        """One save of what the scan finds changed. Returns (the plan, the scan)."""
         home = home or self.home
         link = syncstate.read_link(home)
         base = syncstate.read_base(home)
@@ -622,8 +605,7 @@ class Scan(FolderTest):
         self.write("charts/a.svg", "<svg>aaaa</svg>", TIME)
         self.write("charts/b.svg", "<svg>bbbb</svg>", TIME)
         self.save()
-        # The same size and time: taken from the index, not read. A wrong hash planted in the
-        # index shows the file was not hashed again.
+        # Same size and time: a wrong hash planted in the index shows the file is not hashed again.
         path = os.path.join(self.home, ".etta-sync", "index.json")
         data = load_json(path)
         data["files"]["charts/a.svg"]["sha256"] = "f" * 64
@@ -651,10 +633,10 @@ class Scan(FolderTest):
         self.write("lessons/algebra/n.md", "notes", TIME)
         self.write("lessons/geometry/n.md", "notes", TIME)
         self.save()
-        self.write("charts/a.svg", "<svg>A!</svg>", TIME + 5)                     # changed
+        self.write("charts/a.svg", "<svg>A!</svg>", TIME + 5)
         self.write("charts/b.svg", "<svg>b</svg>", TIME + 5)                      # touched: same bytes
-        os.remove(os.path.join(self.home, "charts", "c.svg"))                    # removed
-        self.write("charts/e.svg", "<svg>e</svg>", TIME)                          # new
+        os.remove(os.path.join(self.home, "charts", "c.svg"))
+        self.write("charts/e.svg", "<svg>e</svg>", TIME)
         self.write("lessons/physics/n.md", "notes", TIME)                         # a new key
         os.remove(os.path.join(self.home, "lessons", "geometry", "n.md"))       # a key gone
         found = syncstate.scan(self.home)
@@ -738,7 +720,7 @@ class Scan(FolderTest):
         stale = syncstate.read_index(self.home)
         self.write("charts/b.svg", "<svg/>", TIME)
         self.save()
-        # A save confirmed in base.json whose index.json was not yet written: the index is behind.
+        # The save was confirmed in base.json but not yet in index.json.
         found = syncstate.scan(self.home, index=stale)
         self.assertFalse(found["trusted"])
         self.assertIn("earlier", found["why_not"])
@@ -747,8 +729,7 @@ class Scan(FolderTest):
         self.assertEqual(found["hashed"], 1, "the stale index still spares hashing files it describes")
 
     def test_a_key_the_head_lacks_is_saved_even_when_the_index_lists_its_files(self):
-        # Another device's save dropped the charts; this folder still holds them, and its index
-        # still lists them (say a load recorded the new head without dropping their entries).
+        # Another device's save dropped the charts; this folder and its index still hold them.
         self.write("charts/a.svg", "<svg/>", TIME)
         self.save()
         entries = [item for item in syncstate.scan(self.home)["parts"]["charts"]]
@@ -775,8 +756,7 @@ class Scan(FolderTest):
         self.assertEqual(syncstate.scan(self.home)["changed"], sorted(found["parts"]))
 
     def test_saving_every_changed_key_again_writes_nothing_new(self):
-        # An untrusted index makes every key "changed"; the pack then leaves out the parts whose
-        # stream matches the base head's, so nothing that did not change is written.
+        # An untrusted index makes every key "changed", but parts whose stream matches the base head's are left out.
         self.write("charts/a.svg", "<svg/>", TIME)
         self.save()
         os.remove(os.path.join(self.home, ".etta-sync", "index.json"))
@@ -796,7 +776,7 @@ class Scan(FolderTest):
                                         "dother0000", clock.iso(later(1)), head["seq"], head["tip"], parts,
                                         chain=head["chain"])
         syncstate.write_base(self.home, loose_head, 2, syncstate.HOW_LOADED)
-        syncstate.update_index(self.home, {})       # the index describes this head: only the loose part differs
+        syncstate.update_index(self.home, {})       # for this head, so only the loose part differs
         self.assertEqual(syncstate.read_index(self.home)["plan"], loose_head["plan"])
         found = syncstate.scan(self.home)
         self.assertFalse(found["trusted"])
@@ -838,8 +818,7 @@ class Scan(FolderTest):
         self.assertEqual(snapshot(self.home), before)
 
     def test_a_folder_loaded_from_another_finds_nothing_to_save(self):
-        # Another device's folder is copied in byte for byte, with its times, as a load applies
-        # it; the index then comes from the stream index of what was loaded.
+        # Another device's folder copied in byte for byte, its index made from the stream index, as a load does.
         self.write("charts/a.svg", "<svg/>", TIME)
         self.write("lessons/algebra/n.md", "notes", TIME)
         plan, found = self.save()
@@ -1248,8 +1227,6 @@ class ChecksBeforeLoad(FolderTest):
         self.refused(unreadable, "E_SYNC_NEWER_FORMAT")
 
     def test_a_record_last_saved_in_an_older_data_format_is_refused_with_its_head(self):
-        # C375: the head names the data format its record was last saved in. One older than
-        # this engine reads is refused here, before any part is read into the folder.
         older = dict(self.head, skill=dict(self.head["skill"], schema=C.SCHEMA_OLDEST_READ - 1))
         older["checksum"] = syncids.head_checksum(older)
         error = self.refused(doubles(older), "E_OLDER_SCHEMA")
@@ -1264,7 +1241,7 @@ class ChecksBeforeLoad(FolderTest):
         other = dict(self.other_head())
         other["skill"] = dict(other["skill"], schema=C.SCHEMA_OLDEST_READ - 1)
         other["checksum"] = syncids.head_checksum(other)
-        self.refused(other, "E_SYNC_WRONG_RECORD")       # another learner's record is said first
+        self.refused(other, "E_SYNC_WRONG_RECORD")       # the other learner is said first
 
     def test_a_newer_format_of_another_learner_says_another_learner_first(self):
         other = self.other_head()
@@ -1391,7 +1368,7 @@ class PlainWords(FolderTest):
                 self.assertTrue(error.message.endswith("."), error.message)
                 self.assertTrue(error.fix and error.fix.endswith("."), error.fix)
                 self.assertTrue(error.message[0].isupper() and error.fix[0].isupper())
-                # But for the test's own folder: its name is random, and "x1" can be a part of it.
+                # The test's own folder has a random name, and "x1" can be a part of it.
                 said = (error.message + " " + error.fix).replace(self.tmp, "")
                 self.assertIsNone(self.SHORTHAND.search(said))
                 self.assertNotIn("E_", error.message + error.fix)

@@ -1,17 +1,8 @@
-"""The command line, run the way the tutor runs it: `python3 -B etta.py ...` as a subprocess,
-against throwaway learner folders, with the clock set by --now.
+"""The command line, run as the tutor runs it: etta.py in a subprocess, on throwaway learner folders, with the
+clock set by --now.
 
-Every call made through `CliCase.etta` is also checked for the promises every command makes:
-exactly one line of compact JSON on stdout, nothing on stderr, "ok" true with exit 0 or an
-error object with a code and a fix with exit 2, every path under "dirty" really written and
-every path under "removed" really gone.
-
-`ReplyContract`, at the end, is the one class that runs the engine inside this process: it
-sends every command once and holds each reply to docs/design/REPLIES.md.
-
-The commands run on the shipped curriculum, whose content is revised over time: what a
-test needs to know about it (titles, prerequisites, counts) is read from the curriculum
-here, never written in. Only ids of the older app's original concepts are named.
+The commands run on the shipped curriculum, whose content is revised over time: read titles, prerequisites and
+counts from CUR, never write them in.
 """
 
 import argparse
@@ -34,7 +25,7 @@ from ettalib import constants as C
 SCRIPTS = _paths.SCRIPTS_DIR
 ETTA = os.path.join(SCRIPTS, "etta.py")
 CUR = curriculum.default()
-FIRST = CUR.ids()[0]                                        # the first concept of the course
+FIRST = CUR.ids()[0]
 AFTER_FIRST = [cid for cid in CUR.dependents(FIRST) if CUR.prereqs(cid) == [FIRST]]
 
 
@@ -49,13 +40,12 @@ TRICKY = ('She said "x\\y" costs $5 & `rm -rf ~` $(whoami) ${HOME} \\frac{1}{2} 
 
 
 def fresh(quiz, n):
-    """`quiz` with " (set n)" added to every prompt: new numbers, so that the engine does not
-    take its questions for earlier ones under new wording (quizschema.loose_fingerprints)."""
+    """`quiz` with " (set n)" added to every prompt, so that the engine does not refuse its questions as repeats."""
     return [dict(question, prompt="%s (set %d)" % (question["prompt"], n)) for question in quiz]
 
 
 def at(minutes):
-    """An ISO time `minutes` after NOW (same day for anything under nine hours)."""
+    """An ISO time `minutes` after NOW, on the same day (less than nine hours)."""
     return "2026-12-21T%02d:%02d:00Z" % (15 + minutes // 60, minutes % 60)
 
 
@@ -75,8 +65,8 @@ class CliCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.root = os.path.join(self.tmp, "Documents")       # the folder the learner connected
         self.home = os.path.join(self.root, "Etta")
-        self.scratch = os.path.join(self.tmp, "scratch")      # where the tutor writes its files
-        self.user_home = os.path.join(self.tmp, "userhome")    # $HOME while the engine runs
+        self.scratch = os.path.join(self.tmp, "scratch")
+        self.user_home = os.path.join(self.tmp, "userhome")
         for folder in (self.root, self.scratch, self.user_home):
             os.makedirs(folder)
         self.env = {key: value for key, value in os.environ.items()
@@ -84,7 +74,7 @@ class CliCase(unittest.TestCase):
         self.env["HOME"] = self.user_home
 
     def etta(self, *args, now=NOW, home=True, stdin=None, code=0, env=None, cwd=None):
-        """Run one command. Returns the printed object after checking the promises above."""
+        """Run one command, check what every reply must keep to, and return the printed object."""
         command = [sys.executable, "-B", ETTA]
         if home:
             command += ["--home", self.home if home is True else home]
@@ -147,9 +137,8 @@ class CliCase(unittest.TestCase):
         return store.load(home or self.home)
 
     def sit(self, concept, kind, quiz, minute, wrong=()):
-        """A whole quiz through the command line. Returns the record reply."""
+        """Returns the reply of `quiz record`."""
         quiz_file = self.write("quiz.json", quiz)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", concept, "--kind", kind, "--file", quiz_file, now=at(minute))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
                   now=at(minute + 5))
@@ -198,17 +187,14 @@ class Open(CliCase):
         direct = self.etta("open")
         self.assertEqual(direct["home"], self.home)
         self.assertEqual(self.etta("status"), direct)
-        # The connected folder itself is accepted in place of its Etta subfolder.
         self.assertEqual(self.etta("status", home=self.root)["home"], self.home)
 
     def test_open_with_no_folder_looks_in_the_usual_places(self):
-        # Nothing anywhere: ETTA_HOME (unset), the current folder, then ~/Etta.
         empty = self.etta("open", home=False)
         self.assertEqual(empty["found"], 0)
         self.assertEqual(empty["suggest_home"], os.path.join(self.user_home, "Etta"))
         self.assertEqual(empty["looked_in"], [self.scratch, os.path.join(self.user_home, "Etta")])
         self.assertEqual(os.listdir(self.user_home), [], "looking leaves nothing behind")
-        # The current folder (the connected one) holds the home.
         self.init()
         here = self.etta("open", home=False, cwd=self.root)
         self.assertEqual((here["found"], here["home"]), (1, self.home))
@@ -221,14 +207,12 @@ class Open(CliCase):
         self.assertEqual((nothing["found"], nothing["suggest_home"]), (0, elsewhere))
         found = self.etta("open", home=False, env={C.DEFAULT_HOME_ENV: self.home})
         self.assertEqual((found["found"], found["home"]), (1, self.home))
-        # ~/Etta is the last place looked.
         shutil.move(self.home, os.path.join(self.user_home, "Etta"))
         moved = self.etta("open", home=False)
         self.assertEqual((moved["found"], moved["home"]), (1, os.path.join(self.user_home, "Etta")))
 
     def test_a_home_given_with_its_tilde_is_the_folder_in_the_user_s_own(self):
-        """"~/Etta" in quotes, or in PowerShell, reaches the engine as it is typed. It then made a folder
-        named "~" in the current one, which no later `open` found."""
+        """In quotes, or in PowerShell, "~/Etta" reaches the engine as it is typed."""
         home = os.path.join(self.user_home, "Etta")
         self.etta("init", home=home)
         self.assertEqual(self.etta("status", home="~/Etta", env={"USERPROFILE": self.user_home})["home"], home)
@@ -242,7 +226,7 @@ class Open(CliCase):
     def test_open_records_a_curriculum_change_once(self):
         self.placed()
         state = self.state()
-        state["curriculum"] = {"id": "astrolabe-421", "version": 3}      # as part 1 wrote it
+        state["curriculum"] = {"id": "astrolabe-421", "version": 3}      # an older curriculum
         state["concepts"]["zzz_001"] = {"attempts": 1, "mastery": 0.9}   # a concept no longer taught
         store.commit(self.home, state, "test_setup", {})
         marker = json.loads(self.read("etta.json"))
@@ -272,7 +256,6 @@ class Init(CliCase):
                           "--profile-file", profile)
         self.assertIs(reply["created"], True)
         self.assertEqual(reply["home"], self.home)
-        # the record, and the dashboard pages the learner can open from the start
         self.assertEqual(sorted(reply["dirty"]), ["PROGRESS.md", "dashboard.html", "etta.json",
                                                   "history/2026-12/2026-12-21.jsonl", "state.json"])
         self.assertTrue(os.path.isfile(os.path.join(self.home, "dashboard.html")))
@@ -308,7 +291,6 @@ class Init(CliCase):
         self.assertNotIn("placement_probes", after)
 
     def test_a_lesson_and_quiz_before_setup_is_finished_still_come_back(self):
-        # Taught the first topic with neither placement nor skip, a learner got an empty plan for good.
         self.init()
         self.etta("lesson", "start", FIRST, now=at(1))
         self.sit(FIRST, "standard", standard_quiz(), 5)
@@ -339,8 +321,6 @@ class Init(CliCase):
         self.assertEqual(os.listdir(self.root), [])
 
     def test_interests_that_are_not_kept_are_named_in_a_warning(self):
-        # C342: the ninth interest and later were dropped without a word, and so was every
-        # interest when the profile held them as text and not as a list.
         many = ["interest %d" % n for n in range(1, 12)]
         reply = self.init("--profile-file", self.write("p.json", {"interests": many}))
         self.assertEqual(reply["learner"]["interests"], many[:8])
@@ -369,7 +349,6 @@ class Init(CliCase):
         self.assertIn("set interests --file", about_kind)
         self.assertIn("intrests", about_fields)
         self.assertIn("name, goal, target, interests", about_fields)
-        # a profile with nothing wrong in it draws no warning
         other = os.path.join(self.root, "Other")
         clean = self.init("--profile-file", self.write("p.json", {"interests": ["cycling"]}), home=other)
         self.assertNotIn("warnings", clean)
@@ -447,7 +426,6 @@ class FirstDay(CliCase):
 
         # --- placement: one question per probe, the first two right ---------------------
         quiz = [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         sheet = self.etta("quiz", "new", "--accept-warnings",
                           "--kind", "placement", "--file", self.write("placement.json", quiz),
                           now=at(1))
@@ -514,7 +492,7 @@ class FirstDay(CliCase):
         self.assertEqual((status["resume"]["id"], status["resume"]["step"]), (start, "take_quiz"))
 
         # --- the quiz: eight of ten, one miss a transfer question --------------------------
-        brief = self.etta("brief", title, "--for", "quiz", now=at(32))        # by title this time
+        brief = self.etta("brief", title, "--for", "quiz", now=at(32))
         self.assertEqual(brief["concept"]["id"], start)
         self.assertEqual(brief["plan"]["kind"], "standard")
         self.assertEqual(brief["plan"]["n_questions"], 10)
@@ -522,7 +500,6 @@ class FirstDay(CliCase):
         self.assertEqual(brief["profile"]["notes"], ["Cycling examples land well."])
         self.assertSmall(brief)
         quiz = standard_quiz("Day one")
-        # C325: the warning this quiz draws is accepted.
         sheet = self.etta("quiz", "new", "--accept-warnings",
                           start, "--kind", "standard", "--file", self.write("quiz.json", quiz),
                           now=at(33))
@@ -542,7 +519,7 @@ class FirstDay(CliCase):
         self.assertEqual(result["score"], {"correct": 8, "total": 10, "percent": 80,
                                            "partial_credit": [{"question": 8, "score": 0.9, "counted": "right"}]})
         self.assertIs(result["passed"], True)
-        # SPEC-2 2.1: 0.75 * 8/10 + 0.25 * (1 of 2 transfer) = 0.725, under the gate.
+        # 0.75 * 8/10 + 0.25 * (1 of 2 transfer) = 0.725, under the gate.
         self.assertEqual((result["mastery"]["after"], result["mastery"]["status_after"]), (0.73, "in_progress"))
         self.assertEqual(result["gate"]["cleared"], False)
         self.assertEqual({key: result["retry"][key] for key in ("available", "needs_transfer", "n")},
@@ -557,8 +534,7 @@ class FirstDay(CliCase):
         self.assertEqual(result["review"][9]["pattern"], "misapplies_in_context")
         report = [path for path in result["dirty"] if path.endswith(".md")][0]
         self.assertIn("**Pattern to watch:** misapplies in context - used the wrong unit", self.read(report))
-        # the reply's review is compact: a right objective answer is just its verdict;
-        # quiz review gives every entry in full
+        # The review in the reply is compact: a right objective answer is just its verdict.
         full = self.etta("quiz", "review", result["quiz_id"], now=at(56))["review"]
         self.assertEqual([item["id"] for item in full], [item["id"] for item in result["review"]])
         self.assertEqual(result["review"][0], {"id": "q1", "verdict": "correct"})
@@ -625,7 +601,6 @@ class FirstDay(CliCase):
         self.etta("lesson", "start", nxt, now=at(10))
         quiz = [mc("A long question about this concept, number %d: " % n + "words " * 60,
                    transfer=n > 8) for n in range(1, 11)]
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", nxt, "--kind", "standard", "--file", self.write("long.json", quiz),
                   now=at(20))
         status = self.etta("status", now=at(21))
@@ -636,8 +611,6 @@ class FirstDay(CliCase):
         self.assertSmall(self.etta("session", "--minutes", "60", now=at(22)))
 
     def test_status_names_an_expired_quiz_that_held_saved_answers(self):
-        # C380: the learner comes back after the quiz expired; the answers they saved are gone,
-        # and the opening status says so instead of saying nothing.
         self.placed()
         path = self.write("quiz.json", varied(standard_quiz()))
         quiz_id = self.etta("quiz", "new", FIRST, "--kind", "standard", "--file", path)["quiz_id"]
@@ -681,7 +654,7 @@ class Settings(CliCase):
                 "target": ("Linear Algebra", "linear_algebra")}
         for key, (typed, stored) in good.items():
             self.assertEqual(self.etta("set", key, typed)["value"], stored, key)
-        # name and goal are the learner's own words: from a file only, never the command line
+        # Name and goal are the learner's own words: from a file only, never the command line.
         for key, (typed, stored) in {"goal": ("calculus for work", "calculus for work"),
                                      "name": ("none", None)}.items():
             self.assertEqual(self.etta("set", key, "--file", self.write(key + ".txt", typed))["value"],
@@ -706,7 +679,6 @@ class Settings(CliCase):
         self.fails("E_UNKNOWN_DOMAIN", "set", "target", "alchemy")
         self.fails("E_USAGE", "set", "name")
         self.fails("E_USAGE", "set", "name", "Sam", "--file", self.write("n.json", "Sam"))
-        # learner text is never taken from the command line
         for key in ("name", "goal"):
             reply = self.fails("E_USAGE", "set", key, "Sam")
             self.assertIn("set %s --file" % key, reply["fix"])
@@ -720,8 +692,6 @@ class Settings(CliCase):
 
 
     def test_the_interests_can_be_changed_after_setup(self):
-        # C342: after setup there was no way to change the interests, which every lesson's
-        # brief carries: `set interests` answered "There is no setting called 'interests'".
         self.init("--profile-file", self.write("p.json", {"interests": ["cycling"]}))
         self.etta("placement", "skip")
         reply = self.etta("set", "interests", "--file", self.write("i.json", ["chess", " night walks ", ""]))
@@ -734,8 +704,6 @@ class Settings(CliCase):
                                                                        "value": ["chess", "night walks"]}))
         self.assertEqual(self.etta("brief", "alg_001", "--for", "lesson")["profile"]["interests"],
                          ["chess", "night walks"])
-        # the list may stand in an object, a single text is one interest, a plain file is one
-        # interest a line, and an empty list clears them
         for content, stored in (({"interests": ["sailing"]}, ["sailing"]), ({"value": TRICKY}, [TRICKY]),
                                 ("baking\n\nworks as a nurse\n", ["baking", "works as a nurse"]), ([], [])):
             self.assertEqual(self.etta("set", "interests", "--file", self.write("i.json", content))["value"], stored)
@@ -755,7 +723,6 @@ class Settings(CliCase):
         for content in (["cycling", 7], ["cycling", ["chess"]], {"sport": "cycling"}, 7, {"interests": 7}):
             reply = self.fails("E_BAD_FILE", "set", "interests", "--file", self.write("i.json", content))
             self.assertIn('["cycling", "chess"]', reply["fix"])
-        # the learner's words are never taken from the command line
         reply = self.fails("E_USAGE", "set", "interests", "cycling")
         self.assertIn("set interests --file", reply["fix"])
         self.assertEqual(self.read("state.json"), before)
@@ -779,8 +746,6 @@ class Errors(CliCase):
         self.fails("E_USAGE", "progress", now="0001-01-01T00:00:00Z")
 
     def test_a_number_out_of_range_is_refused_and_never_adjusted(self):
-        # C371: `lesson done --rungs 25` stored 9 without saying so, and `forecast --days 0`
-        # answered for one day; both are refused now, like `session --minutes 0`, naming the range.
         self.placed()
         first = self.etta("session")["queue"][0]["id"]
         self.etta("lesson", "start", first)
@@ -792,7 +757,6 @@ class Errors(CliCase):
             reply = self.fails("E_USAGE", "forecast", "--days", days)
             self.assertIn("--days must be between 1 and %d" % C.FORECAST_MAX_DAYS, reply["message"])
         self.assertEqual(self.read("state.json"), before, "a refused command changes nothing")
-        # the ends of each range are taken as they are
         self.assertEqual(len(self.etta("forecast", "--days", "1")["forecast"]), 1)
         self.assertEqual(len(self.etta("forecast", "--days", str(C.FORECAST_MAX_DAYS))["forecast"]),
                          C.FORECAST_MAX_DAYS)
@@ -801,7 +765,6 @@ class Errors(CliCase):
                          {"rungs": lessons.EXPLAIN_RUNGS_MAX, "worked": "analogy"})
 
     def test_a_locked_topic_the_learner_wants_now_runs_to_its_end(self):
-        # 1.22: lesson, quiz and the next plan of a topic begun without its prerequisites.
         self.placed()
         wanted = AFTER_FIRST[0]
         reply = self.fails("E_LOCKED", "lesson", "start", wanted)
@@ -820,7 +783,7 @@ class Errors(CliCase):
         self.assertEqual([item["id"] for item in plan["queue"]][:1], [FIRST])
 
     def test_a_learner_goes_straight_through_a_subject(self):
-        # 1.23: two topics running of a subject nothing of which is open, by the plan alone.
+        # Two topics in a row of a subject in which nothing is open, by the plan alone.
         self.placed()
         self.etta("set", "target", "electromagnetism")
         told = self.etta("set", "route", "jump", now=at(1))
@@ -842,12 +805,10 @@ class Errors(CliCase):
         self.assertEqual((target["completed"], target["total"]), (2, len(subject)))
 
     def test_the_progress_pages_are_up_to_date_after_every_quiz(self):
-        # 1.22: a learner who left without a goodbye found the pages of the day before.
         self.placed()
         reply = self.sit("alg_001", "standard", standard_quiz(), 5)
         self.assertEqual(reply["dirty"][-2:], ["dashboard.html", "PROGRESS.md"])
         self.assertIn("1 of", [line for line in self.read("PROGRESS.md").splitlines() if line.startswith("| Algebra")][0])
-        # A page that cannot be written costs a warning, never the quiz.
         os.remove(os.path.join(self.home, "PROGRESS.md"))
         os.mkdir(os.path.join(self.home, "PROGRESS.md"))
         reply = self.sit("alg_001", "retry", with_set(choice_quiz("Again", 4, 1), 2), 20)
@@ -875,13 +836,12 @@ class Errors(CliCase):
         broken = self.write("broken.json", '[{"type": "multiple_choice", "prompt": "unfinished')
         reply = self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", broken)
         self.assertIn("not valid JSON", reply["message"])
-        # A single backslash in a formula ends here: an edit of the file could show the learner the key.
+        # Rewritten whole, because an edit of the file could show the learner the key.
         self.assertIn("the whole file again under a new name", reply["fix"])
         self.fails("E_BAD_FILE", "chart", "--file", missing)
         self.fails("E_BAD_FILE", "note", "--file", self.write("list.json", ["a", "b"]))
         deep = self.write("deep.json", "[" * 50000 + "]" * 50000)
         self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", deep)
-        # C403: one size limit at every --file door; a file at the limit is read as before.
         huge = self.write("huge.json", '{"text": "%s"}' % ("a" * C.TUTOR_FILE_MAX_BYTES))
         reply = self.fails("E_BAD_FILE", "note", "--file", huge)
         self.assertIn("larger than 512 KB", reply["message"])
@@ -899,7 +859,6 @@ class Errors(CliCase):
         self.assertIn("q4", reply["message"])
         self.assertIn("quiz new", reply["fix"])
         good = self.write("quiz.json", standard_quiz())
-        # C325: the warning this quiz draws is accepted.
         self.assertIs(self.etta("quiz", "new", "--accept-warnings",
                                 "alg_001", "--kind", "standard", "--file", good)["input_removed"], True)
         self.assertFalse(os.path.exists(good), "the sealed quiz file (it holds the key) is removed")
@@ -914,14 +873,12 @@ class Errors(CliCase):
         self.assertIn("q2", reply["message"])
         blanked = self.etta("quiz", "submit", "--file", self.write("a.json", {"q1": "b"}), "--blank-rest")
         self.assertEqual(len(blanked["blank"]), 9)
-        # the answers are in: a taken measurement is recorded, not thrown away
         reply = self.fails("E_ANSWERS_IN", "quiz", "discard")
         self.assertIn("quiz record", reply["fix"])
         self.etta("quiz", "record")
         review = fresh(standard_quiz("Next")[:5], 2)
         review[4]["is_transfer"] = True
         good = self.write("quiz.json", review)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "review", "--file", good, now=at(20))
         dropped = self.etta("quiz", "discard", now=at(21))
         self.assertEqual(dropped["discarded"], "q-20261221-152000-alg_001")
@@ -929,8 +886,7 @@ class Errors(CliCase):
 
     def test_a_bug_is_reported_as_one_json_object_with_exit_1(self):
         self.placed()
-        # C346: this state, which no command would write, was once saved here with
-        # store.commit. A save now refuses it, so it is written into the file by hand.
+        # Written by hand: store.commit refuses a state like this.
         state = json.loads(self.read("state.json"))
         state["concepts"]["alg_001"] = {"attempts": "many"}
         state["checksum"] = store.checksum(state)
@@ -939,7 +895,6 @@ class Errors(CliCase):
         self.assertEqual(reply["code"], "E_INTERNAL")
         self.assertIn("TypeError", reply["message"])
         self.assertIn(".py:", reply["where"])
-        # C401: the calls that led there are listed, and the folder keeps the whole traceback.
         self.assertRegex(reply["trace"][0], r"^etta\.py:\d+ in \w+$")
         self.assertEqual(reply["trace"][-1], reply["where"])
         self.assertEqual(reply["report"], "exports/etta-error-report.txt")
@@ -958,7 +913,6 @@ class Errors(CliCase):
 
 
 class LearnerText(CliCase):
-    """Quotes, backslashes, dollar signs and backticks travel in files and arrive unharmed."""
 
     def test_a_note_round_trips(self):
         self.placed()
@@ -977,7 +931,6 @@ class LearnerText(CliCase):
     def test_quiz_answers_round_trip(self):
         self.placed()
         quiz = standard_quiz()
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
@@ -999,15 +952,12 @@ class LearnerText(CliCase):
         self.assertIn(TRICKY, self.etta("brief", "alg_001", "--for", "retry")["mistakes"][0]["a"])
 
     def test_half_a_surrogate_pair_never_stops_a_save(self):
-        # A cut-off \uXXXX escape (half an emoji) is text UTF-8 cannot carry, so a state that
-        # kept it could not be written. It is replaced where the file is read.
+        # A cut-off \uXXXX escape (half an emoji) cannot be written as UTF-8, so it is replaced where the file is read.
         self.placed()
         note = self.etta("note", "--file", self.write("note.json", '{"text": "likes rockets \\ud83d a lot"}'))
         self.assertEqual(note["note"]["text"], "likes rockets ? a lot")
         goal = self.etta("set", "goal", "--file", self.write("goal.json", '"physics \\udc00"'))
         self.assertEqual(goal["value"], "physics ?")
-        # an odd byte in an argument is refused cleanly (learner text never goes on the command line),
-        # and a file that is not UTF-8 says how to write it
         self.fails("E_USAGE", "set", "name", os.fsdecode(b"Zo\xff"))
         path = os.path.join(self.scratch, "name.txt")
         with open(path, "wb") as handle:
@@ -1017,7 +967,6 @@ class LearnerText(CliCase):
         self.assertEqual(name["value"], "Zo?")
 
         quiz = standard_quiz()
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
@@ -1040,8 +989,6 @@ class LearnerText(CliCase):
         self.assertTrue(self.read(done["notes_path"]).endswith(text))
 
     def test_correcting_a_lesson_page_records_no_lesson(self):
-        # C082: the documented way to correct a saved page was `lesson done` again, which on a
-        # later day also moved the lesson date and the last study day and recorded a lesson.
         self.placed()
         self.fails("E_USAGE", "lesson", "notes", "alg_001", "--notes-file", self.write("notes.md", "a page"))
         done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", "the first page"))
@@ -1050,10 +997,7 @@ class LearnerText(CliCase):
         out = self.etta("lesson", "notes", "Real", "Number", "System", "--notes-file",
                         self.write("notes.md", "the corrected page"), now=later)
         self.assertEqual(list(out), ["ok", "concept", "notes_path", "lesson_done", "dirty"])
-        # C411: this test once required "dirty" to name the page alone, the state to be the same
-        # and the history to hold no line for the correction. The correction is now saved as one
-        # "lesson_notes" event, so that a shared record learns of the page; it still records no
-        # lesson: no row field, XP, streak or badge moves.
+        # Saved as one "lesson_notes" event, so that a shared record learns of the page.
         self.assertEqual((out["notes_path"], out["lesson_done"], out["dirty"]),
                          (done["notes_path"], "2026-12-21",
                           ["history/2026-12/2026-12-30.jsonl", "state.json", done["notes_path"]]))
@@ -1070,7 +1014,7 @@ class LearnerText(CliCase):
         self.assertEqual([(event["type"], sorted(event["payload"])) for event in added],
                          [("lesson_notes", ["concept", "notes", "now", "was"])])
         self.assertEqual(self.state()["streak"]["last_active"], "2026-12-21")
-        self.fails("E_USAGE", "lesson", "notes", "alg_001", now=later)        # the page is asked for
+        self.fails("E_USAGE", "lesson", "notes", "alg_001", now=later)        # no --notes-file
 
     def test_non_ascii_output_is_written_as_utf8_not_escapes(self):
         outline = self.etta("outline", "algebra", "--module", "1", home=False)
@@ -1184,7 +1128,7 @@ class OtherCommands(CliCase):
         self.fails("E_PROJECT_LOCKED", "project", "brief", "alg_proj_03")
 
         state = self.state()
-        for cid in CUR.projects()["alg_proj_03"]["req"]:          # what alg_proj_03 draws on
+        for cid in CUR.projects()["alg_proj_03"]["req"]:
             store.set_row(state, cid, dict(store.row(state, cid), attempts=1, mastery=0.9,
                                            due="2027-01-20", last_attempt="2026-12-20", last_correct="2026-12-20"))
         store.commit(self.home, state, "test_setup", {})
@@ -1277,7 +1221,7 @@ class OtherCommands(CliCase):
         self.etta("note", "--file", self.write("note.json", {"text": "likes diagrams"}), now=at(12))
         self.assertEqual(self.etta("rebuild", now=at(13)), healthy)
 
-        # A log with a line lost from the middle is no better.
+        # A log with a line lost from the middle.
         lines = whole.splitlines(True)
         self.assertEqual(len(lines), 5)
         with open(day_file, "wb") as handle:
@@ -1290,9 +1234,7 @@ class OtherCommands(CliCase):
         self.write(os.path.join(self.home, "state.json"), json.dumps(snapshot))
         report = self.etta("rebuild", now=at(14))
         self.assertEqual(report["log_incomplete"], {"snapshot_ahead_by": 0, "missing_events": 1})
-        # C016, carried over: this was refused with E_LOG_INCOMPLETE, and with no fuller copy of
-        # history/ nothing ever closed the hole. The snapshot is still never swapped for the
-        # log: the record is kept as it stands and written to the log as one whole entry.
+        # The snapshot is not swapped for the log: it is kept and written to the log as one whole entry.
         mended = self.etta("rebuild", "--apply", now=at(15))
         self.assertEqual((mended["applied"], mended["history_mended"]["lost_changes"]), (True, 1))
         self.assertEqual(self.state()["xp"]["total"], earned)
@@ -1300,8 +1242,8 @@ class OtherCommands(CliCase):
         self.assertEqual(self.etta("rebuild", now=at(16)), healthy)
 
     def test_rebuild_in_a_working_copy_that_holds_no_history(self):
-        # references/storage.md: a tutor that cannot write to the learner's folder works on a
-        # copy holding the snapshot and, at most, today's history file.
+        # A tutor that cannot write to the learner's folder works on a copy holding the snapshot and, at most,
+        # today's history file.
         self.placed()
         self.sit("alg_001", "standard", standard_quiz("A"), 0)
         copy = os.path.join(self.tmp, "sandbox", "Etta")
@@ -1322,7 +1264,6 @@ class OtherCommands(CliCase):
 
     def test_doctor_reports_a_recovered_state_and_a_pending_quiz(self):
         self.placed()
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_001", "--kind", "standard", "--file", self.write("q.json", standard_quiz()))
         with open(os.path.join(self.home, "state.json"), "w", encoding="utf-8") as handle:
@@ -1335,8 +1276,6 @@ class OtherCommands(CliCase):
         self.assertIn("recovered_from", self.etta("status", now=at(91)))
 
     def test_a_safety_copy_that_cannot_be_written_is_said_and_doctor_reports_the_copies(self):
-        # C402: with backups/ refused, the save went through with no warning and no
-        # state.json.bak, and doctor said healthy without a word about the copies.
         self.placed()
         doctor = self.etta("doctor", now=at(5))
         self.assertEqual(doctor["home"]["safety_copies"],
@@ -1385,7 +1324,6 @@ class OtherCommands(CliCase):
         self.fails("E_NOT_ATTEMPTED", "quiz", "new", ancestors[-1], "--kind", "review",
                    "--file", self.write("r.json", fresh(choice_quiz("R", 5), 2)), now=at(10))
         review_file = self.write("r.json", fresh(choice_quiz("R", 5), 2))
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_010", "--kind", "review", "--file", review_file, now="2026-12-27T15:00:00Z")
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(choice_quiz("R", 5))),
@@ -1397,7 +1335,6 @@ class OtherCommands(CliCase):
 
 
 class Part2Commands(CliCase):
-    """The commands and fields part 2 added (SPEC-2 section 6, last bullet)."""
 
     @staticmethod
     def opening(n):
@@ -1411,8 +1348,8 @@ class Part2Commands(CliCase):
         return chosen
 
     def completed_rows(self, ids, due="2026-12-21", last="2026-12-15"):
-        """Make `ids` quizzed and completed, with a review due on `due`. The stored mastery is
-        what the window computes, as in a real record."""
+        """Make `ids` quizzed and completed, with a review due on `due`. The stored mastery is what the window
+        computes, as in a real record."""
         state = self.state()
         for cid in ids:
             store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=1.0, streak=1,
@@ -1448,19 +1385,16 @@ class Part2Commands(CliCase):
         self.assertTrue(all(badge["requirement"] and badge["earned"] is None for badge in listed["badges"]))
         record = self.sit(FIRST, "standard", standard_quiz("A"), 0)
         self.assertIn("first_step", [badge["id"] for badge in record["badges"]])
-        # C440: three badges were once named under "Badge earned".
         self.assertIn("Badges earned: First Step, First Mastery and Perfect Score.", record["say"])
         listed = self.etta("badges", now=at(20))
         earned = {badge["id"]: badge["earned"] for badge in listed["badges"] if badge["earned"]}
         self.assertEqual(earned["first_step"], "2026-12-21")
         self.assertEqual(listed["earned"], len(earned))
-        # A badge is named once, when the result that earned it comes in: the next day's status
-        # does not bring it up again.
+        # A badge is named once, when the result that earned it comes in.
         tomorrow = self.etta("status", now="2026-12-22T15:00:00Z")
         self.assertNotIn("badges_new", tomorrow)
         self.assertNotIn("recent_badges", tomorrow)
         self.assertNotIn("done_today", tomorrow)
-        # a badge earned by a count says how far along the learner is
         mastery_10 = [badge for badge in listed["badges"] if badge["id"] == "mastery_10"][0]
         self.assertRegex(mastery_10["progress"], r"^\d+ of 10$")
 
@@ -1482,7 +1416,6 @@ class Part2Commands(CliCase):
         self.assertTrue(all(item["objectives"] and item["title"] for item in planned["concepts"]))
         quiz = sheet("M", chosen, C.MIXED_QUESTIONS_PER_CONCEPT, transfer_first=True)
         self.fails("E_USAGE", "quiz", "new", chosen[0], "--kind", "mixed", "--file", self.write("mixed.json", quiz))
-        # C325: the warning this quiz draws is accepted.
         made = self.etta("quiz", "new", "--accept-warnings",
                          "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=at(1))
         self.assertEqual(made["n"], len(quiz))
@@ -1493,7 +1426,7 @@ class Part2Commands(CliCase):
         result = self.etta("quiz", "record", now=at(11))
         self.assertEqual([item["id"] for item in result["concepts"]], chosen)
         self.assertIn("on the mixed review", result["say"])
-        # one slip in a share of three still passes (MIXED_SHARE_SLIPS), and is named
+        # One slip in a share of three still passes (MIXED_SHARE_SLIPS).
         self.assertIn("Everything held up (one slip on %s)." % title(chosen[1]), result["say"])
         self.assertEqual(result["removed"], ["pending/quiz.json"])
         for cid in chosen:
@@ -1509,7 +1442,6 @@ class Part2Commands(CliCase):
         chosen = [item["id"] for item in planned["concepts"]]
         self.assertLessEqual(len(chosen), C.MILESTONE_MAX_CONCEPTS)
         quiz = sheet("Mile", chosen, C.MILESTONE_QUESTIONS_PER_CONCEPT)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "--kind", "milestone", "--file", self.write("m.json", quiz), now=at(1))
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz)), now=at(20))
@@ -1539,7 +1471,6 @@ class Part2Commands(CliCase):
         self.fails("E_NOT_PLACED", "quiz", "new", AFTER_FIRST[0], "--kind", "check",
                    "--file", self.write("c.json", choice_quiz("C", 6)))
         quiz = choice_quiz("Check", 6)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   FIRST, "--kind", "check", "--file", self.write("c.json", quiz), now=at(1))
         self.etta("quiz", "submit", "--file", self.write("a.json", answers_for(quiz, ("q1", "q2", "q3"))),
@@ -1563,7 +1494,6 @@ class Part2Commands(CliCase):
 
 
 class NotesAndPreferences(CliCase):
-    """Notes and preferences are kept whole or refused, never cut; a preference outlives any run of notes."""
 
     def test_a_long_note_is_refused_through_the_command_line(self):
         self.placed()
@@ -1650,7 +1580,6 @@ class StatusPayload(CliCase):
         self.assertEqual((status["next_review"], status["next_review_due"]), (due, [title(FIRST)]))
 
     def test_the_worst_case_status_stays_small(self):
-        """Five preferences and twelve notes at full length, a quiz in progress and three requests."""
         self.placed()
         for n in range(C.PREFERENCES_KEPT):
             text = ("Preference %d: " % n + "keep explanations short and concrete, " * 10)[:C.PREFERENCE_MAX_CHARS]
@@ -1660,7 +1589,6 @@ class StatusPayload(CliCase):
             self.etta("note", "--file", self.write("n.json", {"text": text}))
         for cid in (AFTER_FIRST[0], AFTER_FIRST[1], CUR.ids()[-1]):
             self.etta("next", cid)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   FIRST, "--kind", "standard", "--file", self.write("q.json", standard_quiz("W")),
                   now=at(1))
@@ -1718,9 +1646,6 @@ class Requests(CliCase):
         self.assertIn("next alg_010", reply["fix"])
 
     def test_a_testout_request_leaves_when_the_topic_is_quizzed_another_way(self):
-        # C093: the learner asked for a test-out, then took the lesson and its quiz instead.
-        # The request stayed on the list as "open" for good, although the plan ignored it
-        # and quiz new refused the test-out.
         self.placed()
         self.etta("next", FIRST, "--testout")
         self.etta("lesson", "start", FIRST, now=at(1))
@@ -1737,7 +1662,7 @@ class Requests(CliCase):
         self.fails("E_ALREADY_ATTEMPTED", "next", FIRST, "--testout", now=at(21))
 
     def test_a_lesson_request_leaves_when_the_topic_is_passed_by_test_out(self):
-        # C093: the mirror case. A failed test-out leaves the lesson still wanted.
+        # The failed test-out leaves its lesson still wanted.
         self.placed()
         self.etta("next", "alg_010")
         self.etta("next", "alg_012")
@@ -1754,7 +1679,6 @@ class Requests(CliCase):
         self.assertEqual(listed[0]["why"], "a test-out on it is closed until 2026-12-22")
 
     def test_a_closed_test_out_is_closed_after_its_lesson_has_begun_too(self):
-        # `next` said that the test-out could still be taken, and `quiz new` refused it.
         self.placed()
         self.sit("alg_001", "testout", choice_quiz("F", 8, 2), 0, wrong=("q1", "q2", "q3"))
         self.etta("next", "alg_001", "--testout", now=at(20))
@@ -1762,9 +1686,6 @@ class Requests(CliCase):
         self.assertEqual(self.etta("next", now=at(22))["requests"][0]["why"], "a test-out on it is closed until 2026-12-22")
 
     def test_a_request_a_quiz_meets_leaves_in_the_quizs_own_save(self):
-        # C300: a request a recorded quiz met another way left the list in a second save, made
-        # by the command line alone (a "request_met" event after the quiz's own): one command
-        # was two events, and a quiz recorded any other way (a replay) left the request behind.
         self.placed()
         self.etta("next", FIRST, "--testout")
         self.etta("next", "alg_010")
@@ -1784,7 +1705,7 @@ class Requests(CliCase):
         self.assertNotIn("request_met", events())
 
     def test_a_request_for_a_placed_topic_tells_the_tutor_to_offer_the_lesson(self):
-        # The plan never brings a lesson on a topic that counts as known, so the reply says who does.
+        # The plan never brings a lesson on a topic that counts as known.
         self.placed()
         self.sit(CUR.capstone("algebra"), "testout", choice_quiz("T", 10, 2), 1)
         asked = self.etta("next", "alg_034", now=at(20))["requests"]
@@ -1798,9 +1719,6 @@ class Requests(CliCase):
         self.assertEqual((resume["id"], resume["step"]), ("alg_034", "take_quiz"))
 
     def test_a_request_to_be_taught_a_quizzed_topic_again_is_kept_and_not_called_open(self):
-        # C093: the refusal of a test-out on a quizzed topic advises asking for its lesson.
-        # That request is not removed by a later quiz, and its standing no longer says
-        # "open" while the plan never serves it.
         self.placed()
         self.etta("lesson", "start", FIRST, now=at(1))
         self.etta("lesson", "done", FIRST, now=at(2))
@@ -1815,9 +1733,8 @@ class Requests(CliCase):
         self.assertEqual(self.state()["requests"], [])
 
     def test_a_testout_request_on_a_quizzed_topic_no_longer_holds_a_slot(self):
-        # C093: for a record written before such a request was removed, and for a quiz put
-        # back from another device. It is not listed, not counted among the five, and
-        # leaves the stored list with the next request.
+        # Such a request can come from a quiz put back from another device. It leaves the stored list with the
+        # next request.
         self.placed()
         self.etta("lesson", "start", FIRST, now=at(1))
         self.etta("lesson", "done", FIRST, now=at(2))
@@ -1850,7 +1767,6 @@ class Requests(CliCase):
 
 
 class PaceReplies(CliCase):
-    """`pace` comes with init, with the settings that change it, and with progress."""
 
     def pace(self, *setting):
         return self.etta("set", *setting)["pace"]
@@ -1882,7 +1798,6 @@ class PaceReplies(CliCase):
         self.assertIn("so five days a week falls between the two", self.etta("progress")["pace"]["how_long"])
 
     def test_the_simulated_figures_are_only_for_a_learner_who_asks(self):
-        # A learner who said "my goal is astrophysics" was told, unasked, how few concepts simulated learners finish.
         created = self.etta("init", "--goal-minutes", "30", "--days-per-week", "4", "--utc-offset", "0")
         self.assertNotIn("how_long", created["pace"])
         self.assertNotIn("how_long", self.pace("target", "astrophysics"))
@@ -1890,7 +1805,6 @@ class PaceReplies(CliCase):
 
 
 class ReadOnlyCommands(CliCase):
-    """mistakes, session --tomorrow and concept read the record and change nothing."""
 
     def snapshot(self):
         files = {}
@@ -1945,7 +1859,6 @@ class QuizSave(CliCase):
     def test_answers_given_so_far_are_kept_for_submit(self):
         self.placed()
         quiz = standard_quiz()
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file", self.write("q.json", quiz))
         saved = self.etta("quiz", "save", "--file", self.write("a.json", {"answers": {"q1": "b", "q2": "b"}}),
                           now=at(5))
@@ -1956,9 +1869,7 @@ class QuizSave(CliCase):
 
 
 class QuizFileIsRemoved(CliCase):
-    """The quiz file holds the answer key and some hosts show the learner what a tool wrote,
-    so once `quiz new` has sealed a quiz the engine removes the file it was given. Never a
-    file in the learner's folder or the skill's folder: those are refused before sealing."""
+    """The quiz file holds the answer key, and some hosts show the learner what a tool wrote."""
 
     def pending(self):
         return self.etta("quiz", "status").get("pending")
@@ -1966,7 +1877,6 @@ class QuizFileIsRemoved(CliCase):
     def test_a_sealed_quiz_file_is_removed(self):
         self.placed()
         path = self.write("quiz.json", standard_quiz())
-        # C325: the warning this quiz draws is accepted.
         reply = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard", "--file", path)
         self.assertIs(reply["input_removed"], True)
         self.assertFalse(os.path.exists(path))
@@ -1993,7 +1903,6 @@ class QuizFileIsRemoved(CliCase):
         self.assertTrue(os.path.exists(path))
 
     def test_a_quiz_that_draws_a_warning_is_not_sealed_until_it_is_accepted(self):
-        # C325: the tutor reads the warning while the file is still there to correct.
         self.placed()
         path = self.write("quiz.json", standard_quiz())
         day_file = "history/2026-12/2026-12-21.jsonl"
@@ -2011,7 +1920,6 @@ class QuizFileIsRemoved(CliCase):
         self.assertFalse(os.path.exists(path))
 
     def test_a_quiz_without_a_warning_is_sealed_in_one_call(self):
-        # C325
         self.placed()
         path = self.write("quiz.json", varied(standard_quiz()))
         reply = self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", path)
@@ -2020,7 +1928,6 @@ class QuizFileIsRemoved(CliCase):
 
     def test_standard_input_has_nothing_to_remove(self):
         self.placed()
-        # C325: the warning this quiz draws is accepted.
         reply = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard", "--file", "-",
                           stdin=json.dumps(standard_quiz()).encode("utf-8"))
         self.assertIs(reply["input_removed"], False)
@@ -2037,7 +1944,6 @@ class QuizFileIsRemoved(CliCase):
             self.assertIn("scratch", reply["fix"])
             self.assertTrue(os.path.exists(path), path)
             self.assertFalse(self.pending(), "nothing was sealed")
-        # the same file reached through a relative path from inside the folder
         self.fails("E_BAD_FILE", "quiz", "new", "alg_001", "--kind", "standard", "--file", "quiz.json",
                    cwd=self.home)
         self.assertTrue(os.path.exists(inside[0]))
@@ -2080,9 +1986,7 @@ class QuizFileIsRemoved(CliCase):
         self.assertEqual((reply["ok"], reply["code"]), (False, "E_BAD_FILE"))
         self.assertIn("skill", reply["message"])
         self.assertTrue(os.path.exists(path))
-        # from a scratch file the same engine seals and removes it
         scratch = self.write("quiz.json", standard_quiz())
-        # C325: the warning this quiz draws is accepted.
         self.assertIs(run("quiz", "new", "--accept-warnings",
                           "alg_001", "--kind", "standard", "--file", scratch)["input_removed"], True)
         self.assertFalse(os.path.exists(scratch))
@@ -2092,7 +1996,6 @@ class QuizFileIsRemoved(CliCase):
         probes = self.etta("placement", "probes")["probes"]
         path = self.write("placement.json", [dict(mc("Probe: " + probe["title"]), concept_id=probe["id"])
                                              for probe in probes])
-        # C325: the warning this quiz draws is accepted.
         self.assertIs(self.etta("quiz", "new", "--accept-warnings",
                                 "--kind", "placement", "--file", path)["input_removed"], True)
         self.assertFalse(os.path.exists(path))
@@ -2115,7 +2018,7 @@ class SkillFolderStaysClean(CliCase):
         self.assertFalse([folder for folder, _, _ in os.walk(skill) if folder.endswith("__pycache__")])
 
 
-# --- the reply contract (C338): docs/design/REPLIES.md, checked on every command ---------------
+# --- the reply contract: docs/design/REPLIES.md, checked on every command -----------------------
 
 REPLIES = os.path.join(_paths.DESIGN_DIR, "REPLIES.md")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
@@ -2136,7 +2039,6 @@ def contract_rows(heading):
 
 
 def names_in(cell):
-    """The names a cell of the contract gives in backquotes."""
     return re.findall(r"`([^`]+)`", cell)
 
 
@@ -2191,11 +2093,8 @@ def every_command(parser, words=()):
 
 
 class ReplyContract(unittest.TestCase):
-    """C338: the same fact had different names, forms and units from one command's reply to the
-    next, and nothing said which were meant. docs/design/REPLIES.md now states what every reply
-    holds and lists each place a reply breaks it. Here every command is run once, in this
-    process, in one learner's folder, and each reply is held to that document's own tables: a
-    reply that newly breaks a rule fails, and so does an exception listed there that is gone."""
+    """Runs every command once, in this process and one learner's folder, and checks the replies against the tables
+    of docs/design/REPLIES.md. An exception listed there that is gone fails too."""
 
     @classmethod
     def setUpClass(cls):
@@ -2210,7 +2109,7 @@ class ReplyContract(unittest.TestCase):
         cls.home = os.path.join(cls.tmp, "Etta")
         cls.count = 0
         cls.replies = []            # (the command's name, exit code, the reply)
-        cls.file_problems = []      # a path under "dirty" that is not there, one under "removed" that is
+        cls.file_problems = []
         cls.journey()
 
     @classmethod
@@ -2238,7 +2137,6 @@ class ReplyContract(unittest.TestCase):
 
     @classmethod
     def journey(cls):
-        """Every command of the parser at least once, most of them to a reply that worked."""
         quiz, project = standard_quiz("A"), sorted(CUR.projects())[0]
         cls.call("init", "--goal-minutes", "30", "--utc-offset", "0", "--profile-file", cls.put({"name": "Ada"}))
         for args in (("placement", "probes"), ("placement", "skip"), ("open",), ("status",), ("session",),
@@ -2251,7 +2149,6 @@ class ReplyContract(unittest.TestCase):
         cls.call("note", "--file", cls.put({"text": "Likes vectors."}))
         for args in (("next", AFTER_FIRST[0]), ("next",), ("next", "--clear")):
             cls.call(*args)
-        # C325: the warning this quiz draws is accepted.
         cls.call("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file", cls.put(quiz))
         cls.call("quiz", "status")
         cls.call("quiz", "save", "--file", cls.put({"answers": {"q1": "b"}}))
@@ -2263,8 +2160,8 @@ class ReplyContract(unittest.TestCase):
         cls.call("quiz", "new", "--accept-warnings", FIRST, "--kind", "standard", "--file",
                  cls.put(with_set(standard_quiz("B"), 2)))
         cls.call("quiz", "discard")
-        # Three reviews due today and the first project's concepts held, as no day of commands
-        # would leave them: a sheet can then be planned and a project reviewed.
+        # Three reviews due today and the first project's concepts held, as no day of commands would leave them:
+        # a sheet can then be planned and a project reviewed.
         state = store.load(cls.home)
         for cid in list(CUR.projects()[project]["req"]) + AFTER_FIRST[:3]:
             store.set_row(state, cid, dict(store.row(state, cid), attempts=2, mastery=1.0, streak=1,
@@ -2279,7 +2176,7 @@ class ReplyContract(unittest.TestCase):
                                              "funcs": [{"expr": "x^2", "label": "y = x^2"}]}))
         for args in (("dashboard",), ("progress",), ("badges",), ("forecast",), ("set", "daily_goal_minutes", "45"),
                      ("set", "name", "--file", cls.put({"text": "Ada L"})),
-                     ("set", "interests", "--file", cls.put(["chess", "cycling"])), ("project", "list"),   # C342
+                     ("set", "interests", "--file", cls.put(["chess", "cycling"])), ("project", "list"),
                      ("project", "list", "--all"), ("project", "brief", project)):
             cls.call(*args)
         cls.call("project", "record", project, "--file",
@@ -2296,7 +2193,7 @@ class ReplyContract(unittest.TestCase):
                      ("sync", "adopt"), ("sync", "verify"),
                      ("status", "--no-such-flag"), ("brief", "no such concept", "--for", "lesson")):
             cls.call(*args)
-        # A bug, before any save and after one: the two other shapes a reply that did not work has.
+        # A bug, before any save and after one: the two other shapes of a reply that did not work.
         with mock.patch.object(cls.engine, "status_payload", side_effect=RuntimeError("no status")):
             cls.call("status")
         with mock.patch.object(cls.engine, "finish", side_effect=RuntimeError("no reply")):

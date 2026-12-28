@@ -1,20 +1,4 @@
-"""The command line's side of the shared learner record (docs/design/SYNC.md, sections 1.2, 5.2
-and 5.4, and the folder-only promise of section 11.1).
-
-What is checked here:
-
-  - A folder kept on its own is untouched: no reply carries a "sync" field, no .etta-sync/ is
-    made, and none of the sync modules is even imported, so a fault in them cannot reach it.
-  - Every action and flag of `sync` is on the command line and reaches the sync modules as
-    given, and wrong command lines are refused with nothing changed.
-  - On a linked folder, a command that records a change carries the write that saves it, a
-    step toward one carries "later", and while a save's outcome is unknown every such reply
-    carries the check instead. open and status say whether the folder is linked, has unsaved
-    work, or has a save whose outcome is unknown.
-  - The tutor of tests/sync_driver.py, playing whole sittings against the stand-in store, works
-    through the real command line (`python3 -B etta.py ...` as a separate program), with every
-    command a step prints run exactly as printed, and also from a read-only copy of the skill.
-"""
+"""The `sync` commands and the "sync" field of every reply, through the real command line."""
 
 import argparse
 import ast
@@ -47,17 +31,15 @@ from test_quizflow_support import answers_for, judgments_for, standard_quiz, wit
 
 ETTA = os.path.join(_paths.SCRIPTS_DIR, "etta.py")
 ETTALIB = os.path.join(_paths.SCRIPTS_DIR, "ettalib")
-CONCEPT = "alg_001"                     # the first concept of the course, open after placement skip
+CONCEPT = "alg_001"                     # open after placement skip
 CHART = {"title": "A parabola", "funcs": [{"expr": "x^2", "label": "y = x^2"}], "domain": [-3, 3]}
 
-# The modules that make up the shared record's machinery: every module of ettalib whose name
-# begins with "sync" or "replay". syncids (names and ids) and partkeys (which part a file goes
-# in) are shared with the export, which uses the same rule for what a record carries, so they
-# are not counted: they read no sync state and change nothing.
+# Every module of ettalib whose name begins with "sync" or "replay". Not syncids (or partkeys): the export
+# uses them too, on a folder that is not linked.
 SYNC_MODULES = sorted("ettalib." + name[:-3] for name in os.listdir(ETTALIB)
                       if name.endswith(".py") and name.startswith(("sync", "replay")) and name != "syncids.py")
 
-WHEN = datetime(2026, 12, 21, 15, 0, tzinfo=timezone.utc)   # when the learners of the quick tests began
+WHEN = datetime(2026, 12, 21, 15, 0, tzinfo=timezone.utc)   # when the learners of the in-process tests began
 RECORDED = "recorded"                   # the reply carries the write that saves the change
 LATER = "later"                         # the reply carries "later"
 
@@ -67,8 +49,7 @@ def iso(when):
 
 
 def carried(home):
-    """{path: SHA-256} of every file the record carries, the views left out (each device draws
-    its own dashboard)."""
+    """{path: SHA-256} of every file the record carries, except the views (each device draws its own)."""
     out = {}
     for key, entries in partkeys.carried_files(home)["parts"].items():
         if key == partkeys.VIEWS:
@@ -118,9 +99,8 @@ def clean_env(user_home):
 # --- running the engine the way the tutor does --------------------------------------------------
 
 class Cli(object):
-    """`python3 -B etta.py [--home H] [--now T] ...` as a separate program, one JSON object out.
-    With in_process the same arguments go to etta.run in this process instead (quicker, for
-    tests that make many calls)."""
+    """`python3 -B etta.py ...` as a separate program, one JSON object out.
+    With in_process, etta.run in this process instead (quicker)."""
 
     def __init__(self, test, script=ETTA, in_process=False, cwd=None):
         self.test = test
@@ -161,9 +141,8 @@ class Cli(object):
 
 
 def as_argv(text, values):
-    """A command a step printed ("sync next --saved <the file the read saved>", say), its
-    placeholders filled in, as the argument list the real command line takes. Used in place of
-    the driver's own parser, so every printed command goes through etta.py's parser as it is."""
+    """A command a step printed ("sync next --saved <the file the read saved>") as an argument list, its
+    placeholders filled in. Replaces the driver's own parser, so etta.py's parser takes it as printed."""
     marks = {}
 
     def mark(match):
@@ -178,9 +157,8 @@ def as_argv(text, values):
 
 
 class CliTutor(D.Tutor):
-    """The driver's tutor, running every `sync` command through the command line: the steps are
-    carried out against the stand-in store as the driver does, and each command a step names is
-    run as printed, with --home (the folder the replies name) and --now added."""
+    """The driver's tutor, running every `sync` command through the command line, with --home (the
+    folder the replies name) and --now added."""
 
     def __init__(self, cli, *args, **kwargs):
         D.Tutor.__init__(self, *args, **kwargs)
@@ -214,8 +192,8 @@ class CliTutor(D.Tutor):
         return self.cli.ok(argv, home=self.home, now=when)
 
     def carry(self, reply):
-        """What the tutor does with a reply's "sync" field: carry out its save to "ready" (or run
-        the command it names). Returns the last step, or None when there was nothing to do."""
+        """Carry out a reply's "sync" field, to "ready" (or run the command it names).
+        Returns the last step, or None when there was nothing to do."""
         field = reply.get("sync")
         if isinstance(field, dict) and "step" in field:
             return self.follow(dict(field["step"], home=self.home))
@@ -258,15 +236,10 @@ class TheSyncCommandLine(unittest.TestCase):
         self.cli = Cli(self, in_process=True, cwd=self.tmp)
 
     def test_the_events_that_record_a_quiz_are_listed_once(self):
-        # C378: store and the replay each spelled the same pair.
         from ettalib import replay
         self.assertIs(replay.RECORD_TYPES, store.RECORDING_EVENTS)
 
     def test_set_and_the_replay_read_one_list_of_settings(self):
-        # C362: the settings `set` takes and the settings a replay applies were two lists kept
-        # in step by hand; both are now the one list in constants.py, read through settings.py,
-        # which stores a setting for `set` and for the replay alike (settings.apply). The
-        # command-line file and the replay keep no list of their own.
         from ettalib import constants as C
         from ettalib import replay, settings
         self.assertIs(settings.SETTING_KEYS, C.SETTING_KEYS)
@@ -274,9 +247,7 @@ class TheSyncCommandLine(unittest.TestCase):
         for module in (etta, replay):
             for name in ("SETTING_KEYS", "LEARNER_SETTINGS", "LEARNER_KEYS", "_apply_setting"):
                 self.assertFalse(hasattr(module, name), "%s.%s" % (module.__name__, name))
-        # the replay's words for each setting cover exactly that list
         self.assertEqual(sorted(replay.SETTING_WORDS), sorted(C.SETTING_KEYS + C.LEARNER_SETTINGS))
-        # and each is a setting the record's shape declares
         from ettalib import shape
         self.assertEqual(sorted(C.SETTING_KEYS), sorted(field.name for field in shape.SETTINGS))
         self.assertLessEqual(set(C.LEARNER_SETTINGS), set(field.name for field in shape.LEARNER))
@@ -380,7 +351,7 @@ class TheSyncCommandLine(unittest.TestCase):
         self.assertEqual(seen.pop("status")[0], (home,))
         self.cli.ok(["sync", "page", "--home", home, "--name-file", "/x/name.txt"])
         self.assertEqual(seen.pop("page"), ((home,), {"name_file": "/x/name.txt"}))
-        # --home is passed to sync link exactly as given, even for a folder that holds an Etta folder.
+        # --home is passed on exactly as given, even for a folder that holds an Etta folder.
         parent = os.path.dirname(home)
         self.cli.ok(["sync", "link", "--home", parent, "--slug", "pg", "--record", "abcdefghij", "--choose",
                      "keep-shared", "--page-link", "https://example.invalid/page", "--surface", "chat"])
@@ -397,7 +368,6 @@ class TheSyncCommandLine(unittest.TestCase):
         self.cli.ok(["sync", "adopt", "--home", home, "--file", "/x/etta-sitting.zip", "--choose", "combine"])
         args, kwargs = seen.pop("adopt")
         self.assertEqual((args, kwargs["choose"]), ((home, "/x/etta-sitting.zip"), "combine"))
-        # C019: the learner's word that a sitting file is theirs is given only when it is said.
         self.assertIs(kwargs["same_learner"], False)
         self.cli.ok(["sync", "adopt", "--home", home, "--file", "/x/etta-sitting.zip", "--same-learner"])
         self.assertIs(seen.pop("adopt")[1]["same_learner"], True)
@@ -487,7 +457,7 @@ print(json.dumps({"outs": outs, "modules": sorted(sys.modules)}))
 
 
 class FolderKeptOnItsOwn(unittest.TestCase):
-    """Section 1.2: a folder without .etta-sync/link.json behaves exactly as before the shared record."""
+    """A folder without .etta-sync/link.json."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-clisync-alone-")
@@ -506,14 +476,12 @@ class FolderKeptOnItsOwn(unittest.TestCase):
             ["search", "linear"], ["lesson", "start", CONCEPT],
             ["lesson", "done", CONCEPT, "--rungs", "1", "--worked", "analogy"],
             ["note", "--file", self.files.write({"text": "Likes vectors."})],
-            # C325: the warning this quiz draws is accepted.
             ["quiz", "new", "--accept-warnings", CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")],
             ["quiz", "status"],
             ["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))],
             ["quiz", "submit"],
             ["quiz", "record", "--file", self.files.write(judgments_for(quiz, ["q10"]))],
             ["quiz", "review", "@quiz_id"], ["quiz", "amend", "@quiz_id", "--file", drifted],
-            # C325: the warning this quiz draws is accepted.
             ["quiz", "new", "--accept-warnings",
              CONCEPT, "--kind", "standard", "--file", self.files.write(with_set(standard_quiz("B"), 2), "quiz")],
             ["quiz", "discard"],
@@ -559,8 +527,7 @@ class FolderKeptOnItsOwn(unittest.TestCase):
                 self.assertNotIn("sync", item["out"])
 
     def test_a_broken_sync_module_never_turns_a_recorded_change_into_a_failure(self):
-        """On a linked folder, a fault in the sync modules comes back inside the "sync" field; the
-        change itself is recorded and its reply is a success."""
+        """The fault comes back inside the "sync" field; the change is recorded and its reply is a success."""
         home = D.new_learner(self.home, "Ada", WHEN)
         D.link_new(home, "a-page", "computer", WHEN)
         calls = [["--home", home, "--now", "2026-12-21T15:10:00Z", "note", "--file",
@@ -632,10 +599,9 @@ class LinkedTest(unittest.TestCase):
             self.assertEqual(first, carried(other))
 
     def quiz(self, tutor, minute, tag="A", kinds=None):
-        """A whole quiz through the command line, each reply's save carried out. Returns the
-        record reply; `kinds` collects (command, what its sync field was)."""
+        """A whole quiz, each reply's save carried out. Returns the record reply; `kinds` collects
+        (command, what its sync field was)."""
         quiz = standard_quiz(tag)
-        # C325: the warning this quiz draws is accepted.
         steps = [(["quiz", "new", "--accept-warnings",
                    CONCEPT, "--kind", "standard", "--file", self.files.write(quiz, "quiz")], LATER),
                  (["quiz", "submit", "--file", self.files.write(answers_for(quiz, ["q10"]))], LATER),
@@ -659,10 +625,8 @@ class LinkedTest(unittest.TestCase):
             self.assertNotIn("home", field["step"])
 
 
-# C339: whether a command's change is offered to the shared record is decided in each command's
-# handler (with_sync), so a new command that forgets to decide would have its change saved late.
-# Every command of the parser is listed here with what it does on a linked folder, and the test
-# below fails for a command that is not listed or whose handler does something else.
+# What each command does on a linked folder. Its handler decides (with_sync), and a new command that
+# forgets to would have its change saved late.
 BRIEF = "brief"                         # the reply carries {"linked", "unsaved", "unknown_outcome"}
 NOTHING = "nothing"                     # it changes nothing the shared record carries
 OWN_STEPS = "its own steps"             # a `sync` command: it prints the steps itself
@@ -671,8 +635,6 @@ OFFERED = {
     "init": NOTHING,                    # a new folder is not linked yet
     "status": BRIEF,
     "session": NOTHING, "brief": NOTHING, "concept": NOTHING, "outline": NOTHING, "search": NOTHING,
-    # C411: "lesson notes" was LATER here (the page went with the next save). The correction is
-    # recorded as an event of its own now, so it is offered to the shared record like any other.
     "lesson start": LATER, "lesson done": RECORDED, "lesson notes": RECORDED,
     "note": RECORDED,
     "next": RECORDED,                   # when it adds or clears a request
@@ -708,8 +670,8 @@ def commands_of(parser, words=()):
 
 
 def asked_of_the_shared_record(handler):
-    """What a command's handler asks for, read from its code: RECORDED and LATER for with_sync
-    with and without recorded=False, BRIEF for sync_brief or open's with_upgrade."""
+    """What a command's handler asks for, read from its code: RECORDED or LATER for with_sync,
+    BRIEF for sync_brief or open's with_upgrade."""
     found = set()
     for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(handler)))):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
@@ -724,7 +686,6 @@ def asked_of_the_shared_record(handler):
 
 
 class EveryCommandDecides(unittest.TestCase):
-    """C339: no command is left without a decision on what a linked folder's reply carries."""
 
     def test_every_command_says_what_it_offers_the_shared_record(self):
         commands = commands_of(etta.build_parser())
@@ -760,7 +721,7 @@ class LinkedReplies(LinkedTest):
     def test_a_recorded_change_carries_its_save_and_a_step_toward_one_carries_later(self):
         recorded = self.quiz(self.computer, 10)
         self.assertSaved()
-        # 1.22: the progress pages follow every quiz, but here that would send them to the page each time.
+        # On a linked folder a quiz does not draw the dashboard: every quiz would send it to the page.
         self.assertNotIn("dashboard.html", recorded["dirty"])
         minute = 20
         drifted = self.files.write({"q10": {"verdict": "correct", "basis": "key_error"}}, "changes")
@@ -768,8 +729,6 @@ class LinkedReplies(LinkedTest):
                 (["quiz", "amend", recorded["quiz_id"], "--file", drifted], RECORDED),
                 (["lesson", "start", CONCEPT], LATER),
                 (["lesson", "done", CONCEPT, "--rungs", "1", "--worked", "analogy"], RECORDED),
-                # C411: this line once required LATER ("C082: a corrected lesson page is a learner's
-                # file, as a chart is"). The correction is an event now and is saved at once.
                 (["lesson", "notes", CONCEPT, "--notes-file", self.files.write("The corrected page.", "page")],
                  RECORDED),
                 (["note", "--file", self.files.write({"text": "Likes vectors."})], RECORDED),
@@ -777,7 +736,6 @@ class LinkedReplies(LinkedTest):
                 (["set", "name", "--file", self.files.write({"text": "Ada L"})], RECORDED),
                 (["chart", "--file", self.files.write(CHART)], LATER),
                 (["dashboard"], LATER),
-                # C325: the warning this quiz draws is accepted.
                 (["quiz", "new", "--accept-warnings", CONCEPT, "--kind", "standard", "--file",
                   self.files.write(with_set(standard_quiz("B"), 2), "quiz")], LATER),
                 (["quiz", "discard"], LATER)):
@@ -788,7 +746,6 @@ class LinkedReplies(LinkedTest):
                 if expected == RECORDED:
                     self.assertEqual(self.computer.carry(out)["step"], "ready", self.computer.steps[-3:])
                     self.assertSaved()
-        # What the steps toward a change wrote goes with the next save.
         self.assertIs(self.computer.command(["status"], self.at(40))["sync"]["unsaved"], True)
         last = self.computer.command(["note", "--file", self.files.write({"text": "Drew a parabola."})], self.at(41))
         self.assertEqual(self.computer.carry(last)["step"], "ready")
@@ -803,7 +760,7 @@ class LinkedReplies(LinkedTest):
         shipped = curriculum.default()
         project = "alg_proj_03"
         state = store.load(self.home)
-        for cid in shipped.projects()[project]["req"]:          # what the project draws on, as if learned
+        for cid in shipped.projects()[project]["req"]:          # as if learned
             store.set_row(state, cid, dict(store.row(state, cid), attempts=1, mastery=0.9, due="2027-02-20",
                                            last_attempt="2027-01-03", last_correct="2027-01-03"))
         store.commit(self.home, state, "test_setup", {})
@@ -830,7 +787,6 @@ class LinkedReplies(LinkedTest):
         opened = self.cli.ok(["open", "--root", self.tmp], now=self.at(3))
         self.assertEqual((opened["found"], opened["sync"]), (1, saved))
         self.assertEqual(self.computer.command(["open"], self.at(3))["sync"], saved)
-        # A chart is a step toward a change: it is unsaved until the next save.
         self.computer.command(["chart", "--file", self.files.write(CHART)], self.at(4))
         self.assertEqual(self.computer.command(["status"], self.at(5))["sync"], dict(saved, unsaved=True))
         self.assertEqual(self.computer.command(["open"], self.at(5))["sync"], dict(saved, unsaved=True))
@@ -838,9 +794,7 @@ class LinkedReplies(LinkedTest):
         self.assertEqual(self.computer.command(["status"], self.at(6))["sync"], saved)
 
     def test_sync_status_which_marks_what_it_reported_holds_the_folders_lock(self):
-        # End review (C067): `sync status` writes link.json (which files kept on this device only
-        # the learner has been told of) and was the one sync command that did so without the
-        # folder's lock, so it changed a folder while another command held it.
+        # `sync status` writes link.json (which files kept on this device only the learner was told of).
         big = "projects/demo/scan.png"
         store.write_raw(self.home, big, b"x" * (constants.PROJECT_FILE_MAX_BYTES + 1), int(self.at(4).timestamp()) * 10 ** 9)
         lock = os.path.join(self.home, store.LOCK_FILE)
@@ -857,10 +811,7 @@ class LinkedReplies(LinkedTest):
         self.assertFalse(os.path.exists(lock))
 
     def test_a_sitting_begun_with_a_root_holds_the_lock_of_the_working_copy_it_finds(self):
-        # End review (C067): `sync next --start --root` names no --home, so `run` holds no lock
-        # for it. In a chat whose working copy is already there it settles a save, replays a
-        # sitting set aside and writes this folder's sync files all the same, and did so while
-        # another command held the folder.
+        # `sync next --start --root` names no --home, so etta.run holds no lock for it.
         phone = self.phone()
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
         argv = ["sync", "next", "--start", "--surface", "chat", "--slug", self.fake.slug, "--root", self.sandbox,
@@ -941,7 +892,6 @@ class LinkedReplies(LinkedTest):
         self.check_field(done, RECORDED, ["import", "--apply"])
         self.assertEqual(self.computer.carry(done)["step"], "ready")
         self.assertSaved()
-        # The real import refuses a folder that is linked: nothing is written, and an error has no sync field.
         other = os.path.join(self.tmp, "Other")
         self.cli.ok(["init", "--goal-minutes", "30"], home=other, now=self.at(12))
         exported = self.cli.ok(["export"], home=other, now=self.at(13))
@@ -952,7 +902,7 @@ class LinkedReplies(LinkedTest):
     def test_while_a_save_outcome_is_unknown_every_reply_carries_the_check(self):
         note = self.computer.command(["note", "--file", self.files.write({"text": "First note."})], self.at(10))
         self.check_field(note, RECORDED, ["note"])
-        # The turn ended before the write was made or its reply came back: nobody knows its outcome.
+        # The turn ended before the write's reply came back: nobody knows its outcome.
         check = {"then": "sync next --check"}
         for argv in (["lesson", "start", CONCEPT], ["note", "--file", self.files.write({"text": "Second note."})],
                      ["chart", "--file", self.files.write(CHART)]):
@@ -977,7 +927,6 @@ class LinkedReplies(LinkedTest):
         with mock.patch.object(sync, "status_brief", side_effect=RuntimeError("another fault")):
             status = self.computer.command(["status"], self.at(11))
         self.assertEqual((status["sync"]["linked"], status["sync"]["error"]["code"]), (True, "E_INTERNAL"))
-        # The next save carries the note all the same.
         self.assertEqual(self.computer.check()["step"], "ready")
         self.assertSaved()
 
@@ -985,7 +934,6 @@ class LinkedReplies(LinkedTest):
 # --- whole sittings through the real command line -------------------------------------------------------
 
 class ThroughTheCommandLine(LinkedTest):
-    """The driver's tutor, every command run as a separate program, as the tutor runs it."""
 
     in_process = False
 
@@ -1000,7 +948,6 @@ class ThroughTheCommandLine(LinkedTest):
         note = phone.command(["note", "--file", self.files.write({"text": "Studied on the bus."})], self.at(70))
         self.check_field(note, RECORDED, ["note"])
         self.assertEqual(phone.carry(note)["step"], "ready")
-        # The computer's next sitting loads the phone's note.
         self.computer.now = self.at(120)
         self.assertEqual(self.computer.start()["step"], "ready")
         self.assertSameRecord(self.home, phone.home)
@@ -1022,8 +969,6 @@ class ThroughTheCommandLine(LinkedTest):
         self.assertEqual(sorted(notes_of(self.home)), ["From the computer.", "From the phone."])
 
     def test_a_lesson_page_corrected_on_the_device_that_saves_second_reaches_every_device(self):
-        # C411: the corrected page was left behind when the sitting was set aside and replayed,
-        # and the learner was told to update Etta.
         def page(name, text):
             path = os.path.join(self.files.folder, name)
             with open(path, "w", encoding="utf-8") as handle:
@@ -1083,8 +1028,7 @@ class ThroughTheCommandLine(LinkedTest):
         self.assertEqual(laptop.home, copy_home)
         self.assertSameRecord(self.home, copy_home)
         self.assertEqual(syncstate.read_link(copy_home)["rec"], self.rec)
-        # A folder that holds another folder is never searched for an Etta folder by sync link:
-        # nothing inside it is touched.
+        # sync link does not look for an Etta folder inside the folder it is given.
         holder = os.path.join(self.tmp, "Holder")
         shutil.copytree(self.home, os.path.join(holder, "Etta"), ignore=shutil.ignore_patterns(store.SYNC_DIR))
         before = snapshot(holder)
@@ -1104,8 +1048,7 @@ class ThroughTheCommandLine(LinkedTest):
 
 
 class FromAReadOnlySkillCopy(LinkedTest):
-    """The same sittings from an installed copy of the skill that cannot be written to: nothing
-    inside it is written or touched (SPEC-2's promise, kept by the sync commands too)."""
+    """An installed copy of the skill that cannot be written to: nothing inside it is touched."""
 
     in_process = False
 

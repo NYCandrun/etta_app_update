@@ -1,39 +1,8 @@
-"""The `sync next` state machine: the steps that load and save the shared learner record, printed
-one at a time for the tutor to carry out.
+"""The `sync next` state machine: the steps that load and save the shared learner record, printed one at a time for
+the tutor to carry out. Nothing here calls the store.
 
-Each call prints one step: a read for the tutor to make with the artifact tool (its reply saved
-to a file), a write (documents from files, each with the version it expects), a wait, words to
-say, or "ready". The tutor makes the step and runs what its "then" says, which feeds the
-outcome back here:
-
-    sync next --start [--surface code|chat] [--slug S] [--root DIR] [--record R]
-                                   begin a sitting: settle, load, save, then ready
-    sync next --saved <file> [--cursor C]   the file a read saved ("none" when it saved none)
-    sync next --wrote <version> [--call <mark>]
-                                            the version a write's reply gave (and, in a save
-                                            of several calls, the call the step named)
-    sync next --refused '<first line>'      the store refused the write
-    sync next --lost                        the write's reply never came
-    sync next --check                       settle a save whose outcome is not known
-    sync next --closing                     save what is left and mark the sitting closed
-    sync next                               go on (after a wait or a say, or to finish
-                                            whatever is left)
-
-A job (_JOBS) is a fixed list of stages, run in order. A stage either returns a step to print,
-which ends the call, or None, which ends the stage. .etta-sync/step.json keeps the step last
-printed, what it waits for and, in "data", the job (JOB and STAGE list every field).
-
-What must always hold:
-  - Nothing here calls the store.
-  - Only a folder that is linked, or is missing, empty or holds only sync state, is loaded into.
-    (A join reads the record into .etta-sync/incoming/ and leaves the rest to `sync link`.)
-  - A load or a join interrupted while it was being moved into the folder is finished
-    (finish_apply) before any stage runs.
-  - The folder never takes the record over unsaved work of the same part without setting the
-    sitting aside first. Once the folder has taken the record, the set-aside copy is kept until
-    the save that carries its replay has landed.
-  - A command that already recorded a change never fails because its save could not be planned
-    (reply_field).
+A job (_JOBS) is a list of stages, run in order. A stage returns a step to print, which ends the call, or None, which
+ends the stage. .etta-sync/step.json keeps the last step printed and, in "data", the job.
 """
 
 import os
@@ -51,7 +20,7 @@ from .errors import EttaError
 JOB_START = "start"             # --start on a linked folder
 JOB_FRESH = "fresh"             # --start making a fresh working copy (or a copy on a computer)
 JOB_NEXT = "next"               # a plain `sync next`, or --check
-JOB_CLOSING = "closing"         # --closing
+JOB_CLOSING = "closing"
 JOB_SAVE = "save"               # the save of a recorded change, begun by reply_field
 JOB_JOIN = "join"               # a whole load for `sync link` to compare and join
 JOB_AFTER_JOIN = "after join"   # the replay and save that finish a join
@@ -75,19 +44,17 @@ _JOBS = {
 }
 _ASKS_PRESENCE = (JOB_START, JOB_FRESH)
 
-WAITS_SAVED = syncstate.WAITS_SAVED     # the file a read saved
-WAITS_WROTE = syncstate.WAITS_WROTE     # the outcome of a write
-WAITS_NEXT = syncstate.WAITS_NEXT       # `sync next` again (after a wait or a say)
+WAITS_SAVED = syncstate.WAITS_SAVED
+WAITS_WROTE = syncstate.WAITS_WROTE
+WAITS_NEXT = syncstate.WAITS_NEXT
 WAITS = (WAITS_SAVED, WAITS_WROTE, WAITS_NEXT)
 
 # --- every field of the job in step.json ("data") --------------------------------------------------
-#
-# job_problem refuses a job with a field that is not listed here, so a new field must be added here
-# too. MADE marks what is there from the moment the job, the stage or the entry is made; a field
-# without the mark is added as the job goes. shape.VALUE: the field never holds null.
+# job_problem refuses a job with a field that is not listed here. MADE marks a field that is there from the moment
+# the job, the stage or the entry is made; shape.VALUE, one that never holds null.
 
 MADE = "made"
-_PHASES = ("reading", "checked", "aside", "replace")    # of a load stage, in the order it goes through them
+_PHASES = ("reading", "checked", "aside", "replace")    # of a load stage, in order
 
 _F, _V = shape.Field, shape.VALUE
 
@@ -98,7 +65,7 @@ STAGE = (
     _F("closing", shape.FLAG, _V),          # save: this save marks the sitting closed
     _F("after", shape.TEXT, _V),            # save: "wait" once a wait step was printed for a refused write
     _F("then_turns", shape.WHOLE, _V),      # save: planned again after an earlier save was settled (once)
-    _F("phase", shape.TEXT, _V),            # load: how far it is (_PHASES)
+    _F("phase", shape.TEXT, _V),            # load: one of _PHASES
     _F("point", shape.WHOLE, _V),           # load: the event the sitting is set aside from
     _F("aside", shape.TEXT, _V),            # load: the folder the sitting is set aside in
     _F("reloads", shape.WHOLE, _V),         # load: how often the record was read again
@@ -106,14 +73,14 @@ STAGE = (
 )
 
 JOB = (
-    _F("job", shape.TEXT, _V, MADE),                    # which job (_JOBS)
+    _F("job", shape.TEXT, _V, MADE),
     _F("stages", shape.Many(STAGE), _V, MADE),          # the stages still to run, the current one first
     _F("says", shape.Many(shape.TEXT), _V, MADE),       # words for the learner not said yet
-    _F("replay_says", shape.Many((                      # what each replay found to say, until a save settles how
+    _F("replay_says", shape.Many((                      # what each replay found to say, until its save is settled
         _F("say", shape.TEXT, MADE),
         _F("on_top", shape.FLAG, _V, MADE))), _V, MADE),
     _F("replayed", shape.Many(shape.TEXT), _V, MADE),   # set-aside sittings replayed and not yet cleaned up
-    _F("ours", shape.Many(shape.TEXT), _V, MADE),       # those this folder set aside itself, for a newer record
+    _F("ours", shape.Many(shape.TEXT), _V, MADE),       # set-aside sittings this folder made itself
     _F("presence", (                                    # the other device to ask about, or nothing
         _F("device", shape.TEXT, MADE),
         _F("label", shape.TEXT, MADE),
@@ -146,25 +113,24 @@ EVENT_REFUSED = "refused"
 EVENT_LOST = "lost"
 _WRITE_EVENTS = (EVENT_WROTE, EVENT_REFUSED, EVENT_LOST)
 
-NOTHING_SAVED = "none"          # `sync next --saved none`: the read saved no file (it found nothing)
+NOTHING_SAVED = "none"          # `sync next --saved none`: the read found nothing
 
-# Whether a surface's write tool takes a retry key (Claude Code's calls it idempotencyKey). If a
-# tool ignores the key, sending the write again is still safe: a write that already landed is then
-# refused on its expected versions, and the head read that follows decides.
+# Whether a surface's write tool takes a retry key. Even if a tool ignores the key, sending a write again is safe:
+# one that already landed is refused on its expected versions.
 RETRY_KEYS = {syncsteps.SURFACE_CODE: True, syncsteps.SURFACE_CHAT: True}
 
 LABELS = {syncsteps.SURFACE_CODE: "Claude Code session", syncsteps.SURFACE_CHAT: "chat"}
 
-# How many stages one call may work through: only an error in this module could reach it.
+# Only an error in this module could make one call work through so many stages.
 _MOST_TURNS = 200
 
 SITTING_DIR_PREFIX = "sitting-"     # .etta-sync/sitting-<time>: a set-aside copy made only for a sitting file
-REPLAYS_FIELD = "replays"           # link.json: how many sittings this folder has replayed (for sync status)
-JOIN_SYNC_DETAIL = "sync"           # the key complete_join reads in the details join() keeps in its marker
+REPLAYS_FIELD = "replays"           # link.json: how many sittings this folder has replayed
+JOIN_SYNC_DETAIL = "sync"           # the key of join_details in the details join() keeps in its marker
 
 PRESENCE_QUESTION = ("Are you still in the middle of a session on your other device? If so, it's best to finish "
                      "there first.")
-THEN_VERIFY = "sync verify"         # the "next" of a ready step after a save of several calls
+THEN_VERIFY = "sync verify"
 _ADDED_ON_TOP = ("Your other device saved some work since this one last saved, so I've added the work from here on "
                  "top of it.")
 _NOT_SAVED_YET = "It's in this copy, but not saved to your shared record yet."
@@ -176,15 +142,11 @@ _REPLAY_NOT_SAVED = ("Your other device saved some work since this one last save
 
 def next_step(home=None, start=False, surface=None, slug=None, root=None, record=None, saved=None, cursor=None,
               wrote=None, refused=None, lost=False, check=False, closing=False, now=None, cur=None, call=None):
-    """`sync next`: take the outcome of the step printed last (if any), work out what comes next,
-    and return the step to print, with "home" (the folder the next calls name with --home) and,
-    after a read, "inputs_removed" and "inputs_kept" (the saved files removed, and those kept with why).
+    """`sync next`: take the outcome of the step printed last, if any, and return the next step to print, with "home"
+    and, after a read, "inputs_removed" and "inputs_kept" (the saved files removed, and those kept with why).
 
-    At most one outcome is given: `saved` (the path of the file, or "none") with its `cursor`,
-    `wrote` (the version, as a whole number or its text) with its `call`, `refused` or `lost`.
-
-    Without `start`, refuses a folder that is not linked (E_SYNC_NOT_LINKED), a missing one
-    (E_NO_HOME) and an outcome that does not fit what the last step waits for (E_USAGE)."""
+    At most one outcome is given: `saved` (the file's path, or "none") with its `cursor`, `wrote` (the version) with
+    its `call`, `refused` (the first line of the store's error) or `lost`."""
     now = now or clock.now()
     event = _event(saved, cursor, wrote, refused, lost, call)
     begins = [name for name, given in (("--start", start), ("--check", check), ("--closing", closing)) if given]
@@ -213,8 +175,7 @@ def next_step(home=None, start=False, surface=None, slug=None, root=None, record
         # An interrupted join was just finished: what was waiting belonged to it.
         return machine.run(None)
     if check or closing:
-        # A closing save whose outcome --check settles is still a closing save. Begun as a plain job, it
-        # would say this sitting is still open, and the learner's other device would ask about it.
+        # A closing save whose outcome --check settles must still mark the sitting closed.
         unfinished = machine.ctx if machine.ctx and not machine.ctx.get("finished") else None
         was_closing = unfinished is not None and any(stage.get("closing") for stage in unfinished["stages"])
         machine.begin(JOB_CLOSING if closing or was_closing else JOB_NEXT)
@@ -248,7 +209,7 @@ def _go_on(machine, event):
 
 
 def _event(saved, cursor, wrote, refused, lost, call=None):
-    """(kind, value...) of the outcome given, or None. More than one is a usage error."""
+    """(kind, value...) of the outcome given, or None."""
     given = [name for name, value in (("--saved", saved), ("--wrote", wrote), ("--refused", refused))
              if value is not None]
     if lost:
@@ -310,9 +271,7 @@ def _is_ctx(ctx):
 
 
 def job_problem(ctx):
-    """What keeps `ctx` (the "data" of step.json) from being a job as this module writes one, in a few
-    words; None when it is one. Only this engine on this device writes step.json, so anything else is
-    damage: the caller drops the job whole and begins another, which settles a save left in flight."""
+    """Why `ctx` (the "data" of step.json) is not a job as this module writes one, or None when it is."""
     if not isinstance(ctx, dict):
         return "it is not a JSON object"
     lacking = shape.lacking(ctx, JOB, MADE)
@@ -337,8 +296,7 @@ def job_problem(ctx):
 
 
 def _new_job(job, old, fresh=None):
-    """The one place a job is made. From `old`, the job before it or None, it keeps what outlives a job:
-    the sittings replayed but not yet cleaned up and the words not yet said."""
+    """`old` is the job before it, or None: sittings replayed but not cleaned up and words not said yet carry over."""
     old = old or {}
     ctx = {"job": job, "stages": [_new_stage(name) for name in _JOBS[job]],
            "says": list(old.get("says") or []), "replay_says": list(old.get("replay_says") or []),
@@ -406,8 +364,7 @@ def _start_in_folder(home, slug, record, surface, saved, listed, now, cur):
 
 
 def _records_folder(root):
-    """The folder that holds a chat's working copies: `root` itself when it is named etta-records,
-    otherwise etta-records inside it. `open --root` looks for them there."""
+    """The etta-records folder, `root` itself or inside it: `open --root` looks for working copies there."""
     root = os.path.abspath(root)
     if os.path.basename(root) == syncstate.RECORDS_DIR:
         return root
@@ -415,11 +372,9 @@ def _records_folder(root):
 
 
 def only_sync_state(folder):
-    """Whether a folder is missing, empty, or holds nothing but .etta-sync/ (a fresh copy whose load
-    stopped before any file was moved in). Only such a folder may take a fresh copy; anything else
-    is the learner's and is never written into by a load."""
+    """Whether a folder is missing, empty, or holds nothing but .etta-sync/. Only such a folder may take a fresh copy:
+    anything else is the learner's."""
     try:
-        # The lock a command holds in the folder while it runs is not a file of the learner's.
         return all(name in (syncids.SYNC_DIR, store.LOCK_FILE) for name in os.listdir(folder))
     except FileNotFoundError:
         return True
@@ -428,8 +383,7 @@ def only_sync_state(folder):
 
 
 def _finish_first_apply(home, surface, now, cur):
-    """Finish a fresh copy (or a join) interrupted while its files were being moved in: until then the
-    folder is not linked."""
+    """Finish a fresh copy or a join interrupted while being moved in, which leaves the folder not linked."""
     if os.path.isdir(home) and syncstate.read_link(home) is None and syncstate.apply_pending(home) is not None:
         machine = _Machine(home, syncstate.read_step(home, damaged_as_missing=True), surface, now, cur)
         machine.finish_apply()
@@ -446,8 +400,8 @@ def _linked_to(folder, slug, rec):
 
 @store.as_writer
 def _linked_start(home, surface, now, cur):
-    """Begin a sitting in a linked folder. It holds the folder's lock itself (store.as_writer): a chat
-    begins its sitting with --root and no --home, so the command line holds no lock for it."""
+    """Begin a sitting in a linked folder. It takes the lock itself because a chat starts with --root and no --home, so
+    the command line holds none."""
     step = syncstate.read_step(home, damaged_as_missing=True)
     machine = _Machine(home, step, surface, now, cur)
     machine.began = clock.iso(now)
@@ -458,9 +412,8 @@ def _linked_start(home, surface, now, cur):
 
 
 def _forget_call_limit(home):
-    """Drop the per-call limit a refusal taught this folder (syncsave.refused), as each sitting begins.
-    Why a call was refused is only guessed from the wording of the store's error, so a limit can be
-    learned by mistake and would split every later save. A real one is learned again with one refusal."""
+    """Drop the per-call limit learned from a refusal. It is guessed from the wording of the store's error, so it may be
+    wrong; a real one is learned again with one refusal."""
     link = syncstate.read_link(home)
     if link is not None and link.get("call_limit") is not None:
         syncstate.set_call_limit(home, None)
@@ -469,8 +422,7 @@ def _forget_call_limit(home):
 def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=None, root=None):
     then = _fresh_command(slug, record, surface, root)
     if not listed:
-        # "if_more" takes no cursor: an entry is under 200 bytes and a page keeps a handful of
-        # learners, far below what one page of a listing holds.
+        # "if_more" takes no cursor: the few learners of a page fit in one page of a listing.
         step = syncsteps.list_step(slug, syncids.STORE_ROOT, then=then + " --saved <the file the read saved>",
                                    if_more=then + " --saved <the file the read saved>",
                                    if_nothing=then + " --saved " + NOTHING_SAVED)
@@ -494,8 +446,7 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
         home = os.path.join(records, learner["record"])
         _finish_first_apply(home, surface, now, cur)
     if _linked_to(home, slug, learner["record"]):
-        # The lock is taken before the listing is removed: a start refused for the lock (E_BUSY) has
-        # changed nothing, so the same command, with the same listing, runs again.
+        # Locked before the listing is removed, so that a start refused for the lock (E_BUSY) can be run again.
         with store.writer(home):
             if read is not None:
                 inputs = _inputs(syncsteps.remove_used([read], learner["record"], keep_inside=[]))
@@ -514,8 +465,7 @@ def _fresh(slug, record, surface, saved, listed, now, cur, home=None, records=No
 
 
 def _which_learner_step(learners, slug, surface, root, saved):
-    # The name alone may be old (the page keeps the one a record was first saved with, often none)
-    # or the same for two learners.
+    # The name may be old, missing or the same for two learners, so the start date goes with it.
     names = _join_words(["%s (started %s)" % (item["name"] or "a learner with no name", _day_words(item["started"]))
                          for item in learners])
     again = _fresh_command(slug, None, surface, root).replace(
@@ -538,8 +488,8 @@ def _begin_fresh_copy(home, slug, learner, surface, now, cur):
 
 
 def _fresh_command(slug, record, surface, root):
-    """The `sync next --start` command that repeats these flags. A step printed before a working copy
-    exists keeps no state, so what it says to run next must carry everything."""
+    """The `sync next --start` command with these flags. Before a working copy exists no state is kept, so the command
+    must carry everything."""
     parts = ["sync next --start"]
     if surface is not None:
         parts.append("--surface " + surface)
@@ -663,8 +613,7 @@ class _Machine(object):
     # --- printing and keeping step.json ------------------------------------------------------
 
     def print_step(self, step):
-        """Return the step as this surface prints it. It is kept in step.json first, so the next call knows
-        which outcome belongs to it."""
+        """Return the step as this surface prints it, once step.json holds it for the next call to match its outcome."""
         stage = self.current()
         if step["step"] == syncsteps.STEP_READY:
             self.ctx["finished"] = True
@@ -683,8 +632,7 @@ class _Machine(object):
         return reply
 
     def keep(self):
-        """Write step.json as it stands. Also called before a stage does something that must survive a
-        crash: setting a sitting aside, replacing the folder's files."""
+        """Write step.json."""
         printed = self.printed if isinstance(self.printed, dict) and self.printed.get("step") in (
             syncsteps.STEP_READ, syncsteps.STEP_WRITE, syncsteps.STEP_WAIT, syncsteps.STEP_SAY,
             syncsteps.STEP_READY) else syncsteps.ready_step()
@@ -697,6 +645,7 @@ class _Machine(object):
     # --- a load moved into the folder when it was interrupted -----------------------------------
 
     def finish_apply(self):
+        """Finish a load or a join interrupted while it was being moved in. Must come before any stage runs."""
         pending = syncstate.apply_pending(self.home)
         if pending is None:
             return
@@ -731,8 +680,6 @@ class _Machine(object):
 # --- stage: settle ----------------------------------------------------------------------------------------
 
 def _stage_settle(machine, stage, event):
-    """When a save's outcome is unknown, print a read of the head (syncsave.check), then act on each
-    outcome as a save stage does."""
     if not stage.get("begun"):
         stage["begun"] = True
         if syncstate.plan_outcome(machine.home) != syncstate.OUTCOME_UNKNOWN:
@@ -762,7 +709,7 @@ def _save_event(machine, stage, event):
     home, now = machine.home, machine.now
     waits = stage.get("waits")
     kind = event[0] if event else None
-    # Passed on because syncsave may plan the save again, and it must still mark the sitting closed.
+    # syncsave may plan the save again, and it must still mark the sitting closed.
     closing = bool(stage.get("closing"))
     if waits == WAITS_WROTE:
         if kind == EVENT_WROTE:
@@ -810,8 +757,7 @@ def _head_read(machine, saved):
 
 
 def _save_result(machine, stage, result):
-    """Carry out a result from syncsave: return its step to print, or end the stage (None), adding the
-    stages that must follow."""
+    """Act on a result from syncsave: return its step to print, or None to end the stage."""
     action = result["action"]
     ctx = machine.ctx
     if action in (syncsave.WRITE, syncsave.READ_HEAD):
@@ -829,8 +775,7 @@ def _save_result(machine, stage, result):
             machine.insert_after_current([STAGE_LOAD])
         return None
     if action == syncsave.MOVED:
-        # Another device saved first, so this save can never land: load the newer record, then save
-        # again.
+        # Another device saved first, so this save can never land: load the newer record, then save again.
         ctx["moved"] = True
         ctx["saved_ok"] = False
         again = _new_stage(STAGE_SAVE)
@@ -842,8 +787,7 @@ def _save_result(machine, stage, result):
         _cannot(machine, result)
         return None
     if action == syncsave.THEN:
-        # An earlier save's outcome is unknown: settle it, then plan this save again (once). A
-        # half-applied load is not expected here, since every call finishes one first.
+        # An earlier save's outcome is unknown: settle it, then plan this save again (once).
         if result["then"] != syncsave.THEN_CHECK or stage.get("then_turns"):
             raise EttaError(syncstate.UNKNOWN_OUTCOME if result["then"] == syncsave.THEN_CHECK
                             else syncstate.LOAD_UNFINISHED, result.get("reason") or "A save cannot be planned yet.",
@@ -862,8 +806,6 @@ def _save_result(machine, stage, result):
 
 
 def _cannot(machine, result):
-    """A save that cannot be made from here: say so, and in a chat write the sitting file for the
-    learner to download."""
     ctx = machine.ctx
     ctx["saved_ok"] = False
     ctx["cannot"] = {"kind": result.get("kind"), "reason": result.get("reason")}
@@ -908,8 +850,8 @@ def _said_after_save(machine, saved):
 # --- stage: load ----------------------------------------------------------------------------------------
 
 def _stage_load(machine, stage, event):
-    """The load stage. Its "phase" (_PHASES) says how far it is. "aside" and "replace" are kept in
-    step.json before their work is done, so that the call after an interrupted one goes on from there."""
+    """The phases "aside" and "replace" are kept in step.json before their work is done, so that the call after an
+    interrupted one goes on from there."""
     home, now = machine.home, machine.now
     phase = stage.get("phase")
     if phase is None:
@@ -940,7 +882,6 @@ def _stage_load(machine, stage, event):
         phase = "checked"
     if phase == "checked":
         return _loaded(machine, stage)
-    # Either phase below is met here only when an earlier call stopped in it.
     if phase == "aside":
         return _set_aside(machine, stage, resumed=True)
     if phase == "replace":
@@ -983,7 +924,6 @@ def _loaded(machine, stage):
         if applied.get("status") == syncload.STATUS_STALE:
             return _reload(machine, stage)
     if link is not None:
-        # A folder that is not linked has no work of its own to set aside.
         raise syncpack.wrong_record("the folder %s holds files the shared record does not, so it was not loaded "
                                     "into" % home)
     return _begin_aside(machine, stage, checked)
@@ -999,8 +939,7 @@ def _reload(machine, stage):
 
 
 def _begin_aside(machine, stage, checked):
-    """Both this folder and the record changed the same part: set this sitting aside, so the folder
-    can take the record and the sitting be replayed on top of it."""
+    """Both sides changed the same part: set this sitting aside, to be replayed once the folder has taken the record."""
     home = machine.home
     point = replayaside.find_common_point(home, syncload.record_dir(home), head=checked["head"])
     if point is None:
@@ -1020,10 +959,8 @@ def _begin_aside(machine, stage, checked):
 
 
 def _set_aside(machine, stage, resumed=False):
-    """Copy this sitting into the set-aside folder the stage names, then go on to replace the folder's
-    files. A copy an earlier call made (`resumed`) is made again from the start: the folder has not
-    taken the record yet, so it still holds all of the sitting, and it may hold work done since
-    that copy that is not a recorded change yet (a quiz started or submitted, a lesson started)."""
+    """Copy this sitting into the set-aside folder, then replace the folder's files. A copy an earlier call made
+    (`resumed`) is made again: the folder still holds all of the sitting, and perhaps work done since that copy."""
     home, aside = machine.home, stage["aside"]
     if resumed or not _aside_whole(aside):
         if os.path.isdir(aside):
@@ -1035,12 +972,9 @@ def _set_aside(machine, stage, resumed=False):
 
 
 def _replace(machine, stage, resumed=False):
-    """Let the folder take the record, and put a replay stage next to add the set-aside sitting back.
-
-    A call that goes on after an earlier one stopped here (`resumed`) first finds out how far that
-    one came. If the load is gone, or the folder's base is already its head (_took), the folder took
-    the record: the set-aside copy is then the only copy of the sitting and must be kept for the
-    replay. Otherwise the folder still holds the sitting, and it is set aside again (_set_aside)."""
+    """Let the folder take the record, then replay the set-aside sitting. When an earlier call stopped after the folder
+    took the record, the set-aside copy is the only copy of the sitting and must be kept. Otherwise the folder still
+    holds the sitting, and it is set aside again."""
     home = machine.home
     read = syncload.checked(home)
     if read is None:
@@ -1055,8 +989,7 @@ def _replace(machine, stage, resumed=False):
         return _set_aside(machine, stage, resumed=True)
     applied = syncload.apply(home, replace=True, now=machine.now)
     if not applied.get("applied"):
-        # The folder saved or loaded since the reads, so nothing moved. The copy set aside is not
-        # needed: the folder still holds that work.
+        # The folder saved or loaded since the reads, so nothing moved and it still holds the work set aside.
         _remove_inside(home, stage["aside"])
         return _reload(machine, stage)
     machine.say(applied.get("say"))
@@ -1065,8 +998,7 @@ def _replace(machine, stage, resumed=False):
 
 
 def _took(home, read):
-    """Whether this folder has already taken the checked load `read`: its base is the very head that
-    load read. A save by this folder would have made a head with a plan of its own."""
+    """Whether this folder has already taken the checked load `read`: its base is the very head that load read."""
     base = syncstate.read_base(home, damaged_as_missing=True)
     head = read.get("head")
     return base is not None and head is not None and base["head"]["gen"] == head["gen"] \
@@ -1100,12 +1032,8 @@ def _note_presence(machine, head):
 # --- stage: replay ----------------------------------------------------------------------------------------
 
 def _stage_replay(machine, stage, event):
-    """Replay every set-aside sitting not yet replayed, oldest first (replay.run is resumable).
-
-    That a sitting is replayed and what its replay found to say are kept by one write of step.json.
-    A call stopped before that write runs the replay again, which finds its work done and gives the
-    same account. Written apart, a call stopped between the two would leave the sitting replayed
-    with nothing to say of it, and what the replay replaced would be saved without a word."""
+    """Replay every set-aside sitting not yet replayed, oldest first. "replayed" and "replay_says" go into step.json in
+    one write: written apart, a call stopped between the two would lose the words."""
     home = machine.home
     for aside in syncstate.aside_dirs(home):
         name = os.path.basename(aside)
@@ -1188,18 +1116,12 @@ LATER = "later"
 
 
 def reply_field(home, recorded=True, state=None, now=None, cur=None):
-    """The "sync" field of a command's reply on a linked folder; None on a folder that is not linked.
+    """The "sync" field of a command's reply; None on a folder that is not linked. `recorded` says whether the command
+    recorded a change, which is saved now, or only took a step toward one (quiz new, chart ...).
 
-      recorded True   a command that recorded a change (the notes at the top of etta.py list them):
-                      {"step": the write step of the save just planned, or a say step, as when the
-                      save cannot be made from here}
-      recorded False  a step toward a recorded change (quiz new, chart ...): "later", since its files
-                      go with the next save
-
-    Also "later" when there is nothing to save; {"then": the command to run first} while an earlier
-    save's outcome is unknown, a load is half applied, or (for a recorded change) a set-aside sitting
-    is not replayed yet; and {"error": {"code", "message", "fix"}} for an EttaError, which is never
-    raised: the command itself has already done its work."""
+    {"step": the write or say step of the save}; "later" when nothing is saved now; {"then": the command to run first}
+    while an earlier save, load or replay is not finished; or {"error": {"code", "message", "fix"}}. An EttaError is
+    never raised: the command itself has already done its work."""
     try:
         if syncstate.read_link(home) is None:
             return None
@@ -1213,8 +1135,7 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
         step = syncstate.read_step(home, damaged_as_missing=True)
         machine = _Machine(os.path.abspath(home), step, None, now, cur)
         if _replay_owed(machine):
-            # A job that set a sitting aside was stopped before it added it back. A save begun here
-            # would take that job's place and end in "ready" with the sitting still waiting.
+            # A save begun here would replace the job that still has to add a set-aside sitting back.
             return {"then": syncsave.THEN_NEXT}
         machine.begin(JOB_SAVE)
         save = machine.stage_named(STAGE_SAVE)
@@ -1234,16 +1155,15 @@ def reply_field(home, recorded=True, state=None, now=None, cur=None):
 
 
 def _replay_owed(machine):
-    """Whether a set-aside sitting has not been replayed yet. One that cannot be read whole is passed
-    over, so a damaged copy does not hold up every save."""
+    """Whether a set-aside sitting has not been replayed yet. A damaged one is passed over, so that it does not hold up
+    every save."""
     replayed = (machine.ctx or {}).get("replayed") or []
     return any(os.path.basename(aside) not in replayed and _aside_whole(aside)
                for aside in syncstate.aside_dirs(machine.home))
 
 
 def status_brief(home):
-    """The "sync" field of `open` and `status`; None when the folder is not linked. A sitting still set
-    aside is work the shared record lacks, so it counts as unsaved even when no file differs."""
+    """The "sync" field of `open` and `status`; None when not linked. A sitting still set aside counts as unsaved."""
     if syncstate.read_link(home) is None:
         return None
     return {"linked": True, "unsaved": bool(syncstate.scan(home)["unsaved"]) or bool(syncstate.aside_dirs(home)),
@@ -1253,10 +1173,8 @@ def status_brief(home):
 # --- the sitting file ------------------------------------------------------------------------------------
 
 def sitting_file(home, now=None):
-    """Write exports/etta-sitting-<date>.zip: the work this folder holds that the shared record lacks
-    (the events after the base head, the quiz in progress, the learner's files changed since), for
-    the learner to download when the record cannot take it. When no point in common with the record
-    can be told from the folder's base, the whole record is exported instead ("kind": "export")."""
+    """Write exports/etta-sitting-<date>.zip for the learner to download: the work this folder holds that the shared
+    record lacks, or the whole record ("kind": "export") when no point in common with it can be told."""
     now = now or clock.now()
     home = os.path.abspath(home)
     base = syncstate.read_base(home, damaged_as_missing=True)
@@ -1298,10 +1216,9 @@ def _remove_inside(home, path):
 # --- joining (for `sync link`) ----------------------------------------------------------------------------
 
 def begin_join_load(home, slug, rec, surface=None, now=None):
-    """Begin loading the whole shared record `rec` into .etta-sync/incoming/ of the folder `home`, which
-    holds its own history and is not linked yet, so that `sync link` can compare the two and join
-    them. Returns the first read step; `sync next --saved` follows it as usual, and its last step is
-    "ready" carrying "join": syncjoin.compare's reply. None of the folder's own files is changed."""
+    """Begin loading the whole shared record into the .etta-sync/incoming/ of a folder that is not linked and has its
+    own history, for `sync link` to compare and join. Returns the first read step; the last step is "ready" and
+    carries "join", syncjoin.compare's reply."""
     now = now or clock.now()
     home = os.path.abspath(home)
     if not store.is_home(home):
@@ -1324,9 +1241,8 @@ def begin_join_load(home, slug, rec, surface=None, now=None):
 
 
 def join_details(home, label=None, now=None):
-    """What `sync link` passes as syncjoin.join(..., details=..., keep_marker=True) once the load begun by
-    begin_join_load is ready: {"sync": {"link", "head", "version"}}, the link.json to write and the
-    record's head and version (both None when the page holds no saved record for this learner yet)."""
+    """The `details` for syncjoin.join (with keep_marker=True) once begin_join_load's load is ready: the link.json to
+    write, and the record's head and version (both None when the page holds no saved record for this learner yet)."""
     home = os.path.abspath(home)
     step = syncstate.read_step(home, damaged_as_missing=True) or {}
     ctx = step.get("data")
@@ -1359,9 +1275,8 @@ def _join_ready(machine, checked):
 
 
 def complete_join(home, joined, now=None, surface=None, cur=None):
-    """Finish a join `sync link` made with syncjoin.join (details from join_details, keep_marker=True):
-    link the folder, then replay the set-aside sitting and save what the record lacks. `joined` is
-    join()'s reply. Returns the first step to print."""
+    """Finish a join: link the folder, then replay the set-aside sitting and save what the record lacks. `joined` is
+    syncjoin.join's reply. Returns the first step to print."""
     now = now or clock.now()
     home = os.path.abspath(home)
     _record_join(home, joined, now)
@@ -1374,10 +1289,8 @@ def complete_join(home, joined, now=None, surface=None, cur=None):
 
 
 def _record_join(home, joined, now):
-    """Record a join that was made: the link when the folder has none and, when the other record was the
-    shared record (its details carry a head), that head as this folder's base and its files as the
-    index. The half-applied mark, if the join left one, is removed only after them, so that a call
-    stopped before then is finished by the next one (finish_apply)."""
+    """Record a join: the link and, when it was with the shared record, that record's head and files as this folder's
+    base and index. The half-applied mark is removed only after them, so that finish_apply can finish a stopped call."""
     details = joined.get("details") if isinstance(joined.get("details"), dict) else {}
     info = details.get(JOIN_SYNC_DETAIL) if isinstance(details.get(JOIN_SYNC_DETAIL), dict) else {}
     link = info.get("link")
@@ -1394,8 +1307,7 @@ def _record_join(home, joined, now):
 
 
 def _record_files(home):
-    """{key: [{"path", "size", "mtime_ns", "sha256"}]} of the record loaded into incoming/: from the
-    checked load when there is one, else worked out from the files."""
+    """{key: [{"path", "size", "mtime_ns", "sha256"}]} of the record loaded into incoming/."""
     checked = syncload.checked(home)
     if checked is not None and isinstance(checked.get("records"), dict):
         return dict((key, [dict(item) for item in files]) for key, files in checked["records"].items()

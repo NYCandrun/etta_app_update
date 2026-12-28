@@ -1,23 +1,8 @@
-"""Joining a folder that has history to a shared record that has history, and an export of the
-same learner (docs/design/SYNC.md, sections 1.3, 1.4 and 7.4), tested on folders directly,
+"""Joining a folder that has history to a shared record that has history (syncjoin.py), tested on folders
 without a store.
 
-Two copies of one learner's folder stand for a computer and the shared record: they share a
-history up to a point, then each may study on its own through the engine's own functions. The
-shared record's copy is put into the computer's .etta-sync/incoming/ exactly as a whole load
-would put it there: every carried file, byte for byte, with its own modification time. Every
-file a command writes is given the command's time, so the files' times agree with the history.
-
-- compare names one of the six cases of section 1.4, sums up each side's work in counts and
-  dates, counts an import event as no work, and never changes the folder;
-- join applies each outcome: nothing moves, the folder is brought up to date, the folder's
-  record stays and what only the record has is copied in, the folder's work is set aside and
-  the folder takes the record (combine), the folder takes the record (keep-shared), or the
-  shared record is copied first and the folder kept (keep-folder);
-- before anything in the folder changes, a full copy goes to exports/etta-before-link-<date>.zip,
-  every file about to be overwritten or removed must be in it, and an interrupted join is
-  finished; another learner is refused with nothing written;
-- an export of the same learner is brought in and joined like the shared record.
+Two copies of one learner's folder stand for a computer and the shared record. Every file a command writes is
+given the command's time, so modification times agree with the history.
 """
 
 import json
@@ -47,16 +32,15 @@ from datetime import datetime, timezone  # noqa: E402
 
 START = datetime(2026, 12, 21, 15, 0, 0, tzinfo=timezone.utc)
 NOW = "2026-12-21T18:00:00Z"                     # the clock while the tests run
-SETTINGS = {"utc_offset_minutes": -300}          # the learner's local time is five hours behind
+SETTINGS = {"utc_offset_minutes": -300}
 LEARNER = {"name": "Ada", "target": "astrophysics"}
 NANOSECONDS = 10 ** 9
-DAY = 24 * 60                                   # minutes in a day
+DAY = 24 * 60                                   # minutes
 BEFORE_LINK = "exports/etta-before-link-2026-12-21.zip"
 SHARED_BEFORE_LINK = "exports/etta-shared-before-link-2026-12-21.zip"
 
 
 def at(minutes):
-    """START plus this many minutes."""
     return START + timedelta(minutes=minutes)
 
 
@@ -65,8 +49,8 @@ def ns(when):
 
 
 def snapshot(folder):
-    """Every folder and file under `folder`: {relative path: None for a folder, or (bytes,
-    modification time in nanoseconds) for a file}."""
+    """{relative path: None for a folder, or (bytes, modification time in nanoseconds) for a file} of
+    everything under `folder`."""
     found = {}
     for root, dirs, names in os.walk(folder):
         found[os.path.relpath(root, folder).replace(os.sep, "/") + "/"] = None
@@ -89,8 +73,8 @@ def carried(folder):
 
 
 def stage(home, record_home):
-    """Put a whole copy of `record_home` into `home`/.etta-sync/incoming/, as a load of the
-    shared record would: every carried file, byte for byte, with its modification time."""
+    """Put a whole copy of `record_home` into `home`/.etta-sync/incoming/, as a load of the shared
+    record would."""
     incoming = syncstate.incoming_dir(home)
     shutil.rmtree(incoming, ignore_errors=True)
     for path, (data, mtime_ns) in carried(record_home).items():
@@ -105,9 +89,8 @@ def zip_files(path):
 
 
 class Device(object):
-    """One copy of the learner's folder, driven through the engine's functions one command at
-    a time. Each command loads the record afresh, as a separate run of etta.py would, and the
-    files it writes are given its time."""
+    """One copy of the learner's folder. Each command loads the record afresh, as a separate run of
+    etta.py would, and the files it writes are given its time."""
 
     def __init__(self, home):
         self.home = home
@@ -143,7 +126,7 @@ class Device(object):
         return self.command(when, call)
 
     def quiz(self, when, cid, tag, record=True):
-        """A whole quiz (new, submit, record) a minute apart; or, without `record`, one left in progress."""
+        """A whole quiz, a minute between steps; or, without `record`, one left in progress."""
         quiz = standard_quiz(tag)
         out = self.command(when, lambda state: quizflow.new(self.home, state, CUR, cid, "standard", quiz, when))
         later = when + timedelta(minutes=1)
@@ -161,7 +144,7 @@ class Device(object):
         return self.command(when, lambda state: lessons.add_note(self.home, state, text, when))
 
     def write(self, rel, text, when):
-        """A file the learner (or the tutor for them) writes, which records no event."""
+        """A file the learner writes, which records no event."""
         store.write_text(self.home, rel, text)
         self.stamp([rel], when)
 
@@ -177,11 +160,8 @@ class Device(object):
 
 
 class JoinCase(unittest.TestCase):
-    """A computer folder and a copy of it standing for the shared record, which share a history:
-
-    shared: init; set-up; a quiz on alg_001; a note an hour after the start (the common point)
-
-    Each test lets either side study after that point (study_on_computer, study_on_record)."""
+    """A computer folder and a copy of it standing for the shared record, which share a history up to the
+    common point (a note an hour after the start). Either may study after it."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-sync-join-")
@@ -204,13 +184,11 @@ class JoinCase(unittest.TestCase):
             os.environ["ETTA_NOW"] = previous
 
     def study_on_computer(self):
-        """A lesson on alg_003 with notes and a quiz on it, then a chart: on December 21."""
         self.computer.lesson(at(70), "alg_003", "Think of the number line as a road.")
         self.computer_quiz = self.computer.quiz(at(75), "alg_003", "C")
         self.computer.write("charts/slope-field.svg", "<svg>slope</svg>\n", at(81))
 
     def study_on_record(self):
-        """A quiz on alg_019 and a note, on the record's device: on December 21."""
         self.record_quiz = self.record.quiz(at(72), "alg_019", "Q")
         self.record.note(at(80), "Prefers short sessions")
 
@@ -226,7 +204,6 @@ class JoinCase(unittest.TestCase):
         return caught.exception
 
     def assert_plain(self, text):
-        """A message in sentences, with no shorthand left in by mistake."""
         self.assertTrue(text and text.strip(), "every message and every fix says something")
         self.assertTrue(text.rstrip().endswith((".", "?", ")")), text)
         for shorthand in ("TODO", "%s", "%d", "%r", "None", "e.g.", "i.e.", "etc"):
@@ -236,8 +213,7 @@ class JoinCase(unittest.TestCase):
         self.assertEqual(snapshot(folder or self.computer.home), before)
 
     def assert_holds_record(self, folder=None, record=None, also=()):
-        """The folder's carried files are the record's, byte for byte and time for time, plus the
-        paths in `also`."""
+        """The folder's carried files are the record's, plus the paths in `also`."""
         mine = carried(folder or self.computer.home)
         theirs = carried((record or self.record).home)
         self.assertEqual(sorted(set(mine) - set(theirs)), sorted(also))
@@ -342,15 +318,14 @@ class CompareTest(JoinCase):
         self.assertIn("(Ben) on December 21, 2026", out["say"])
 
     def test_an_import_does_not_count_as_work(self):
-        # A folder made from an export of the record (its history and one import event) is behind
-        # a record that studied since: the import is not work.
+        # A folder made from an export of the record holds one import event of its own.
         imported = import_copy(self.tmp, self.computer, "imported", at(65))
         self.study_on_record()
         stage(imported.home, self.record.home)
         out = syncjoin.compare(imported.home)
         self.assertEqual(out["case"], syncjoin.FOLDER_BEHIND)
         self.assertEqual((out["folder"]["events"], out["folder"]["imports"]), (0, 1))
-        # The other way round: a record made by importing an export is behind a folder that studied.
+        # The other way round.
         record = import_copy(self.tmp, self.computer, "record-imported", at(65))
         self.study_on_computer()
         self.stage(record)
@@ -425,8 +400,6 @@ class CompareTest(JoinCase):
         self.assert_untouched(before)
 
     def test_a_record_in_an_older_data_format_is_refused(self):
-        # C375: the copy staged for a join names its own data format. One older than this
-        # engine reads is not compared or joined; the folder is left as it is.
         incoming = self.stage()
         for name in (store.STATE_FILE, store.BAK_FILE):
             path = os.path.join(incoming, name)
@@ -474,7 +447,6 @@ class CompareTest(JoinCase):
         out = syncjoin.summary_of_work(events, words)
         self.assertEqual(out["events"], 18)
         self.assertEqual(out["imports"], 1)
-        # C411: the counts have one more field, for corrected lesson pages (none here).
         self.assertEqual(dict((field, out[field]) for field in syncjoin.COUNT_FIELDS),
                          {"quizzes": 2, "corrections": 1, "lessons": 1, "lessons_started": 1,
                           "quizzes_in_progress": 1, "notes": 1, "settings": 2, "projects": 1, "placements": 1,
@@ -489,7 +461,6 @@ class CompareTest(JoinCase):
                          "nothing that counts as study")
 
     def test_a_recorded_placement_check_is_not_called_a_quiz_in_progress(self):
-        # Its event names no quiz, so the question before a join said "a quiz in progress and a placement".
         def event(seq, kind, **payload):
             return {"seq": seq, "type": kind, "date": "2026-12-02", "at": "2026-12-02T12:00:00Z", "payload": payload}
         words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
@@ -500,7 +471,6 @@ class CompareTest(JoinCase):
         self.assertEqual(syncjoin.summary_of_work(events[:3], words)["words"], "a quiz in progress on December 2")
 
     def test_a_corrected_lesson_page_is_counted_and_named_as_one_and_not_as_a_change_of_another_kind(self):
-        # C411: `lesson notes` saves an event of its own, which the summary counted under "other".
         def event(seq, kind, day, **payload):
             return {"seq": seq, "type": kind, "date": day, "at": day + "T12:00:00Z", "payload": payload}
         words = syncjoin._Words(syncjoin.SOURCE_SHARED, SETTINGS, START)
@@ -512,7 +482,6 @@ class CompareTest(JoinCase):
                   event(5, "note", "2026-12-02")]
         out = syncjoin.summary_of_work(events, words)
         self.assertEqual(out["words"], "a lesson, 2 corrected lesson pages and a note from December 1 to 2")
-        # A reader of the reply finds every count it knew where it was: the new one follows them.
         self.assertEqual(list(out)[-3:], ["other", "pages_corrected", "words"])
 
     def test_dates_name_the_year_only_when_it_is_needed(self):
@@ -535,7 +504,7 @@ class JoinTest(JoinCase):
         return out
 
     def assert_before_link(self, out, before_files):
-        """The before-link zip is written, reads back whole, and holds the folder as it was."""
+        """The before-link zip is written, and holds the folder as it was."""
         self.assertEqual(out["before_link"], BEFORE_LINK)
         self.assertIn(BEFORE_LINK, out["dirty"])
         path = self.computer.path(BEFORE_LINK)
@@ -594,8 +563,7 @@ class JoinTest(JoinCase):
         self.assertEqual(store.rebuild(self.computer.home)["concepts"], state["concepts"])
 
     def test_record_files_only_in_a_folder_behind_are_removed(self):
-        # A folder made from an export imported a day later holds an import line in a day file
-        # the record does not have: it goes, and the copy made first holds it.
+        # An export imported a day later leaves an import line in a day file the record does not have.
         imported = import_copy(self.tmp, self.computer, "imported", at(DAY))
         self.study_on_record()
         stage(imported.home, self.record.home)
@@ -663,7 +631,7 @@ class JoinTest(JoinCase):
         self.assertIn("charts/slope-field.svg", [item["path"] for item in aside["files"]])
         self.assertTrue(out["say"].startswith("This folder's own work (a quiz and a lesson on December 21) is set "
                                               "aside; next it is added on top of the shared record"))
-        # The replay then carries the folder's work onto the record it now holds.
+        # The replay then adds the folder's work to the record it now holds.
         result = replay.run(self.computer.home, out["aside"], at(150), cur=CUR)
         self.assertTrue(result["done"])
         self.assertTrue(any(item.get("quiz_id") == self.computer_quiz for item in result["carried"]))
@@ -676,7 +644,7 @@ class JoinTest(JoinCase):
         self.study_on_computer()
         self.study_on_record()
         big = "projects/alg_proj_01/scan.bin"
-        self.computer.write(big, "x" * 600000, at(85))      # too large to carry: kept on this device
+        self.computer.write(big, "x" * 600000, at(85))      # too large to carry
         self.stage()
         backups = snapshot(self.computer.path("backups"))
         before = carried(self.computer.home)
@@ -789,9 +757,7 @@ class JoinTest(JoinCase):
         self.assertIsNone(syncstate.apply_pending(self.computer.home), "nothing was begun")
 
     def test_a_command_sent_while_the_join_moves_files_is_refused_and_writes_nothing(self):
-        """C014: a command that saved after the join's last check and before its files moved
-        was written over, with nothing said and no copy kept. The join now holds the folder's
-        lock, so a real command sent at that moment waits and is refused."""
+        """The join holds the folder's lock, so a command sent at that moment is refused."""
         self.study_on_record()
         self.stage()
         real = syncstate.begin_apply
@@ -821,8 +787,7 @@ class JoinTest(JoinCase):
     def test_a_file_the_copy_cannot_hold_is_kept_and_named(self):
         self.study_on_computer()
         self.study_on_record()
-        # A learner's file with the name the export gives its own list of contents stays out of
-        # every export, so no copy of it can be made first.
+        # An export leaves out a learner's file named like its own list of contents, so it cannot be copied first.
         self.computer.write(transfer.MANIFEST_NAME, "{}\n", at(85))
         self.stage()
         out = self.join(syncjoin.KEEP_SHARED)
@@ -882,7 +847,7 @@ class JoinTest(JoinCase):
         real = replayaside.set_aside
 
         def stop(*args, **kwargs):
-            raise KeyboardInterrupt()       # the process stops part-way: the marker stays, as after a crash
+            raise KeyboardInterrupt()       # the marker stays, as after a crash
 
         with mock.patch.object(replayaside, "set_aside", side_effect=stop), \
                 mock.patch.object(syncstate, "end_apply", return_value=[]):
@@ -931,7 +896,7 @@ class JoinTest(JoinCase):
         self.assertIsNone(syncjoin.finish(self.computer.home))
 
 
-# --- an export of the same learner (section 7.4) ---------------------------------------------------
+# --- an export of the same learner -----------------------------------------------------------------
 
 class ExportTest(JoinCase):
     def export(self, device, name="record.zip"):
@@ -1036,8 +1001,8 @@ def history_line(home, seq):
 
 
 def rewrite_history(home):
-    """Write every history line again with other spacing: the same events, but no line the
-    other copy holds, as in a folder whose history was written out again by another program."""
+    """Write every history line again with other spacing: the same events, but no line the other copy
+    holds."""
     for path in store.history_paths(home):
         with open(path, "rb") as handle:
             events = [json.loads(raw.decode("utf-8")) for raw in handle if raw.strip()]
@@ -1047,8 +1012,7 @@ def rewrite_history(home):
 
 
 def import_copy(tmp, device, name, when):
-    """A new folder holding an export of `device`, imported at `when`: its history, then one
-    import event."""
+    """A new folder holding an export of `device`, imported at `when`: its history, then one import event."""
     zip_path = os.path.join(tmp, name + ".zip")
     transfer.export_zip(device.home, zip_path, now=when)
     fresh = Device(os.path.join(tmp, name, "Etta")).init(when)

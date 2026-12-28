@@ -7,7 +7,7 @@ All paths are relative to `claude-plugin/`.
 ## Where the course lives
 
 - **The source** is `tools/curriculum_src/<subject>.json`, one pretty-printed file for each of the twelve subjects. This is the only place a concept or a project is written.
-- **The placement table** (which concepts a placement quiz marks as known) is not in that folder. It is the `PLACEMENT` table at the top of `tools/build_curriculum.py`, with the reason for each step in a comment beside it.
+- **The placement table** (which concepts a placement quiz marks as known) is not in that folder. It is the `PLACEMENT` table at the top of `tools/build_curriculum.py`.
 - **The shipped data** under `etta/skills/etta-tutor/data/` (`curriculum/*.json` and `placement.json`) is built from those two and is never edited by hand. A test compares it with a fresh build.
 
 The order of the course is the order of the files: the subjects in `constants.DOMAIN_ORDER`, then each subject's modules in their `order`, then the concepts as they are written in the module. A learner meets the concepts in that order. An id is a name, not a position.

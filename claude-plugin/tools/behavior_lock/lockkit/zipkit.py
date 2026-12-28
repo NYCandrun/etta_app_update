@@ -1,7 +1,6 @@
 """Take an export zip apart and put it together again, changed, for the import scenarios.
 
-The zips written here are the same bytes on every run: every member carries a fixed date and
-the members are written in a fixed order.
+The zips written here are the same bytes on every run.
 """
 
 import hashlib
@@ -22,10 +21,9 @@ def read(path):
 
 
 def write(path, manifest, members, first=None, flags=None, methods=None, order=None, twice=None):
-    """Write a zip. `manifest` (a dictionary, or bytes written as they are, or None for no
-    manifest) goes first unless `first` names another member. `flags` maps a member name to
-    flag bits to set (bit 1 marks a member as encrypted), `methods` maps a member name to a
-    compression method, `twice` names a member to write a second time."""
+    """Write a zip. `manifest` (a dictionary, bytes written as they are, or None for no manifest) goes first unless
+    `first` names another member. `flags` maps a member name to flag bits to set (bit 1 marks it as encrypted),
+    `methods` to a compression method; `twice` names a member to write a second time."""
     names = list(order or sorted(members))
     if first:
         names.remove(first)
@@ -54,9 +52,8 @@ def write(path, manifest, members, first=None, flags=None, methods=None, order=N
 
 
 def _set_flag_bits(path, name, bits):
-    """Set flag bits of one member in the zip's central directory (the list at the end of the
-    file that readers go by). The zipfile module will not write a member marked as encrypted,
-    so the two bytes are changed in the finished file."""
+    """Set flag bits of one member in the finished file's central directory, because the zipfile module will not write a
+    member marked as encrypted."""
     with open(path, "rb") as handle:
         data = bytearray(handle.read())
     encoded = name.encode("utf-8")
@@ -76,7 +73,6 @@ def _json(value):
 
 
 def entry(manifest, name):
-    """The manifest's entry for the member `name`."""
     for item in manifest["files"]:
         if item["path"] == name:
             return item
@@ -84,7 +80,6 @@ def entry(manifest, name):
 
 
 def set_member(manifest, members, name, data, listed=True):
-    """Put `data` in the zip as `name`; with `listed` the manifest records its size and SHA-256."""
     members[name] = data
     if not listed:
         return

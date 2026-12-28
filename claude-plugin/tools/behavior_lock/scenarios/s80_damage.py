@@ -1,5 +1,4 @@
-"""Folders that are damaged, out of date or in the way: what open, status, doctor, rebuild and
-the next saved change do with each."""
+"""Folders that are damaged, out of date or in the way, and what the engine does with each."""
 
 import datetime
 import json
@@ -25,14 +24,12 @@ def master(t, days=3):
 
 
 def copy_of(t, source, name):
-    """A copy of the master folder under another name, made the current folder."""
     t.copy(source, t.folder(name), "the scenario copied the master folder to %s" % name)
     return t.use(name)
 
 
 def look(t, change=True):
-    """What a tutor would run on a folder that may be damaged; then one saved change and a
-    second look, to see what the save repaired."""
+    """What a tutor would run on a folder that may be damaged; then one saved change and a second look."""
     root = os.path.dirname(t.home)
     t.run("open", "--root", root, home=False)
     t.run("status")
@@ -162,7 +159,7 @@ def marker_history_versions(t):
         state["schema_version"] = 1
         t.put(t.inside(name), oldexport.state_text(state), note="the scenario set the data format of %s to 1" % name)
     look(t)
-    t.run("init", "--utc-offset", 0)                                        # never over a record that is kept
+    t.run("init", "--utc-offset", 0)
     t.run("export")
     t.run("quiz", "status")
 
@@ -330,7 +327,6 @@ def locks_leftovers_in_the_way(t):
     t.run("quiz", "submit", "--file", t.write({"answers": {"q1": "a"}}))
     t.run("quiz", "discard")
 
-    # Paths that are not an Etta folder.
     nowhere = t.box.path("Nowhere", "Etta")
     for words in (("status",), ("doctor",), ("session",), ("rebuild",), ("export",), ("quiz", "status"), ("dashboard",)):
         t.run(*words, home=nowhere)
@@ -349,9 +345,8 @@ def locks_leftovers_in_the_way(t):
 
 
 def skill_copy(t, name):
-    """A copy of the whole skill folder inside the sandbox, to be damaged. Returns the copy's
-    scripts folder. The copy is recorded by what differs from the original: the engine's own
-    code and data are the thing under test, not something to record."""
+    """A copy of the skill folder in the sandbox, to be damaged. The recording lists only what differs from the
+    original. Returns the copy's scripts folder."""
     skill = os.path.dirname(t.box.scripts)
     target = t.box.path("skills", name)
     shutil.copytree(skill, target, ignore=shutil.ignore_patterns("__pycache__"))
@@ -375,7 +370,7 @@ def skill_data_damaged(t):
 
     whole = skill_copy(t, "whole")
     for words in views:
-        t.ok(*words, scripts=whole)                                         # the copy works as the original does
+        t.ok(*words, scripts=whole)
 
     cases = (
         ("no-index", lambda data: t.remove(os.path.join(data, "curriculum", "index.json"))),

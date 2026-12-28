@@ -1,5 +1,4 @@
-"""What a session leaves behind: per run a transcript, the logs and the scores; for the whole
-session a summary.md with a table of pass rates."""
+"""What a session leaves behind: the transcript, logs and scores of each run, and a summary.md with the pass rates."""
 
 import json
 import os
@@ -25,7 +24,6 @@ def money(amount):
 
 
 def save_run(folder, outcome, events):
-    """The files of one run."""
     os.makedirs(folder, exist_ok=True)
     head = "# %s, run %d\n\n%s\n\nEnded: %s. Turns: %d. Cost: %s.\n\n" % (
         outcome["scenario"], outcome["run"], outcome["about"], outcome["ended"], outcome["turns"],
@@ -52,7 +50,7 @@ def cell(outcomes, tier, name):
 
 
 def summary(session, outcomes, scenarios):
-    """The text of summary.md. `session` holds what was asked for, `outcomes` one entry per run."""
+    """The text of summary.md. `outcomes` holds one entry per run."""
     by_name = dict((scenario["name"], [item for item in outcomes if item["scenario"] == scenario["name"]])
                    for scenario in scenarios)
     out = ["# Teaching check", ""]
@@ -116,8 +114,8 @@ def summary(session, outcomes, scenarios):
 
 
 def in_american(text):
-    """The text with every British word marked by its American one, so that a file of results,
-    which quotes what was said, may stand in a repository held to American English."""
+    """The text with every British word replaced by a mark that names the American one, because published results stand
+    in a repository held to American English."""
     for _ in range(20):
         problems = problems_in(text)
         if not problems:

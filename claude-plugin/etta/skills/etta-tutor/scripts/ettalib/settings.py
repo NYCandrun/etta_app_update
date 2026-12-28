@@ -1,14 +1,6 @@
 """The learner's settings and the learner's own fields: what each may hold, and how one is stored.
 
-The `set` command and the replay of another device's sitting (replay.py) both store a setting through
-`apply`, so what one refuses the other refuses.
-
-What must always hold:
-  - a value that is not allowed is refused (E_BAD_SETTING) before anything is changed, and a
-    text or a list that is too long is refused, never cut;
-  - one stored setting is one store.commit, of the type "setting", with the key and the value;
-  - the interests in a new record's profile stop setup only when one of them is too long. When there
-    are too many, or they are not a list, what is not kept is named in the warnings.
+The `set` command and the replay of another device's sitting (replay.py) both store through `apply`.
 """
 
 from . import clock
@@ -25,7 +17,7 @@ NOTHING = ("", "none", "null")        # how "no value" may be spelled for name, 
 SETTING_KEYS = C.SETTING_KEYS
 LEARNER_SETTINGS = C.LEARNER_SETTINGS
 LEARNER_WORDS = ("name", "goal", "interests")          # `set` reads these from a file
-# Not settings: a record that holds one keeps it, and it is never shown or set.
+# A record may still hold one of these; it is never shown or set.
 RETIRED_SETTINGS = ("engine_profile",)
 PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
@@ -114,7 +106,7 @@ def zone_offset_minutes(name, now):
 
 def bad_zone(name):
     if not zone_data():
-        # Python 3.8 has no zoneinfo, which no data helps, and some systems have no tz data.
+        # Installing the data does not help Python 3.8, which has no zoneinfo.
         install = ("Offer to install the missing data (python -m pip install tzdata) and run this again, or give"
                    if clock.ZoneInfo else "Give")
         return EttaError("E_BAD_SETTING", "This machine has no time-zone data, so %r cannot be used." % name,
@@ -127,7 +119,7 @@ def bad_zone(name):
 
 
 def zone_data():
-    """Can any IANA zone be looked up here? (UTC is in every copy of the data.)"""
+    """Whether any IANA zone can be looked up here. UTC is in every copy of the data."""
     if clock.ZoneInfo is None:
         return False
     try:
@@ -140,14 +132,10 @@ def zone_data():
 # --- storing one setting -------------------------------------------------------------------
 
 def apply(home, state, key, value, now):
-    """Store one setting or learner field, already checked (`clean`), and save it as one "setting" event.
-
-    Setting a time zone also stores its offset as it is now, which the clock reads where zone data is missing.
-    Setting an offset is refused (E_BAD_SETTING) while a stored time zone decides the local day."""
+    """Store and commit one setting or learner field, already checked by `clean`. Setting a time zone also stores
+    its current offset, which the clock reads where zone data is missing."""
     zone = (state.get("settings") or {}).get("tz")
     if key == "utc_offset_minutes" and zone and zone_offset_minutes(zone, now) is not None:
-        # The clock follows the zone name wherever it can be used (clock._tzinfo), so the offset would be
-        # stored and never read.
         raise EttaError("E_BAD_SETTING", "The time zone %r is set and decides the local day, so an offset "
                         "would change nothing." % zone,
                         "To change the zone: set tz <IANA name>. To use a fixed offset instead: "
@@ -172,9 +160,7 @@ def change(home, state, cur, key, value, now):
 # --- a new record --------------------------------------------------------------------------
 
 def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now):
-    """What `init` starts a record with: (the settings, the learner fields, the warnings). Whatever `profile`
-    holds that is not kept as written is named in the warnings. A time zone this machine does not know is
-    refused, unless `utc_offset` stands in for it."""
+    """What `init` starts a record with: (settings, learner fields, warnings)."""
     settings = {"daily_goal_minutes": clean(cur, "daily_goal_minutes", goal_minutes),
                 "days_per_week": clean(cur, "days_per_week", days_per_week)}
     warnings = []
@@ -184,7 +170,7 @@ def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now)
         offset = zone_offset_minutes(tz, now)
         if offset is not None:
             settings["tz"] = tz
-            settings.setdefault("utc_offset_minutes", offset)   # used where zone data is missing
+            settings.setdefault("utc_offset_minutes", offset)
         elif utc_offset is None:
             raise bad_zone(tz)
         else:
@@ -199,8 +185,7 @@ def for_new_home(cur, profile, goal_minutes, days_per_week, utc_offset, tz, now)
 
 
 def profile_interests(profile, warnings):
-    """The interests a profile file gives, as the list `clean` takes; what is not kept as written is named in
-    `warnings`."""
+    """The interests in a profile file, as a list; what is not kept as written is named in `warnings`."""
     given = profile.get("interests")
     change_words = "To change the list: set interests --file <file>."
     if given is None:
@@ -222,8 +207,7 @@ def profile_interests(profile, warnings):
 
 
 def interests_from(data, path):
-    """The interests in the JSON of a `set interests --file` file: a list of short texts, an object holding that
-    list under "interests" or "value", or a single text."""
+    """The interests in `data`, the parsed JSON of a `set interests --file` file."""
     if isinstance(data, dict):
         for key in ("interests", "value"):
             if key in data:

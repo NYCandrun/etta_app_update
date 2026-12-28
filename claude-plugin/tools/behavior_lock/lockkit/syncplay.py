@@ -1,32 +1,8 @@
 """The tutor's side of the shared record, played against the simulated store.
 
-The engine never talks to the store that keeps a learner's shared record. It prints steps
-(read this, write these files, wait, say this to the learner), and the tutor carries each
-one out with the store's tools and then runs the command the step names next. Here a Device
-does what the tutor does, exactly as references/sync.md tells it to:
-
-    read    made with the surface's tool (Claude Code's code_tool and code_args as printed, or
-            the generic form in a chat) and saved to a file; then the step's "then" command
-            with the file's path, "if_more" with the next page's cursor, or "if_nothing"
-    write   made from the files named, with the versions they expect and the retry key; then
-            "then" with the version the store gave, "if_refused" with the first line of the
-            store's error, or "if_no_reply" when the reply was lost
-    wait    waited (the clocks move on); then "then"
-    say     the words are for the learner; when they ask which learner's record to use, the
-            Device answers with the name it was given (`choose`); then "then"
-    ready   done
-
-Every command a step names is run as printed, through the engine's real command line, with
-the placeholders (<the file the read saved>, <the nextCursor the reply gives>, ...) filled
-in. Every call to the store is written into the recording as a "store" step, so a change in
-what the engine asks of the store shows up there even before it shows in a later reply.
-
-    page = Page(t)                                   one record page in the simulated store
-    desk = page.device("computer")                   a computer's tools (Claude Code)
-    phone = page.device("phone", kind="chat")        a chat's tools
-    t.use("Desk", device=desk)                       from now on every recorded change is saved
-    desk.begin(t.ok("sync", "link", "--slug", page.slug, "--new", "--surface", "code"))
-    phone.start(slug=page.slug, root=t.make_folder("phone-files"))
+The engine never talks to the store. It prints steps (read, write, wait, say, ready); a Device carries each one out as
+references/sync.md tells the tutor to, and runs the command the step names next. Every call to the store is recorded as
+a "store" step.
 """
 
 import copy
@@ -37,7 +13,7 @@ from datetime import timedelta
 
 from . import sim_store
 
-MOST_STEPS = 400            # more steps than any sitting needs: a loop is a failure, not a hang
+MOST_STEPS = 400            # more than any sitting needs, so that a loop ends
 PLACEHOLDER = re.compile(r'"?<([^<>]+)>"?')
 
 
@@ -78,7 +54,7 @@ class Device(object):
         self.said = []
         self.last = None
         self.choice = None              # the answer when the engine asks which copy to keep
-        self.env = None                 # extra environment variables for this device's commands
+        self.env = None
         self.before_call = None         # a function given each read or write step just before it is made
 
     # --- the ways in --------------------------------------------------------------------------
@@ -103,10 +79,8 @@ class Device(object):
         return self.next("--closing")
 
     def begin(self, reply):
-        """Follow the steps a sync command's own reply starts with. When that first reply
-        names a command to run once the steps are done ("after_ready"), run it and follow its
-        steps too; when the engine then asks which copy to keep and this device was given an
-        answer (`choice`), give it."""
+        """Follow the steps a sync command's own reply starts with, then those of the command it names for afterward
+        ("after_ready"), and answer when the engine asks which copy to keep."""
         if reply.get("home"):
             self._moved(reply["home"])
         after = reply.get("after_ready")
@@ -116,8 +90,7 @@ class Device(object):
         return self.answer(last, after)
 
     def answer(self, last, command=None):
-        """Answer a question the last reply asks (its "join" or "adopt" part has "ask": true)
-        with this device's `choice`, when it has one."""
+        """Answer the question the last reply asks, if it asks one, with this device's `choice`, if it has one."""
         asked = last if last.get("ask") and last.get("choices") else None
         for part in ("join", "adopt"):
             if asked is None and isinstance(last.get(part), dict) and last[part].get("ask"):
@@ -134,8 +107,7 @@ class Device(object):
         return self.follow(self.call(argv))
 
     def carry(self, reply):
-        """What the tutor does with the "sync" field of a reply to a command that recorded a
-        change: carry out the save it holds, or run the command it names."""
+        """Carry out the save a reply's "sync" field holds, or run the command it names."""
         field = reply.get("sync")
         if isinstance(field, dict) and "step" in field:
             return self.follow(dict(field["step"], home=self.home))
@@ -144,8 +116,7 @@ class Device(object):
         return None
 
     def call(self, argv):
-        """Run a command a step named, on this device's folder (or with no folder when the
-        command carries --root)."""
+        """Run a command a step named, on this device's folder, or on none when the command carries --root."""
         home = False if "--root" in argv else (self.home or False)
         reply = self.tutor.run(*argv, home=home, carry=False, env=self.env)
         if reply.exit == 0 and reply.get("home"):
@@ -160,8 +131,7 @@ class Device(object):
     # --- following the steps ----------------------------------------------------------------------
 
     def follow(self, reply):
-        """Carry out each step printed until "ready", until a command fails, or until the
-        sitting stops. Returns the last reply."""
+        """Carry out each step until "ready", a failed command or a stopped sitting. Returns the last reply."""
         for _ in range(MOST_STEPS):
             self.last = reply
             kind = reply.get("step")
@@ -236,7 +206,6 @@ class Device(object):
         if outcome == "stopped":
             return {"stopped": True}
         if outcome != "answered":
-            # "If a read itself fails (the tool is missing, or refuses), stop the loop."
             return {"stopped": True, "read_failed": outcome}
         saved = answer.get("file")
         cursor = answer.get("nextCursor") or None
@@ -281,8 +250,7 @@ class Device(object):
 
     @staticmethod
     def argv_of(text, values):
-        """A command a step printed ("sync next --saved <the file the read saved>", say) as the
-        argument list the command line takes, its placeholders filled in by `values`."""
+        """The argument list of a command a step printed, with each <placeholder> filled in by `values(its words)`."""
         marks = {}
 
         def mark(match):
@@ -296,8 +264,7 @@ class Device(object):
     # --- things that go wrong on this device -----------------------------------------------------------
 
     def fault(self, name, *args, **kwargs):
-        """Inject a failure into this device's tools (see sim_store.Surface): stop_after,
-        resume, lose_reply, stale_reads, refuse, reset_sandbox, clear_faults."""
+        """Inject a failure into this device's tools: `name` is a method of sim_store.Surface."""
         getattr(self.surface, name)(*args, **kwargs)
         self.tutor.box.note({"kind": "store", "surface": self.surface.name, "fault": name,
                              "with": self._clean({"args": list(args), "kwargs": kwargs})})

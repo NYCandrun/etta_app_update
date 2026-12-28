@@ -1,23 +1,6 @@
-"""Holding a value to a class of ettalib/typed.py (no tests of its own).
+"""Checks a value against a class of ettalib/typed.py, which the engine itself never does.
 
-The classes of typed.py are annotations: the engine never checks a value against them. The
-tests do, with `problems`, so that a field the engine starts to write, stops writing or
-writes as another kind of value fails a test until typed.py says the same.
-
-    problems(record, typed.QuizRecord)      [] when the value fits, else plain sentences
-    quiz_problems(home)                     the same for every quiz record, the quiz in
-                                            progress and every quiz event of a learner's folder;
-                                            a quiz event of a type with no declared payload is
-                                            a problem too
-    ArgumentWatch()                         the same for every argument a function of the
-                                            annotated modules declares with a class of typed.py,
-                                            at each call made while the watch is on
-
-What is checked: a field the class does not name; a value of the wrong kind (true and
-false are not numbers; a whole number passes where a number is asked for); and a field
-that is always there and is missing. That last check needs Python 3.9 or later: on 3.8 a
-class does not keep which of its fields may be missing, so there it is left out and the
-other two are made.
+On Python 3.8 a missing field is not found: there a class does not keep which of its fields may be missing.
 """
 
 import functools
@@ -35,19 +18,14 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from ettalib import grading, quizflow, quizlog, quizschema, replay, store, typed  # noqa: E402
 
-# The modules whose functions declare their arguments with the classes of typed.py. replay.py
-# is the reader among them (C433): it declares what it reads of a quiz, and no more.
 ANNOTATED = (quizflow, quizlog, quizschema, grading, store, replay)
 
-# The events of a quiz that typed.py does not declare, each with where its payload is
-# declared instead. Nothing else is left out: quiz_problems reports a quiz event that is
-# neither in PAYLOADS nor here.
+# The quiz events typed.py does not declare, with where each is declared instead.
 DECLARED_ELSEWHERE = {
     "placement": "the placement module's event, with no quiz id: its payload is the placement the state "
                  "holds (PLACEMENT in shape.py)",
 }
 
-# The quiz events whose payload typed.py declares, by the event's type.
 PAYLOADS = {
     "quiz_new": typed.QuizNewPayload,
     "quiz_save": typed.QuizSavePayload,
@@ -66,14 +44,13 @@ def is_typed_dict(kind):
 
 
 def always(kind):
-    """The fields of a TypedDict class that are always there, or None where this Python
-    cannot say (3.8)."""
+    """The fields of a TypedDict class that are always there, or None on Python 3.8, which cannot say."""
     return getattr(kind, "__required_keys__", None)
 
 
 def problems(value, kind, where="it"):
-    """Plain sentences, one for each way `value` does not fit `kind` (a class of typed.py or
-    any annotation built from the kinds that module uses): [] when it fits."""
+    """One sentence for each way `value` does not fit `kind` (a class of typed.py or an annotation built from
+    them): [] when it fits."""
     found = []
     _check(value, kind, where, found)
     return found
@@ -146,7 +123,6 @@ def _check(value, kind, where, found):
 
 
 def _fields(kind, _kept={}):
-    """{field: declaration} of a class of typed.py, worked out once for each class."""
     if kind not in _kept:
         _kept[kind] = typing.get_type_hints(kind)
     return _kept[kind]
@@ -162,9 +138,7 @@ def _shown(value):
 
 
 def quiz_problems(home):
-    """Every way the quiz files and quiz events of a learner's folder do not fit typed.py:
-    each quiz record, the quiz in progress when there is one (with the questions sealed in
-    it), and the payload of every quiz event. [] when all of it fits."""
+    """`problems` for a learner's folder: each quiz record, the quiz in progress, and every quiz event's payload."""
     found = []
     quizzes = os.path.join(home, "quizzes")
     for base, _folders, names in sorted(os.walk(quizzes)):
@@ -188,7 +162,6 @@ def quiz_problems(home):
             found += problems(event.get("payload"), kind, "the payload of event %s (%s)"
                               % (event.get("seq"), event.get("type")))
         elif is_quiz_event(event) and event.get("type") not in DECLARED_ELSEWHERE:
-            # C427: such an event was passed over, so three real ones were never checked.
             found.append("event %s is a %s, a quiz event whose payload ettalib/typed.py does not declare: "
                          "declare it there and name the class in PAYLOADS (tests/test_typed_support.py)"
                          % (event.get("seq"), event.get("type")))
@@ -196,8 +169,6 @@ def quiz_problems(home):
 
 
 def is_quiz_event(event):
-    """Whether a history event is a quiz's: its type says so ("quiz_...", "testout_..."), or
-    its payload names a quiz ("quiz_id")."""
     kind, payload = event.get("type"), event.get("payload")
     return (isinstance(kind, str) and kind.startswith(("quiz_", "testout_"))
             or isinstance(payload, dict) and "quiz_id" in payload)
@@ -206,9 +177,8 @@ def is_quiz_event(event):
 # --- the arguments of the annotated functions ----------------------------------------------
 
 def declared_arguments():
-    """[(module, the function's name, the function, {argument: declaration})] for every
-    function of the ANNOTATED modules that declares an argument, or what it returns (under
-    "return"), with a class of typed.py."""
+    """[(module, function name, function, {argument: declaration})] for every function of the ANNOTATED modules
+    that uses a class of typed.py. What it returns is declared under "return"."""
     found = []
     for module in ANNOTATED:
         for name, function in inspect.getmembers(module, inspect.isfunction):
@@ -222,48 +192,23 @@ def declared_arguments():
 
 
 class ArgumentWatch:
-    """While it is on, every call of a function of the ANNOTATED modules has each argument
-    that is declared with a class of typed.py held to its declaration as the call is made,
-    and what the function returns held to the declaration of that.
+    """While it is on, checks each declared argument and return value of the ANNOTATED modules' functions at
+    every call.
 
         with ArgumentWatch() as watch:
             ...                             commands, quizzes
-        watch.found                         [] when everything fitted, else plain sentences,
-                                            each said once however often it was seen
-        watch.checked, watch.functions      how many values were held, of which functions
+        watch.found                         the faults, each said once ([]: everything fitted)
+        watch.checked, watch.functions      how many values were checked, of which functions
 
-    The saved files and the events say nothing of this: a function may be handed a table
-    that is not yet what its declaration promises (a quiz record before it has its score)
-    and still write a file that fits.
-
-    HOW: while the watch is on, each such function stands in its module behind a wrapper
-    that looks at the values and passes them on untouched; `stop` puts the functions back.
-    (A hook on every call of the process, sys.setprofile, sees the same calls and made a
-    learner's six weeks take four times as long.)
-
-    WHAT IT DOES NOT CHECK:
-
-    - a table a function changes after it was called and before it returns;
-    - a function no watched command reaches, a value no watched command gives it, and an
-      argument left to its default;
-    - a method of a class: only the functions of a module are put behind the wrapper. The
-      five modules of the quiz have none that declares a class of typed.py; replay.py has
-      most of its declarations on the methods of its _Replay class, so of the replay only
-      `_quiz_payload` and `_same_questions` are watched;
-    - a call made through a reference to the function that was taken before the watch began
-      (a table of functions, a default argument, `from module import name`). The engine
-      holds none to these functions today: they are called by name, through their module;
-    - what an alias of typed.py that stands for "any table" admits (PartialRecord): by
-      its nature everything fits it;
-    - on Python 3.8, a field that is missing (`always` above): there only an undeclared
-      field or a value of the wrong kind is found.
+    Not seen: methods of a class, an argument left to its default, and calls through a reference taken before
+    the watch began.
     """
 
     def __init__(self):
         self.found = []
         self.checked = 0
         self.functions = set()
-        self._replaced = []         # (module, name, the function itself), in the order replaced
+        self._replaced = []         # (module, name, the function itself)
 
     def __enter__(self):
         self.start()
@@ -283,7 +228,6 @@ class ArgumentWatch:
             setattr(module, name, function)
 
     def _watched(self, module, name, function, declared):
-        """`function` behind a wrapper that holds its declared values and changes nothing."""
         known = "%s.%s" % (module.__name__.rsplit(".", 1)[-1], name)
         signature = inspect.signature(function)
         arguments = [(argument, kind) for argument, kind in declared.items() if argument != "return"]

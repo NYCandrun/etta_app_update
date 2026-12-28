@@ -1,8 +1,4 @@
-"""Tests for the stand-in artifact store (tests/sync_fake_store.py).
-
-The shared-record tests trust this stand-in to behave as the real store does (section 11.1 of
-docs/design/SYNC.md), so each behavior it promises is checked here on its own.
-"""
+"""Tests for the stand-in artifact store (tests/sync_fake_store.py)."""
 
 import ast
 import json
@@ -46,7 +42,6 @@ class StoreCase(unittest.TestCase):
         return store
 
     def file(self, data, name=None):
-        """A file holding one document, as the engine writes it before a save."""
         self.count = getattr(self, "count", 0) + 1
         path = os.path.join(self.tmp, name or "doc-%04d.json" % self.count)
         with open(path, "w", encoding="utf-8") as handle:
@@ -114,8 +109,8 @@ class VersionsAndWrites(StoreCase):
         self.write([(HEAD, {"gen": 1}, None)])
         before = self.store.documents()
         self.refused(fake.REFUSED_CONFLICT, self.write, [
-            (REC + "/p/s000000001", {"i": 1}, None),          # a new slot: fine on its own
-            (HEAD, {"gen": 2}, 5),                            # a stale head: refused
+            (REC + "/p/s000000001", {"i": 1}, None),          # fine on its own
+            (HEAD, {"gen": 2}, 5),                            # a stale head
         ])
         self.assertEqual(self.store.documents(), before)
         self.assertEqual(self.store.calls(outcome="refused")[-1]["paths"], [REC + "/p/s000000001", HEAD])
@@ -389,7 +384,7 @@ class Pages(StoreCase):
         reply = self.store.db_list(SLUG, "c", limit=2)
         self.assertEqual((reply["count"], [item["id"] for item in reply["documents"]]), (2, ["d0", "d1"]))
         self.assertTrue(reply["nextCursor"])
-        self.assertEqual(self.store.db_list(SLUG, "c")["count"], 5)        # the default limit is 100
+        self.assertEqual(self.store.db_list(SLUG, "c")["count"], 5)
         self.refused(fake.REFUSED_INVALID, self.store.db_list, SLUG, "c", limit=1001)
 
     def test_a_cursor_is_not_a_snapshot(self):
@@ -428,7 +423,7 @@ class SavedFiles(StoreCase):
         self.assertEqual([[key for key, _ in row] for row in rows], [["notice", "data", "id", "updatedAt", "version"]] * 2)
         items = [dict(row) for row in rows]
         self.assertEqual([(item["id"], item["version"]) for item in items], [("head", 2), ("s000000001", 1)])
-        self.assertEqual(items[1]["data"], [("a", "first"), ("z", 1)])         # keys come back sorted
+        self.assertEqual(items[1]["data"], [("a", "first"), ("z", 1)])
         self.assertEqual(items[0]["notice"], fake.NOTICE)
         for item in items:
             self.assertRegex(item["updatedAt"], TIME)
@@ -443,7 +438,7 @@ class SavedFiles(StoreCase):
             rows = [json.loads(line, object_pairs_hook=list) for line in handle]
         self.assertEqual([key for key, _ in rows[1]], ["notice", "id", "tooLarge", "updatedAt", "version"])
         self.assertEqual(dict(rows[1])["tooLarge"], True)
-        self.assertEqual(self.store.db_get(SLUG, REC + "/p/s000000002")["data"], {"i": 2})   # read on its own, it comes back whole
+        self.assertEqual(self.store.db_get(SLUG, REC + "/p/s000000002")["data"], {"i": 2})
         store = self.make_store(listing_too_large_bytes=100)
         self.write([("c/small", {"i": 1}, None), ("c/large", blob_of(101), None)], surface=store.default)
         reply = store.db_query(SLUG, "c")
@@ -557,7 +552,7 @@ class InjectedFailures(StoreCase):
         self.assertIsNone(self.store.document("c/b"))
         self.assertEqual([entry["outcome"] for entry in self.store.calls()], ["done", "done", "stopped", "stopped"])
         phone = self.store.surface("phone")
-        self.assertEqual(phone.db_list(SLUG, "c")["count"], 1)                # another device is not stopped
+        self.assertEqual(phone.db_list(SLUG, "c")["count"], 1)
         self.store.default.resume()
         self.write([("c/b", {"n": 1}, None)])
 
@@ -566,7 +561,7 @@ class InjectedFailures(StoreCase):
         self.store.default.lose_reply(on="read")
         with self.assertRaises(ReplyLost):
             self.store.db_list(SLUG, "c", as_file=True)
-        self.assertEqual(len(self.store.default.saved_files), 1)              # saved, but the reply never came
+        self.assertEqual(len(self.store.default.saved_files), 1)
         self.store.default.lose_reply(on="db_get", applied=False)
         with self.assertRaises(ReplyLost):
             self.store.db_get(SLUG, "c/a", as_file=True)
@@ -707,9 +702,7 @@ class StandsAlone(unittest.TestCase):
 
 
 class TheBehaviorLockCopy(unittest.TestCase):
-    """C319: tools/behavior_lock keeps its own copy of the stand-in store, so that the tool
-    runs without the tests folder. The two must stay the same file, or the tests and the
-    tool would try the engine against stores with different rules."""
+    """tools/behavior_lock keeps its own copy of the stand-in store, so that it runs without the tests folder."""
 
     def test_the_behavior_lock_copy_is_the_same_bytes(self):
         copy = os.path.join(_paths.TOOLS_DIR, "behavior_lock", "lockkit", "sim_store.py")

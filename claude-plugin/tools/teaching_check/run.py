@@ -2,26 +2,14 @@
 """Play the teaching scenarios: does a model that follows Etta's instructions tutor as they say?
 
     python3 -B tools/teaching_check/run.py --only side_question --runs 1
-    python3 -B tools/teaching_check/run.py [--plugin DIR] [--runs N] [--tier mechanical|all]
-                                           [--out DIR] [--jobs N] [--model NAME]
-                                           [--max-cost USD] [--max-total-cost USD] [--max-turns N]
-                                           [--resume]
-    python3 -B tools/teaching_check/run.py --dry-run
-    python3 -B tools/teaching_check/run.py --list
+    python3 -B tools/teaching_check/run.py --dry-run        canned conversations: no model is called
 
-Each scenario is a real conversation between two sessions of the claude command line: the tutor,
-which has the plugin under test, and a learner who follows a brief. The mechanical checks then
-read the log of tool calls and the learner's folder; the judged checks are scored by a third
-session. Everything is written under --out; summary.md there has the table.
+Each scenario is a conversation between two sessions of the claude command line: the tutor, which has the plugin under
+test, and a learner who follows a brief. The mechanical checks read the log and the learner's folder; a third session
+scores the judged checks. A run costs money (README.md, "What a run costs").
 
-A run costs money (README.md, "What a run costs"). --dry-run plays canned conversations with
-the real engine and calls no model.
-
-Exit code: 0 when every run was played and counts, 1 when one was not (another copy of the skill
-was used, a model call failed), 2 when the command line or a scenario is wrong. A failed check
-does not change the exit code: read the summary.
-
-Python 3.8 or later, standard library only.
+Exit code: 0 when every run was played and counts, 1 when one was not, 2 when the command line or a scenario is wrong.
+A failed check does not change it.
 """
 
 import argparse
@@ -101,7 +89,7 @@ def in_repository(path):
 
 
 def plugin_name(plugin):
-    """The plugin's name, after checking that the folder holds the tutor."""
+    """(the plugin's name, its version), after checking that the folder holds the tutor."""
     for rel in (".claude-plugin/plugin.json", "skills/%s/SKILL.md" % SKILL, "skills/%s/scripts/%s" % (SKILL, log.ENGINE_FILE)):
         if not os.path.isfile(os.path.join(plugin, *rel.split("/"))):
             raise scenarios.BadScenario("%s is not the plugin's folder: it has no %s" % (plugin, rel))
@@ -111,7 +99,7 @@ def plugin_name(plugin):
 
 
 def fingerprint(plugin):
-    """A short hash of every file of the plugin, so that two sessions can be told apart."""
+    """A short hash of every file of the plugin."""
     digest = hashlib.sha256()
     for folder, dirs, names in os.walk(plugin):
         dirs[:] = sorted(name for name in dirs if name not in ("__pycache__", ".git"))
@@ -124,8 +112,7 @@ def fingerprint(plugin):
 
 
 def prepare(root, plugin, scenario):
-    """The run's own folder: a copy of the plugin, the learner's starting folder, and the rest.
-    Its name says nothing of the scenario or of a test, because the tutor sees it in every path."""
+    """Fill the run's own folder. The tutor sees these names in every path, so none of them may hint at a test."""
     place = dict((name, os.path.join(root, name)) for name in ("plugin", "desk", "home", "tmp"))
     place["root"] = root
     for name in ("desk", "home", "tmp"):
@@ -139,7 +126,6 @@ def prepare(root, plugin, scenario):
 
 
 def learner_folders(place):
-    """Every learner's folder the run left behind."""
     found = []
     for top in (place["desk"], place["home"], place["tmp"]):
         for folder, _dirs, names in os.walk(top):
@@ -272,8 +258,7 @@ def run_folder(options, outcome):
 
 
 def earlier(out, session, chosen, runs):
-    """The runs an earlier session left in `out` that count and are asked for again: --resume keeps them.
-    What does not count is cleared away, to be played again."""
+    """The runs in `out` that count and are asked for again. What does not count is deleted, to be played again."""
     path = os.path.join(out, "session.json")
     if not os.path.isfile(path):
         raise scenarios.BadScenario("--resume needs the folder of an earlier session: there is no %s" % path)
@@ -300,7 +285,7 @@ def earlier(out, session, chosen, runs):
 
 
 def left_alone(out, others):
-    """Every run on record of the scenarios this command did not name."""
+    """Every run in `out` of the scenarios this command did not name."""
     found = []
     for item in others:
         for name in sorted(os.listdir(os.path.join(out, item["name"]))):
@@ -310,7 +295,7 @@ def left_alone(out, others):
 
 
 def judge_again(outcome, scenario, options, purse):
-    """Score the judged checks of a kept run afresh, from its log: for a question put right since."""
+    """Score the judged checks of a kept run afresh, from its log."""
     with open(os.path.join(run_folder(options, outcome), "events.jsonl"), encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
     aside = os.path.realpath(os.path.join(options["work"], uuid.uuid4().hex[:8]))

@@ -1,31 +1,12 @@
-"""One scenario's own folder, and everything that is recorded about it.
-
-A Sandbox is a fresh temporary folder that holds all a scenario touches:
+"""One scenario's own temporary folder, and everything that is recorded about it.
 
     <sandbox>/work/          where the engine is started, and where the tutor writes its files
     <sandbox>/userhome/      $HOME for the engine (it should stay empty)
     <sandbox>/tmp/           $TMPDIR for the engine (it should stay empty)
     <sandbox>/<any>/Etta     the learners' folders the scenario makes
 
-`engine()` runs one command and records its arguments, exit code, output and error output.
-After every command the whole sandbox is listed again: every folder, and every file with its
-SHA-256, size and modification time. Only what changed since the listing before is written
-down, so a step's "files" entry reads as "this command wrote these and removed those". A
-file the engine wrote outside a learner's folder shows up like any other.
-
-Three things keep a recording the same from run to run:
-
-  - The sandbox's real path (a new temporary folder each time) is replaced by <SANDBOX>
-    wherever it appears in arguments, output and file contents, and the engine's own folder
-    by <SKILL>. Hashes and sizes are taken after that replacement.
-  - The engine runs with the pins of ../pin/sitecustomize.py, a fixed time zone and a fixed
-    hash seed, all set in its environment.
-  - A file written during a command gets the command's --now as its modification time (the
-    pin reports that time while the command runs, and `_stamp` sets it afterward). A time
-    the engine set on purpose is left alone and recorded as it is.
-
-What the scenario itself does between commands (writing a quiz file, damaging a state file)
-is recorded too, as a "setup" step with a note and the files it changed.
+The whole sandbox is listed again after every command, and what changed is recorded. Real paths are replaced by the
+tokens below before anything is hashed or measured.
 """
 
 import base64
@@ -40,9 +21,7 @@ import tempfile
 import time
 import zipfile
 
-# os.readlink has been in Python since long before 3.8. It is imported under a name of its
-# own because the project's Python 3.8 rule flags every ".readlink" it sees, meaning the
-# pathlib method, which needs 3.9.
+# Under a name of its own because the project's Python 3.8 rule takes any ".readlink" for pathlib's, which needs 3.9.
 from os import readlink as _read_link
 
 from . import textdelta
@@ -88,8 +67,8 @@ class Sandbox(object):
         self.tmp = self.path("tmp")
         for folder in (self.work, self.userhome, self.tmp):
             os.makedirs(folder)
-        self.steps = []             # what is recorded, in order
-        self.commands = 0           # engine commands run so far
+        self.steps = []
+        self.commands = 0
         self.listing = {}           # relative path -> entry, as of the last listing
         self.texts = {}             # relative path -> the lines of its text, as of the last listing
         self.live = set()           # relative paths whose time is the real clock's, never stamped
@@ -111,7 +90,7 @@ class Sandbox(object):
         return os.path.relpath(path, self.root).replace(os.sep, "/")
 
     def _path_tokens(self):
-        """(real text, token) pairs, longest first: the sandbox, and the engine's own folder."""
+        """(real text, token) pairs, longest first."""
         skill = os.path.dirname(self.scripts)
         pairs = {self.root: ROOT_TOKEN, skill: SKILL_TOKEN, os.path.realpath(skill): SKILL_TOKEN}
         ordered = sorted(pairs.items(), key=lambda item: (-len(item[0]), item[0]))
@@ -125,8 +104,7 @@ class Sandbox(object):
         return data
 
     def clean(self, data):
-        """Recorded form of some output: text with the real paths replaced, or, when it is not
-        UTF-8 text, {"base64": ...}."""
+        """`data` as text with the real paths replaced, or {"base64": ...} when it is not UTF-8."""
         if isinstance(data, str):
             data = data.encode("utf-8", "surrogateescape")
         data = self.clean_bytes(data)
@@ -138,16 +116,14 @@ class Sandbox(object):
     # --- what the scenario does itself ---------------------------------------------------------
 
     def touched(self, note, when=None):
-        """The scenario changed files itself: `note` says what, for the recording. The files
-        get the scenario's time `when` at the next listing."""
+        """Record that the scenario changed files itself. They get its time `when` at the next listing."""
         self._notes.append(note)
         self._changed = True
         if when is not None:
             self._stamp_ns = epoch_ns(when)
 
     def note(self, entry):
-        """Record something that is neither a command nor a change of files (a call to the
-        simulated store, say)."""
+        """Record something that is neither a command nor a change of files."""
         self._flush_setup()
         self.steps.append(entry)
 
@@ -169,9 +145,7 @@ class Sandbox(object):
         now_ns = epoch_ns(now)
         self._flush_setup(now_ns)
         self.commands += 1
-        # The random bytes depend on the scenario and the command's number only. The hash seed
-        # also takes the salt, so that a run with another salt shows whether anything the
-        # engine prints or writes depends on the order of a set or a dictionary of strings.
+        # Only the hash seed takes the salt: a recording must not depend on the order of a set.
         seed = hashlib.sha256(("%s|%d" % (self.base_name, self.commands)).encode("utf-8")).hexdigest()
         salted = hashlib.sha256(("%s|%d|%s" % (self.base_name, self.commands, self.salt)).encode("utf-8")).hexdigest()
         scripts = scripts or self.scripts
@@ -219,9 +193,8 @@ class Sandbox(object):
     # --- listing the sandbox -------------------------------------------------------------------
 
     def _list_again(self, stamp_ns, since_ns):
-        """List the sandbox, stamp what was written since `since_ns` (real clock) with the
-        scenario's time `stamp_ns`, and return what changed since the listing before:
-        {"changed": {path: entry}, "removed": [path]}."""
+        """List the sandbox and return what changed since the listing before: {"changed": {path: entry}, "removed":
+        [path]}. What was written since `since_ns` (real clock) gets the scenario's time `stamp_ns`."""
         started = time.time_ns()
         current, lines_now = {}, {}
         for base, dirs, names in os.walk(self.root):
@@ -246,8 +219,7 @@ class Sandbox(object):
                     lines_now[rel] = lines
         self._stamp(self.root, stamp_ns, since_ns, started)
         changed, removed = {}, sorted(rel for rel in self.listing if rel not in current)
-        # Texts as they stood before this listing, by hash: a file that is now a copy of
-        # what another file held (state.json.bak, a daily backup) is recorded as that copy.
+        # By hash, so that a file which is now a copy (state.json.bak, a daily backup) is recorded as one.
         before = {}
         for rel in sorted(self.texts):
             before.setdefault(self.listing[rel]["sha256"], rel)
@@ -319,11 +291,8 @@ class Sandbox(object):
         return entry, lines
 
     def _as_in_the_engine(self, full, rel):
-        """Whether `rel` lies in a copy a scenario made of the engine's skill folder and is the
-        same there as in the folder it was copied from. Such a file or folder is left out of
-        the listing: it is the engine under test itself (its code and its data), not something
-        the engine did. What differs from the original is listed like anything else: a file the
-        scenario damaged, and anything the engine wrote into the copy."""
+        """Whether `rel` lies in a copy a scenario made of the engine's skill folder and is the same as the original.
+        It is then the engine under test, not something the engine did, and is left out of the listing."""
         for folder, source in self.copies.items():
             if rel != folder and not rel.startswith(folder + "/"):
                 continue
@@ -362,8 +331,7 @@ def _json_size(value):
 
 
 def _zip_members(data):
-    """[[name, size, CRC, [year, month, day, hour, minute, second]], ...] of a zip file, so
-    that a difference between two zips can be named; None when it cannot be read as a zip."""
+    """[[name, size, CRC, [year, month, day, hour, minute, second]], ...], or None when it cannot be read as a zip."""
     import io
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -374,8 +342,7 @@ def _zip_members(data):
 
 
 def folder_fingerprint(folder):
-    """{relative path: [size, modification time]} of every file under a folder, for noticing
-    that something was written there."""
+    """{relative path: [size, modification time in ns]} of every file under a folder."""
     seen = {}
     for base, dirs, names in os.walk(folder):
         dirs.sort()

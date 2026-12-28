@@ -1,29 +1,5 @@
-"""ettalib/typed.py: the declared dictionaries of a quiz are what the engine writes.
-
-typed.py is annotations only, so nothing in the engine fails when it is wrong. These tests
-are what holds it: to the field lists test_quizflow_record.py pins, and to real values, by
-taking quizzes of every kind and holding each file and event to its class. The end-to-end
-journeys (test_e2e_journey.py, test_e2e_scenarios.py) hold every quiz file they leave to the
-same classes.
-
-C426: a declaration is also a promise to the function that carries it, and the files could
-not show that one broken: `quiz record` handed a record still without its score, its review
-and its log to helpers that declared a finished QuizRecord, and every file it wrote fitted.
-So the quizzes below are taken under a watch (test_typed_support.ArgumentWatch) that holds
-each declared argument to its declaration as the call is made, and what a function returns
-to the declaration of that; so are the learners of test_e2e_scenarios.py. What the watch
-does not check is listed in its description. The two limits that matter most: a function
-no watched command reaches is not checked at all, and on Python 3.8 a missing field is
-not found (there the watch finds only an undeclared field or a value of the wrong kind).
-The check itself (`problems`) reads a tuple since C426, so the (question, result) pairs
-the grading passes around are held too.
-
-C433: the replay (ettalib/replay.py) is the other reader of what the quiz commands write.
-Its functions declare a quiz event's payload, a quiz record and the quiz in progress with
-the same classes, and WhatTheReplayReadsOfAQuiz reads the module's source and fails when a
-field is read from one of them that its declaration does not have. What that reading does
-not cover is listed in the class's description.
-"""
+"""Checks the classes of ettalib/typed.py against the field lists test_quizflow_record.py pins, and against what
+the engine writes, passes around and reads back (replay.py) for quizzes of every kind."""
 
 import ast
 import copy
@@ -43,9 +19,8 @@ from _paths import DESIGN_DIR, SCRIPTS_DIR
 from ettalib import constants as C
 from ettalib import grading, placement, quizflow, quizlog, quizschema, replay, store, typed
 
-# The fields a class declares that the lists of test_quizflow_record.py do not pin for a quiz
-# just recorded, each with what writes it. A field typed.py declares must be pinned there or
-# listed here, so a field cannot be declared that nothing writes.
+# The fields a class declares that test_quizflow_record.py does not pin for a quiz just recorded, with what
+# writes each.
 ONLY_SOMETIMES = {
     "QuizRecord": {
         "amended": "a correction (quizflow._amend_results); pinned in test_a_correction_and_a_relabel",
@@ -76,7 +51,7 @@ class TheModuleItself(unittest.TestCase):
         self.assertEqual([node for node in imported if isinstance(node, ast.Import)], [])
 
     def test_every_class_reads_on_this_python(self):
-        # On Python 3.8 typing.TypedDict is itself such a class, so only the module's own count.
+        # On Python 3.8 typing.TypedDict passes is_typed_dict too.
         classes = [value for value in vars(typed).values()
                    if is_typed_dict(value) and value.__module__ == typed.__name__]
         self.assertGreater(len(classes), 20)
@@ -86,9 +61,6 @@ class TheModuleItself(unittest.TestCase):
                 self.assertEqual(problems({}, kind) if not (always(kind) or ()) else [], [])
 
     def test_the_notes_on_the_transfer_mark_do_not_say_it_is_for_a_right_answer_only(self):
-        # C434: "not_transfer" corrects the question's label whatever the answer was
-        # (grading.lowering_marks; a miss wrongly flagged as a new setting becomes an
-        # ordinary miss, tests/test_quizflow_amend.py). The notes said "a right answer".
         with open(os.path.join(SCRIPTS_DIR, "ettalib", "typed.py"), encoding="utf-8") as handle:
             notes = [line.split("#", 1)[1] for line in handle
                      if line.strip().startswith("not_transfer:") and "#" in line]
@@ -102,8 +74,6 @@ class TheModuleItself(unittest.TestCase):
                              {"not_transfer": True})
 
     def test_the_architecture_document_does_not_say_the_quiz_has_no_declared_shape(self):
-        # C434: section 7 still said "The quiz record and the quiz events have no shared
-        # schema", which section 5 of the same document contradicts since typed.py.
         with open(os.path.join(os.path.dirname(DESIGN_DIR), "ARCHITECTURE.md"), encoding="utf-8") as handle:
             text = " ".join(handle.read().split())
         limits = text.split("## 7. Known limits")[1]
@@ -112,8 +82,6 @@ class TheModuleItself(unittest.TestCase):
         self.assertIn("`replay.py`", limits.split("`ettalib/typed.py`")[1][:1200])
 
     def test_every_class_says_what_it_is(self):
-        # A class a reader meets by name has a line of its own; the "Always" halves and the
-        # small pieces named only inside another class are explained there.
         for name in ("Question", "PublicQuestion", "PendingQuiz", "Judgment", "Change", "KeyedResult", "LoweringMarks",
                      "Graded",
                      "Result", "Score", "LogEntry", "QuizRecord", "QuizBeingGraded", "QuizNewPayload",
@@ -124,8 +92,6 @@ class TheModuleItself(unittest.TestCase):
 
 
 class TheCheckTheTestsUse(unittest.TestCase):
-    """`problems` is the check every other test here rests on, so it is shown to find each
-    kind of fault."""
 
     GOOD = {"correct": 3, "total": 4, "percent": 75}
 
@@ -171,7 +137,6 @@ class TheCheckTheTestsUse(unittest.TestCase):
         self.assertEqual(problems({}, typing.List[str]), ["it is {}, not a list"])
 
     def test_a_pair(self):
-        # C426: the (question, result) pairs the grading passes around are declared as tuples.
         pair = typing.Tuple[typed.PartialCredit, int]
         credit = {"question": 1, "score": 0.5, "counted": "wrong"}
         self.assertEqual(problems((credit, 2), pair), [])
@@ -184,11 +149,8 @@ class TheCheckTheTestsUse(unittest.TestCase):
 
 
 class TheWatchOnArguments(unittest.TestCase):
-    """C426: ArgumentWatch is what holds a declared argument to its declaration while the
-    engine runs, so it is shown to see a call, to find each kind of fault, and to stop."""
 
     def test_it_watches_the_six_annotated_modules(self):
-        # C433: replay.py is the sixth; of it, the watch reaches the module's own functions only.
         self.assertEqual([module.__name__ for module in ANNOTATED],
                          ["ettalib.quizflow", "ettalib.quizlog", "ettalib.quizschema", "ettalib.grading",
                           "ettalib.store", "ettalib.replay"])
@@ -242,7 +204,7 @@ class TheWatchOnArguments(unittest.TestCase):
 
     @unittest.skipIf(always(typed.Score) is None, "Python 3.8 does not keep which fields of a class may be missing")
     def test_a_record_called_whole_before_it_is(self):
-        # The statement quizflow._whole makes is not checked by the engine. It is here.
+        # quizflow._whole only casts: the engine does not check the record is whole.
         being_graded = {"kind": "standard", "concept": "alg_001", "quiz_id": "q-1", "title": "T",
                         "date": "2026-12-21", "created_at": "t", "recorded_at": "t", "hash": "h", "felt": None,
                         "questions": [], "answers": {}, "results": [],
@@ -273,8 +235,6 @@ class TheWatchOnArguments(unittest.TestCase):
 
 
 class TheClassesAndThePinnedLists(unittest.TestCase):
-    """The lists of test_quizflow_record.py say which fields each shape holds, and are held
-    to the engine there. Here the classes are held to the lists."""
 
     def assertDeclares(self, kind, always_there, sometimes=()):
         """`kind` always has exactly `always_there`, and may have exactly `sometimes` as well."""
@@ -291,8 +251,6 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
                          "now pinned for a quiz just recorded: take it off ONLY_SOMETIMES")
 
     def test_the_quiz_being_graded_is_the_record_before_it_has_what_comes_last(self):
-        # C426: one class for the record while `quiz record` builds it. It names the fields of
-        # the whole record and no other, and differs only in which of them are always there.
         self.assertEqual(sorted(fields(typed.QuizBeingGraded)), sorted(fields(typed.QuizRecord)))
         self.assertEqual({name: kind for name, kind in typing.get_type_hints(typed.QuizBeingGraded).items()},
                          typing.get_type_hints(typed.QuizRecord))
@@ -320,9 +278,7 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
         self.assertDeclares(typed.RelabelPayload, PAYLOAD_FIELDS["quiz_relabel"], replayed)
 
     def test_the_payloads_of_a_quiz_that_is_not_recorded(self):
-        # C427: quiz_save, and one class for quiz_discard and quiz_expired, whose payload is
-        # the same. Only the quiz's id is always there: the discard of a file that cannot be
-        # read holds the id (None) and "damaged" and nothing else.
+        # The discard of a file that cannot be read holds only the id (None) and "damaged".
         replayed = fields(typed.Replayed)
         self.assertDeclares(typed.QuizSavePayload, PAYLOAD_FIELDS["quiz_save"], replayed)
         dropped = set(PAYLOAD_FIELDS["quiz_discard"])
@@ -335,9 +291,6 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
         self.assertIs(PAYLOADS["quiz_expired"], typed.QuizDroppedPayload)
 
     def test_every_quiz_event_that_is_pinned_has_a_class(self):
-        # Every event test_quizflow_record.py pins has its class, but those named in
-        # DECLARED_ELSEWHERE, each with the reason (the placement event carries no quiz id and
-        # is the placement module's).
         self.assertEqual(sorted(DECLARED_ELSEWHERE), ["placement"])
         self.assertTrue(all(reason.strip() for reason in DECLARED_ELSEWHERE.values()))
         self.assertEqual(sorted(PAYLOADS), sorted(set(PAYLOAD_FIELDS) - set(DECLARED_ELSEWHERE)))
@@ -351,17 +304,13 @@ class TheClassesAndThePinnedLists(unittest.TestCase):
         self.assertEqual(sorted(fields(typed.Graded)), sorted(quizlog._RESULT_FIELDS))
 
     def test_the_marks_that_lower_a_result_are_the_two_a_judgment_may_give(self):
-        # C428: what grading.lowering_marks returns has a class of its own, which a Graded
-        # takes in whole. Neither is ever always there.
         self.assertDeclares(typed.LoweringMarks, (), ("set_aside", "not_transfer"))
-        # Python 3.8 does not keep which fields of a class may be missing (always gives None
-        # there), so on it only the first half is held: a Graded has both fields.
+        # On Python 3.8 always() is None, so there this holds only that a Graded has both fields.
         self.assertLessEqual(fields(typed.LoweringMarks), fields(typed.Graded) - (always(typed.Graded) or set()))
 
 
 class WatchedQuizCase(QuizCase):
-    """C426: a QuizCase whose every call into the annotated modules is watched: at the end
-    of the test no argument may have failed its declaration (ArgumentWatch)."""
+    """A QuizCase that fails when an argument did not fit its declaration (ArgumentWatch)."""
 
     def setUp(self):
         super().setUp()
@@ -377,14 +326,11 @@ class WatchedQuizCase(QuizCase):
 
 
 class WhatTheEngineWrites(WatchedQuizCase):
-    """Quizzes of every kind, with every file and event held to its class after each step,
-    and every declared argument held to its declaration on the way."""
 
     def assertFits(self):
         self.assertEqual(quiz_problems(self.home), [])
 
     def mixed_quiz(self):
-        """One question of each type, with a tolerance, an expected wrong answer and a figure."""
         return [mc("M 301"),
                 dict(fib("F 302"), tolerance=0.01, common_wrong=[{"answer": "999", "misconception": "adds_instead"}]),
                 free("W 303"),
@@ -446,7 +392,6 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertIn("credited", store.load_quiz_record(self.home, passed["quiz_id"]))
 
     def test_a_quiz_that_is_saved_discarded_left_to_expire_and_damaged(self):
-        # C427: the three events of a quiz that is not recorded, made by the commands themselves.
         quiz = self.mixed_quiz()
         self.new(quiz=quiz)
         quizflow.save(self.home, self.state, {"q1": "b"}, later(minutes=1))
@@ -478,7 +423,6 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertEqual([event["payload"] for event in events if event["payload"].get("damaged")],
                          [{"quiz_id": None, "kind": None, "concept": None, "damaged": True},
                           {"quiz_id": None, "damaged": True}])
-        # Each of the six kinds is held: an id of the wrong kind is found in every one.
         for event in events[1:]:
             with self.subTest(event=event["type"]):
                 spoiled = copy.deepcopy(event["payload"])
@@ -488,7 +432,6 @@ class WhatTheEngineWrites(WatchedQuizCase):
                 self.assertTrue(found[0].startswith("it.quiz_id is false, "), found)
 
     def test_a_quiz_event_with_no_declared_payload_is_reported_not_passed_over(self):
-        # C427: quiz_problems looked the type up and skipped an event it did not know.
         self.sit()
         self.assertFits()
         store.commit(self.home, self.state, "quiz_made_up", {"quiz_id": "q-1"}, later(minutes=5))
@@ -500,7 +443,6 @@ class WhatTheEngineWrites(WatchedQuizCase):
         self.assertIn("is a made_up, a quiz event whose payload", found[1])
 
     def test_a_check_a_retry_and_a_review(self):
-        # C426: the kinds the tests above do not sit, so that the watch sees every kind graded.
         self.set_rows({"alg_002": {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY,
                                    "due": day(60), "last_correct": day(-10)}})
         check = self.sit(cid="alg_002", kind="check", quiz=choice_quiz("C 141", 6, 1), wrong=("q1",))
@@ -551,15 +493,12 @@ class APlacementCheck(WatchedQuizCase):
         self.assertEqual(quiz_problems(self.home), [])
 
 
-# --- what the replay reads of a quiz (C433) --------------------------------------------------
+# --- what the replay reads of a quiz ---------------------------------------------------------
 
 REPLAY_FILE = os.path.join(SCRIPTS_DIR, "ettalib", "replay.py")
 
-# The fields replay.py reads from the payload of an event without a declaration (through
-# replay._payload), each with the event it is read from. typed.py declares the payload of a
-# quiz's event only, so these are still checked by hand, against the list in the module's
-# description. A field read this way must be listed here: a field of a quiz's event belongs
-# under its declaration instead (replay._quiz_payload).
+# The fields replay.py reads from an undeclared payload (replay._payload), with the event each is read from.
+# A field of a quiz's event does not belong here: replay._quiz_payload declares it.
 READ_BY_HAND = {
     "quiz_id": "any event: looked for in events of every type, and an event that is not a quiz's has none",
     "replayed_quiz": "any event: the same, for the events a replay of a quiz wrote",
@@ -583,8 +522,7 @@ READ_BY_HAND = {
 
 
 def _field_reads(function):
-    """[(the expression a field is read from, the field, the line)] for every read of a
-    field by its name in a function's source: x["k"], x.get("k") and "k" in x."""
+    """[(the expression read from, the field, the line)] for every x["k"], x.get("k") and "k" in x."""
     found = []
     for node in ast.walk(function):
         if isinstance(node, ast.Subscript):
@@ -603,15 +541,13 @@ def _field_reads(function):
 class ReplaySource:
     """replay.py's source, read for the names it declares with a class of typed.py.
 
-    A name is declared when it is an argument or a local with such an annotation, or is
-    given what a call returns whose function declares that (a function of replay.py, a
-    function of another engine module such as store.load_quiz_record, or typing.cast). A
-    name declared more than once in a function has every one of its declarations."""
+    A name is declared by an annotation (argument or local), or by being given what a call returns whose
+    function declares it. A name declared more than once in a function has all of those declarations."""
 
     def __init__(self, source):
         self.tree = ast.parse(source)
         self.functions = [node for node in ast.walk(self.tree) if isinstance(node, ast.FunctionDef)]
-        self.aliases = set()        # the module's own names for a declaration (_QuizPayload and the like)
+        self.aliases = set()        # the module's own names for a declaration, such as _QuizPayload
         for node in self.tree.body:
             if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
                     and self._names_typed(node.value)):
@@ -620,7 +556,6 @@ class ReplaySource:
                         if function.returns is not None and self._names_typed(function.returns)}
 
     def _names_typed(self, node):
-        """Whether an annotation names typed.py: `typed.X`, or one of the module's aliases."""
         return any(isinstance(part, ast.Attribute) and isinstance(part.value, ast.Name) and part.value.id == "typed"
                    or isinstance(part, ast.Name) and part.id in self.aliases for part in ast.walk(node))
 
@@ -629,7 +564,7 @@ class ReplaySource:
         return eval(compile(ast.Expression(body=node), "<replay.py>", "eval"), vars(replay))
 
     def of_call(self, node):
-        """The declaration of what a call returns, or None when it declares none of typed.py."""
+        """The declaration of what a call returns, or None when it names no class of typed.py."""
         if not isinstance(node, ast.Call):
             return None
         called = node.func
@@ -667,8 +602,7 @@ class ReplaySource:
         return found
 
     def declared_reads(self):
-        """[(function, the field, the line, the fields its declaration has, the classes'
-        names)] for every field read from a declared name or straight from a declaring call."""
+        """[(function, field, line, the declaration's fields, its classes' names)] for every declared read."""
         found = set()
         for function in self.functions:
             declared = self.declared(function)
@@ -684,9 +618,8 @@ class ReplaySource:
         return sorted(found, key=lambda read: (read[2], read[1]))
 
     def hand_reads(self):
-        """{field: the functions that read it} for the fields read from an undeclared event
-        payload: a name given what replay._payload returns, such a call itself, or an
-        argument called `payload` with no declaration."""
+        """{field: the functions that read it} for fields read from an undeclared payload: what replay._payload
+        returns, or an argument named `payload` with no annotation."""
         def plain(node):
             return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_payload"
         found = {}
@@ -709,9 +642,7 @@ class ReplaySource:
 
 
 def _declared_fields(kinds):
-    """(the fields, the classes' names) of what some declarations stand for. The stand-in
-    for a quiz in progress that cannot be read (typed.DamagedQuiz) has the fields of
-    quizflow.DAMAGED_OLD; "any table" (typed.PartialRecord) and None add nothing."""
+    """(the fields, the classes' names) of some declarations. PartialRecord and None add nothing."""
     names, classes, todo = set(), set(), list(kinds)
     while todo:
         kind = todo.pop()
@@ -727,37 +658,15 @@ def _declared_fields(kinds):
 
 
 def undeclared_reads(source):
-    """A sentence for every field replay.py's source reads from a declared name that none of
-    the name's declared classes has: [] when every such read is of a declared field."""
+    """A sentence for each field read from a declared name whose declarations do not have it."""
     return ["%s (line %d) reads \"%s\", a field %s does not declare"
             % (function, line, field, " or ".join(classes) or "no class of typed.py")
             for function, field, line, names, classes in ReplaySource(source).declared_reads() if field not in names]
 
 
 class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
-    """C433: replay.py read the payload of a quiz's event, a quiz record and the quiz in
-    progress by field names checked by hand against a list in its description. Its functions
-    now declare them with the classes of typed.py, and these tests read the module's source:
-    a field read from a declared name must be a field of its declaration.
-
-    WHAT THIS DOES NOT COVER:
-
-    - which event a payload is of. A payload of a quiz's event is declared as "one of the
-      quiz's events" (replay._QuizPayload), so a field passes when any of those classes has
-      it: "kind" read from a quiz_submit, which has none, is not found;
-    - a read from a name with no declaration: the replay's own tables (a step, the plan's
-      entry for a quiz, the "source" a quiz is sat again from, which is built from the
-      declared record or quiz and then read by its own names), `_words_of`'s record, and
-      the folder's quiz in progress or stored plan in `_put_back_plan`;
-    - a field whose name is not written out where it is read (a variable, a loop over the
-      table), and a table handed on whole to another module (quizlog.event_ref);
-    - the events that are not a quiz's (a lesson, a note, a setting, a project, a request):
-      typed.py does not declare their payloads. What is read of them is pinned by name in
-      READ_BY_HAND and nothing holds it to what the commands write;
-    - the kind of value a field holds, and whether a field that may be missing is there:
-      tools/typecheck.py (mypy) checks the first where mypy is installed, and no test does;
-    - the order of the lines: a name declared anywhere in a function is declared in all of it.
-    """
+    """What this cannot see: which quiz event a payload is of (a field of any of them passes), reads from an
+    undeclared name, and fields read through a variable or a loop."""
 
     @classmethod
     def setUpClass(cls):
@@ -773,8 +682,7 @@ class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
         self.assertEqual(undeclared_reads(self.source), [])
 
     def test_the_reads_it_holds_are_the_replay_s_reads_of_a_quiz_event_a_record_and_the_quiz_in_progress(self):
-        # The check is only as good as what it finds to check, so what it finds is pinned: the
-        # fields of the module's description, each read under a declaration somewhere.
+        # Pinned so that the test above cannot pass by finding nothing to check.
         by_class = {}
         for _function, field, _line, _names, classes in self.reads.declared_reads():
             by_class.setdefault(classes, set()).add(field)
@@ -822,7 +730,6 @@ class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('_record_source (line', found[0])
         self.assertIn('reads "feeling", a field QuizRecord does not declare', found[0])
-        # A read straight from the call that loads the record, and one written as `in`.
         found = self.spoiled('store.load_quiz_record(self.home, pending["quiz_id"]).get("answers")',
                              'store.load_quiz_record(self.home, pending["quiz_id"]).get("answered")')
         self.assertEqual(len(found), 1)
@@ -837,8 +744,6 @@ class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
                          "replay.py reads a field of an event's payload through _payload that READ_BY_HAND does "
                          "not list (or no longer reads one it lists). A field of a quiz's event is read from "
                          "what replay._quiz_payload returns; any other is listed there with its event.")
-        # The two a quiz's event also has are read by hand only where events of every type are
-        # gone through: nowhere else is a quiz's field read from an undeclared payload.
         self.assertEqual(sorted(found["quiz_id"]), ["__init__", "_done_there", "_pending_steps", "_quiz_ends"])
         self.assertEqual(sorted(found["replayed_quiz"]), ["_done_there", "_wrote"])
         self.assertEqual(sorted(found["kind"]), ["_request_item", "_requests_to_name"])
@@ -849,9 +754,6 @@ class WhatTheReplayReadsOfAQuiz(unittest.TestCase):
                          ["concept", "kind", "quiz_id", "replayed_from", "replayed_quiz"],
                          "the listed fields a quiz's event has as well: each is accounted for here or is "
                          "another event's field of the same name")
-        # A lesson's, where a step is planned, and that of this record's own corrections
-        # of a page (before the old page a lesson taught again leaves was looked for there,
-        # _step_for alone read it).
         self.assertEqual(sorted(found["concept"]), ["_page_replaced_here", "_step_for"])
         spoiled = ReplaySource(self.source.replace('_quiz_payload(event).get("saved")',
                                                    '_payload(event).get("saved")')).hand_reads()

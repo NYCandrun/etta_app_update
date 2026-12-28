@@ -1,26 +1,7 @@
-"""Tests for loading the shared learner record into a folder (docs/design/SYNC.md, sections 3.1,
-2.6, 6.5 and 7.2):
+"""Tests for loading the shared learner record into a folder.
 
-  - a whole load lists etta/<record id>/p page by page, following the cursors, and a kept
-    folder reads the head, then queries by part id, in groups of at most thirty, only the
-    parts that changed since its base;
-  - a listing is not a snapshot: every slot the head names is checked against the version it
-    records, and what disagrees or fails is read again with a fresh head, at most three
-    rounds, after which the load stops in plain words with the folder untouched;
-  - everything is unpacked and checked in .etta-sync/incoming/ before any file of the
-    learner's moves, and an apply that was interrupted is finished before anything else;
-  - a core that fails its check falls back to the newest kept core (or a marker, and the
-    engine rebuilds from the history); any other part that fails is loaded without, and
-    base.json marks its key not held; kept cores come back as backups/state-<date>.json;
-  - a local file that differs from the base is never overwritten: the key is a conflict for
-    the state machine; a folder whose changes touch other keys than the store's keeps them
-    (the merge without replay);
-  - a full listing reports the stray documents with their versions for the next save.
-
-The record in the fake store is made by packing directly (syncpack.plan_save, written past the
-store's checks), never by the save piece, so these tests depend on the pack format alone. The
-learner's folders are real Etta folders made by the engine's own init.
-"""
+The record in the fake store is packed with syncpack.plan_save and written past the store's checks, not
+saved through syncsave, so these tests depend on the pack format alone."""
 
 import datetime
 import hashlib
@@ -87,9 +68,6 @@ def everything(folder):
 
 
 class AFolderThatMayTakeAFreshCopy(unittest.TestCase):
-    """C432: which files a folder may hold and still take a fresh copy of the shared record
-    is one function, sync.only_sync_state. `sync next` (sync.py) and `sync link --record`
-    (synccmds.py) each had the rule written out."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-fresh-")
@@ -114,7 +92,6 @@ class AFolderThatMayTakeAFreshCopy(unittest.TestCase):
     def test_a_folder_with_only_the_sync_files_of_a_load_that_stopped(self):
         self.put(syncids.SYNC_DIR)
         self.assertIs(sync.only_sync_state(self.folder), True)
-        # The lock a command holds in the folder while it runs is not a file of the learner's.
         self.put(store.LOCK_FILE)
         self.assertIs(sync.only_sync_state(self.folder), True)
 
@@ -176,7 +153,7 @@ class LoadCase(unittest.TestCase):
         store.write_raw(home, rel, data, ns(when))
 
     def study(self, home, when, note="studied"):
-        """A command that changes the state: the core and today's history change."""
+        """A command that changes the state, so the core and today's history change."""
         state = store.load(home)
         state["settings"] = dict(state.get("settings") or {})
         store.commit(home, state, "test_setup", {"note": note}, when)
@@ -187,9 +164,8 @@ class LoadCase(unittest.TestCase):
     # --- the shared record, made by packing directly ------------------------------------------
 
     def save(self, home=None, when=NOW, publish=True):
-        """One save of what the scan finds changed: pack, plan, write every document into the
-        fake store past its checks (publish=False: a save whose documents never landed), then
-        record base.json and index.json as a confirmed save does. Returns the plan."""
+        """Pack what changed, write it into the fake store past its checks, and record base.json and
+        index.json as a confirmed save does. With publish=False the documents never land. Returns the plan."""
         home = home or self.computer
         link = syncstate.read_link(home)
         base = syncstate.read_base(home)
@@ -225,7 +201,7 @@ class LoadCase(unittest.TestCase):
         return syncids.slot_path(self.rec, self.head()["parts"][key]["slots"][number][0])
 
     def damage(self, path):
-        """Spoil one slot document's packed bytes, keeping its version as the head records it."""
+        """Spoil one slot document's packed bytes, keeping its version."""
         doc = self.fake.document(path)
         data = dict(doc["data"])
         blob = data["blob"]
@@ -235,9 +211,8 @@ class LoadCase(unittest.TestCase):
     # --- a load, driven as the tutor would --------------------------------------------------------
 
     def drive(self, home, surface=None, before=None, between=None, **start):
-        """Start a load and carry out every read it asks for, as the tutor would. `before(number,
-        step)` runs before each read, and `between(number, step)` after it and before its file is
-        used (saves landing mid-load). Returns the summary of the checked load."""
+        """Carry out every read a load asks for. `before(number, step)` runs before each read, and
+        `between(number, step)` after it and before its file is used. Returns the checked load's summary."""
         surface = surface or self.fake.default
         if "slug" not in start and not (os.path.isdir(home) and syncstate.read_link(home) is not None):
             start.update({"slug": SLUG, "rec": self.rec, "created_at": self.created_at})
@@ -279,7 +254,7 @@ class LoadCase(unittest.TestCase):
         return caught.exception
 
     def assert_plain(self, text):
-        """Words for people: no shorthand, no codes, sentences that end."""
+        """Words for people: no shorthand, no codes, whole sentences."""
         self.assertTrue(text and text[0].isupper() and text.rstrip()[-1] in ".!?", text)
         for bad in ("E_", "pid", "gen ", "N/A", " w/ ", "e.g.", "etc"):
             self.assertNotIn(bad, text)
@@ -289,7 +264,7 @@ class LoadCase(unittest.TestCase):
 
 class WholeLoad(LoadCase):
 
-    PAGE_BYTES = 2000               # a page closes after about 2,000 bytes: the listing takes several
+    PAGE_BYTES = 2000               # small, so that the listing takes several pages
 
     def setUp(self):
         LoadCase.setUp(self)
@@ -363,8 +338,6 @@ class WholeLoad(LoadCase):
         self.assertFalse(os.path.exists(syncstate.incoming_dir(phone)))
 
     def test_a_record_last_saved_in_an_older_data_format_is_refused_before_anything_is_read_in(self):
-        # C375: a shared record written by a version whose data format this engine no longer
-        # reads is refused with its head: no part is asked for, nothing is kept or moved in.
         path = syncids.head_path(self.rec)
         data = dict(self.fake.document(path)["data"])
         data["skill"] = dict(data["skill"], schema=C.SCHEMA_OLDEST_READ - 1)
@@ -478,8 +451,7 @@ class ChangedLoad(JoinedCase):
         self.assertFalse(found["unsaved"])
 
     def test_a_command_sent_while_the_load_moves_files_is_refused_and_writes_nothing(self):
-        """C014: the load that begins a sitting had the same gap as the join, between its last
-        look at the folder and the first file it moved. It now holds the folder's lock."""
+        """The folder's lock is held from the load's last look at the folder to the last file it moves."""
         self.edit("charts/slope.svg", "<svg>steeper</svg>\n", later(20))
         self.save(when=later(21))
         self.drive(self.home)
@@ -522,7 +494,7 @@ class ChangedLoad(JoinedCase):
         self.assertEqual(carried(self.home), carried(self.computer))
 
     def test_a_head_that_moved_with_no_part_changed_is_taken_from_the_head_alone(self):
-        self.save(when=later(20))                       # nothing changed: a new head, the same parts
+        self.save(when=later(20))                       # a new head, the same parts
         out = self.drive(self.home)
         self.assertEqual(self.ops(), [syncsteps.OP_GET])
         self.assertEqual(out["status"], syncload.STATUS_READY)
@@ -560,8 +532,8 @@ class ChangedLoad(JoinedCase):
         self.assertEqual(out["mode"], syncload.MODE_WHOLE)
         self.assertIn("does not name", out["why_whole"])
         self.assertEqual(out["status"], syncload.STATUS_CONFLICT)
-        # The phone's base never reached the store, so which of its files are its own work cannot
-        # be told: every file that differs from the record is kept, as a conflict.
+        # The phone's base never reached the store, so nobody can tell which of its files are its own work:
+        # every file that differs is kept, as a conflict.
         self.assertEqual(out["keys"]["conflict"], ["charts", "lessons-algebra"])
         self.assertEqual(out["keys"]["same"], ["core", "log-2026-12-3", "project-alg_proj_01", "views"])
         self.assertTrue(out["replace_ready"])
@@ -611,7 +583,7 @@ class MergeAndConflict(JoinedCase):
         self.assertEqual(dict((path, value) for path, value in after.items() if not path.startswith(".etta-sync")),
                          dict((path, value) for path, value in before.items() if not path.startswith(".etta-sync")))
         self.assertEqual(syncstate.read_base(self.home)["head"]["gen"], 1)
-        # Once the state machine has set the sitting aside, the record replaces the folder's files.
+        # As the state machine does once the sitting is set aside.
         applied = syncload.apply(self.home, replace=True)
         self.assertTrue(applied["applied"])
         self.assertEqual(carried(self.home), carried(self.computer))
@@ -724,9 +696,8 @@ class Rounds(LoadCase):
         self.assertEqual(carried(self.phone()), carried(self.computer))
 
     def keep_saving(self):
-        """Saves that land around every read of the head: three just before it, so that the head
-        names slices this load has not read at their versions, and three just after it, so that
-        the third reuses the slot of the head's chart before the load can read it."""
+        """Saves around every read of the head: three before it, so it names slices not yet read at their
+        versions, and three after, the third of which reuses the slot of the head's chart."""
         def before(number, step):
             if step["op"] == syncsteps.OP_GET:
                 self.three_saves()
@@ -775,8 +746,6 @@ class Damage(LoadCase):
         self.assertEqual(out["status"], syncload.STATUS_READY)
         self.assertEqual([item["key"] for item in out["failed"]], ["lessons-algebra"])
         self.assertEqual(out["keys"]["not_held"], ["lessons-algebra"])
-        # C367: a first load is also told where the part can be repaired. (The words ended at
-        # "Everything else is loaded." before.)
         self.assertEqual(out["say"], "One part of your saved record didn't pass its check: the lesson notes for "
                                      "algebra. Everything else is loaded. If you also keep Etta in a folder on a "
                                      "computer, open Etta there and ask it to check your shared record: it can "
@@ -803,7 +772,7 @@ class Damage(LoadCase):
         out = self.drive(phone)
         self.assertEqual(out["keys"]["not_held"], ["lessons-algebra"])
         self.assertEqual(out["keys"]["write"], ["charts"])
-        # A linked folder that is not a chat's working copy is not sent to "a computer" (C367).
+        # Only a chat's working copy is sent to "a computer".
         self.assertTrue(out["say"].endswith("Everything else is loaded."), out["say"])
         self.assertEqual(syncload.apply(phone)["say"], out["say"])
         with open(os.path.join(phone, "lessons", "algebra", "notes.md"), encoding="utf-8") as handle:
@@ -870,8 +839,6 @@ class Damage(LoadCase):
         return sorted(key for key in self.head()["parts"] if key.startswith("log-"))
 
     def test_with_no_sound_core_and_no_history_the_load_stops_and_names_the_repair(self):
-        # C359: the marker of a rebuilt core rests on the history. With that gone too, the load
-        # used to be applied and the next command to fail with advice that fits no phone.
         self.save(when=later(6))
         self.damage(self.slot_of("core"))
         for key in self.log_keys():
@@ -905,7 +872,6 @@ class Damage(LoadCase):
         self.assertIn("`sync verify`", error.fix)
 
     def test_with_no_sound_core_and_a_later_week_gone_the_load_still_rebuilds(self):
-        # The control for the two above: a record the history can still rebuild loads as before.
         self.save(when=later(6))
         week = datetime.timedelta(days=7)
         self.study(self.computer, later(0) + week, note="a week on")
@@ -1011,7 +977,7 @@ class Damage(LoadCase):
         data = b"<svg>from a partial copy</svg>\n"
         expected["charts/slope.svg"] = (len(data), ns(later(30)), hashlib.sha256(data).hexdigest())
         self.assertEqual(carried(phone), expected)
-        # The computer, kept since its last save, needs the whole record to put the two together.
+        # A kept folder needs the whole record to put the two together.
         self.steps = []
         out = self.drive(self.computer)
         self.assertEqual(out["mode"], syncload.MODE_WHOLE)
@@ -1033,7 +999,7 @@ class Interrupted(LoadCase):
         self.drive(self.home)
 
     def interrupt_after(self, writes):
-        """Make the apply stop after this many of the learner's files were written."""
+        """Stop the apply after this many of the learner's files were written."""
         real = store.write_raw
         count = [0]
 
@@ -1072,7 +1038,6 @@ class Interrupted(LoadCase):
         self.assert_plain(done["reason"][0].upper() + done["reason"][1:] + ".")
         self.assertIsNone(syncstate.apply_pending(self.home))
         self.assertFalse(os.path.exists(syncstate.incoming_dir(self.home)))
-        # The next load starts afresh and puts everything in place.
         self.steps = []
         self.drive(self.home)
         syncload.apply(self.home, link=self.new_link())
@@ -1112,8 +1077,8 @@ class Strays(LoadCase):
         plan = self.save(home=phone, when=later(31))
         self.assertEqual(plan["adopted"], [["s000000001", 1]])
         self.assertIn(["s000000001", 1, 2], plan["head"]["free"])
-        # Adopted, the first is in the free list and no longer stray. The head is now at version
-        # 2, so the save that wrote the second, which expected version 1, can never commit either.
+        # The first is in the free list now. The head is at version 2, so the save that wrote the second,
+        # which expected version 1, can never commit either.
         self.assertEqual(sync_retired.strays_for_save(phone), [["s000000002", 1]])
 
     def test_a_changed_load_finds_no_strays_and_keeps_what_the_listing_found(self):

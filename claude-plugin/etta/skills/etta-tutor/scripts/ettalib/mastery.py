@@ -2,11 +2,6 @@
 
 A window entry is a small int: 0 wrong, 1 correct, 2 wrong transfer, 3 correct transfer (a transfer
 question uses the idea in a new setting). Only the newest WINDOW answers count.
-
-    mastery = 0.75 * accuracy + 0.25 * accuracy on the transfer questions
-
-The result is rounded to MASTERY_DECIMALS places, so that a comparison with GATE never turns on a
-floating-point crumb.
 """
 
 import math
@@ -37,31 +32,28 @@ def composite(window):
     accuracy = sum(1 for a in window if a & CORRECT_BIT) / n
     transfer_rows = [a for a in window if a & TRANSFER_BIT]
 
-    # One transfer answer is too little to swing a quarter of the score.
     if len(transfer_rows) >= C.MIN_TRANSFER_ROWS:
         transfer = share_right(transfer_rows)
     else:
         transfer = accuracy
     score = _clamp01(C.W_ACCURACY_ETTA2 * accuracy + C.W_TRANSFER_ETTA2 * transfer)
     if n < C.MIN_EVIDENCE_ROWS:
-        # A handful of answers cannot clear the unlock gate.
         score = min(score, C.MIN_EVIDENCE_CAP)
     return round_mastery(score)
 
 
 def round_mastery(value):
-    """Rounded half up; Python's round() would take a half to the even neighbor."""
+    """Rounded half up; Python's round() takes a half to the even neighbor."""
     scale = 10 ** C.MASTERY_DECIMALS
     return math.floor(float(value) * scale + 0.5) / scale
 
 
 def at_gate(value):
-    """The engine's comparison with GATE: the value is always rounded first."""
+    """The value must be rounded before it is compared with GATE."""
     return round_mastery(value) >= C.GATE
 
 
 def band(mastery):
-    """Coarse level used to pitch explanations and question difficulty."""
     if mastery < C.BAND_LOW:
         return "low"
     if mastery <= C.BAND_MID:
@@ -70,8 +62,7 @@ def band(mastery):
 
 
 def decayed(mastery, days, ease):
-    """Mastery after forgetting. `days` counts the days a review is overdue, not the days since the last
-    quiz."""
+    """Mastery after forgetting. `days` counts the days a review is overdue, not those since the last quiz."""
     if days is None or days <= 0:
         return _clamp01(mastery)
     factor = math.exp(-float(days) / (C.DECAY_TAU_DAYS * max(ease, 1.0)))
@@ -79,9 +70,7 @@ def decayed(mastery, days, ease):
 
 
 def shown(value, completed):
-    """Mastery for display, rounded half up, but never at or above the gate while the concept is not
-    completed (0.7996 shows as 0.79), so a shown number never claims a completion the engine has not
-    granted."""
+    """Mastery for display, never at or above the gate while the concept is not completed (0.7996 shows as 0.79)."""
     scale = 10 ** SHOWN_DECIMALS
     hundredths = _scaled(value, scale)
     if not completed and hundredths >= _scaled(C.GATE, scale):
@@ -90,7 +79,6 @@ def shown(value, completed):
 
 
 def percent_shown(value, completed):
-    """Mastery as a whole percentage, by the same rule as `shown`."""
     percent = _scaled(value, PERCENT)
     if not completed and percent >= _scaled(C.GATE, PERCENT):
         percent = _scaled(C.GATE, PERCENT) - 1
@@ -98,8 +86,7 @@ def percent_shown(value, completed):
 
 
 def _scaled(value, scale):
-    """Rounded half up. The product is cleaned to MASTERY_DECIMALS places first (0.725 * 100 is 72.4999...
-    in floating point)."""
+    """Rounded half up, after cleaning the product to MASTERY_DECIMALS places (0.725 * 100 is 72.4999...)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         value = 0.0
     value = max(0.0, min(1.0, float(value)))
@@ -107,10 +94,8 @@ def _scaled(value, scale):
 
 
 def retry_transfer_needed(window, n, one_pass=False):
-    """The fewest transfer questions among n right answers that bring the window to the gate, or None when
-    no number does. Searched from 0 upward, because more of them do not always help: under
-    MIN_TRANSFER_ROWS the transfer term is the plain accuracy. With `one_pass` any passed quiz completes the
-    concept (session.one_pass_completes): one of them at most, where they are what falls short."""
+    """The fewest transfer questions among n right answers that bring the window to the gate, or None when no
+    number does. With `one_pass` any passed quiz completes the concept (session.one_pass_completes)."""
     for k in range(0, n + 1):
         if at_gate(_after_right_answers(window, n, k)):
             return min(k, PRACTICE_TRANSFER) if one_pass else k
@@ -119,14 +104,11 @@ def retry_transfer_needed(window, n, one_pass=False):
 
 def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUIZ_KINDS["retry"][2],
             review_n=C.QUIZ_KINDS["review"][0], one_pass=False):
-    """What perfect answers could still do for a concept not complete yet; None once it is. Forgetting is
-    left out: it lowers only a review that is overdue.
+    """What perfect answers could still do for a concept, or None once it is completed.
 
-    The retry has `retry_n` questions, or `retry_max` when only that can complete the concept; when
-    neither can, it is practice. "n_transfer" of its questions are transfer questions. "best" is the
-    mastery that all right answers would give, "completes_with" the lowest score that reaches the gate (4
-    or 5 of 5), and "perfect_quizzes_needed" the fewest perfect reviews that do: two at most, since the
-    second passed quiz in a row completes the concept. With `one_pass` any passed quiz completes it."""
+    The retry has `retry_max` questions only when that can complete the concept and `retry_n` cannot. "best" is
+    the mastery after all right answers, "completes_with" the lowest score that reaches the gate.
+    "perfect_quizzes_needed" is two at most: a second passed quiz in a row completes the concept."""
     if completed:
         return None
     window = list(window or [])

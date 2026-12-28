@@ -1,11 +1,8 @@
-"""The three model roles (tutor, learner, judge), each a session of its own of the claude
-command line, and the canned roles that stand in for them in a dry run.
+"""The three model roles (tutor, learner, judge), each a session of its own of the claude command line, and the canned
+roles that stand in for them in a dry run.
 
-Every call is `claude -p` with the message on standard input. The sessions are kept apart from
-whatever is installed on this machine: each has a new home folder and a new settings folder
-(CLAUDE_CONFIG_DIR), loads no settings, no MCP server and no plugin but the one it is given,
-and gets only the environment variables listed below. So the sign-in has to come from the
-environment (see README.md).
+Each session has a new home folder and settings folder and gets only the environment variables listed below, so the
+sign-in has to come from the environment (README.md).
 """
 
 import json
@@ -42,8 +39,8 @@ class CeilingReached(RoleFailed):
 
 
 def environment(home, config, tmp, model=None):
-    """The environment of one role: nothing from this session but the sign-in and the network.
-    The time zone is the one the starting folders are made in; helper agents get the same model."""
+    """The environment of one role: nothing from this session but the sign-in and the network. TZ is the zone the
+    starting folders are made in."""
     starts = PASSED_ON_STARTS + tuple(start for name, start in CLOUD_STARTS.items() if os.environ.get(name))
     env = dict((name, value) for name, value in os.environ.items() if name in PASSED_ON or name.startswith(starts))
     env.update({"HOME": home, "CLAUDE_CONFIG_DIR": config, "TMPDIR": tmp,
@@ -55,9 +52,8 @@ def environment(home, config, tmp, model=None):
 
 
 def cost_of(result, before=0.0):
-    """What one call cost, from its result. On a resumed session "total_cost_usd" counts the whole
-    session so far, so the per-model figures since the last result are used where they are given,
-    and otherwise what the total has grown by since `before`, the total of the call before."""
+    """What one call cost. On a resumed session "total_cost_usd" counts the whole session, so the figures since the last
+    result are used when given, and otherwise the growth since `before`, the total of the call before."""
     since = result.get("model_usage_since_last_result")
     if isinstance(since, dict) and since:
         return sum(usage.get("costUSD") or 0.0 for usage in since.values())
@@ -113,15 +109,14 @@ class Session(object):
 
 
 class Tutor(Session):
-    """The model under test: tools, the plugin copy, and a note on where it is running."""
+    """The model under test."""
 
     def __init__(self, place, model, claude="claude", refuse_once=None):
         super().__init__(os.path.join(place["root"], "tutor"), model, claude, cwd=place["desk"], home=place["home"],
                          tmp=place["tmp"])
         self.plugin, self.note, self.extra = place["plugin"], place["note"], []
-        # Only these may run without a person to ask: the plain engine line of this copy, and files
-        # in the run's own folder. Anything else is refused, as it would be with nobody at the
-        # keyboard; guard.py also refuses whatever names a place outside the run's folder.
+        # Only these may run without a person to ask; anything else is refused. guard.py also refuses whatever names a
+        # place outside the run's folder.
         root = "/" + place["root"]
         allowed = ["Bash(python3 -B %s *)" % os.path.join(place["skill"], "scripts", log.ENGINE_FILE), "Read(%s/**)" % root, "Glob", "Grep", "Skill", "Task",
                    "Edit(%s/**)" % ("/" + place["tmp"]), "Edit(%s/**)" % ("/" + place["desk"])]
@@ -151,7 +146,6 @@ class Learner(Session):
 
 
 class Judge(Session):
-    """The model that scores one transcript, once, in a fixed form."""
 
     def __init__(self, root, model, system, schema, claude="claude"):
         super().__init__(os.path.join(root, "judge"), model, claude)
@@ -174,8 +168,8 @@ class Judge(Session):
 # --- the dry run --------------------------------------------------------------------------------
 
 class CannedTutor(object):
-    """Plays written turns: each step says something, writes a file or runs one engine command
-    for real, and comes back as the objects the claude command would have printed."""
+    """Plays written turns. Engine commands are run for real; the turn comes back as the objects the claude command
+    would have printed."""
 
     def __init__(self, place, turns, plugin_name, skill):
         self.place, self.turns, self.number, self.spent, self.models = place, turns, 0, 0.0, set()

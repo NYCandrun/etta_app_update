@@ -1,17 +1,5 @@
-"""Turns a learner's answers into verdicts, one question at a time.
-
-1. `grade_objective` checks an answer against the answer key. A typed answer it cannot settle comes back
-   "uncertain", never as a guess: one the checker cannot read, one that only writes back an
-   expression the prompt shows (`restates_prompt`), or a long decimal for an exact key (`_long_decimal`).
-2. `apply_judgment` merges in the tutor's judgment: a score for a free response, a decision on an
-   "uncertain" answer, an override of a keyed "incorrect", and the marks "set_aside" and "not_transfer".
-
-Rules that must hold:
-- A judgment never turns a keyed "correct" into "incorrect". A right answer under a wrong key is left out
-  of the count instead ("set_aside").
-- A blank is never credited.
-- Nothing here reads or writes a file, or changes its arguments.
-"""
+"""Turns a learner's answers into verdicts, one question at a time: `grade_objective` checks an answer
+against the key, then `apply_judgment` merges in what the tutor decided."""
 
 import json
 import re
@@ -21,8 +9,7 @@ from . import constants, mathq, restate, typed
 from .errors import EttaError
 
 BLANK = "(blank)"
-# An expression still to be worked out: it holds an operation, a fraction bar, a power or a root. A
-# minus that only leads the answer is a sign, not an operation.
+# An expression still to be worked out. A minus that only leads the answer is a sign, not an operation.
 _UNWORKED = re.compile(r"[+*/^]|sqrt|\u221a|(?<=.)-")
 _LATEX_FRACTION = re.compile(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}")
 _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"), ("**", "^"),
@@ -30,9 +17,8 @@ _SAME_SIGN = (("\\times", "*"), ("\\cdot", "*"), ("\u00d7", "*"), ("\u00b7", "*"
 # An option's id and then its text: "b) 12", "(b) 12", "B. 12", "b: 12".
 _ID_THEN_TEXT = re.compile(r"(.+?)[).:]\s+(\S.*)\Z", re.DOTALL)
 OVERRIDE_BASES = ("key_error", "equivalent_answer")
-# The reasons "set_aside" takes, and what the report says about each. "invalid" is for an answer the key
-# wrongly marked right, or a question that had no answer. An answer the key wrongly marked wrong is
-# credited by an override instead ("key_error").
+# The reasons "set_aside" takes, and what the report says about each. "invalid" is not for an answer the
+# key wrongly marked wrong: an override credits that one ("key_error").
 SET_ASIDE = {"repeat": "left out: repeated an earlier question",
              "invalid": "left out: the answer key was wrong"}
 NOT_TRANSFER_NOTE = "counted as an ordinary question"
@@ -41,8 +27,7 @@ NOT_TRANSFER_NOTE = "counted as an ordinary question"
 # --- step 1: the answer key --------------------------------------------------
 
 def grade_objective(question: typed.Question, answer) -> Optional[typed.KeyedResult]:
-    """Grade one answer against the key. Returns None only for an answered free response, which
-    the tutor scores; a blank is incorrect whatever the type."""
+    """Grade one answer against the key. None only for an answered free response, which the tutor scores."""
     text = "" if answer is None else str(answer).strip()
     kind = question.get("type")
     if kind == "multiple_choice":
@@ -70,8 +55,7 @@ def _result(verdict, correct_answer, learner_answer, misconception=None) -> type
 
 
 def credited(objective: typed.KeyedResult) -> typed.KeyedResult:
-    """`objective` with the key's credit in place of its verdict. For an old quiz recorded again
-    by a replay, when the checker has been made stricter since (quizlog.first_judgments)."""
+    """`objective` marked correct, for a replayed quiz that an earlier, less strict checker credited."""
     return _result("correct", objective["correct_answer"], objective["learner_answer"])
 
 
@@ -85,7 +69,6 @@ def _grade_multiple_choice(question: typed.Question, text) -> typed.KeyedResult:
         misconception = chosen.get("misconception")
     return _result(
         "correct" if is_correct else "incorrect",
-        # The option's text, not its id: this is what a review shows.
         correct["text"] if correct else None,
         chosen["text"] if chosen else text,
         misconception,
@@ -93,8 +76,7 @@ def _grade_multiple_choice(question: typed.Question, text) -> typed.KeyedResult:
 
 
 def names_no_option(question: typed.Question, text):
-    """Whether a typed multiple-choice answer names none of the options ("I think b", "b?"). The
-    key marks it incorrect, and the tutor decides which option was meant."""
+    """Whether a typed multiple-choice answer names none of the options ("I think b", "b?")."""
     return bool(text) and _chosen_option(question.get("options") or [], text) is None
 
 
@@ -129,8 +111,7 @@ def bare_option_id(text):
 
 
 def option_text(text):
-    """An option's text as it is matched. Letter case is kept, because it carries meaning in a
-    unit or a symbol: "5 mW" is not "5 MW"."""
+    """An option's text as it is matched. Letter case is kept: "5 mW" is not "5 MW"."""
     return " ".join(str(text).split())
 
 
@@ -163,17 +144,13 @@ def equals_key(question: typed.Question, text):
 
 def restates_prompt(question: typed.Question, text):
     """Whether a fill-in answer is an expression still to be worked out that the prompt itself
-    shows ("3*4+2^3" for "Compute 3*4+2^3"). Its value may equal the key's, so the checker would
-    credit a question typed back. An answer written as the key writes it is never one ("3/4" for
-    "Which is larger, 3/4 or 2/3?").
+    shows ("3*4+2^3" for "Compute 3*4+2^3"). An answer written as the key writes it is never one ("3/4"
+    for "Which is larger, 3/4 or 2/3?").
 
-    It is looked for as text (_stands_in) and as an expression (restate.repeats). The first also
-    finds a part of an expression, so it counts only for an answer equal to the key: "x+1/2+1" for
-    a prompt's "(x+1)/2+1" is a mistake, not the prompt typed back. The same numbers and signs in
-    another order ("2^3+3*4") are not looked for."""
+    _stands_in also finds a part of an expression, so it counts only for an answer equal to the key:
+    "x+1/2+1" for a prompt's "(x+1)/2+1" is a mistake, not the prompt typed back."""
     blanks = question.get("blanks") or []
     prompt = question.get("prompt")
-    # Parentheses around the whole of an answer change nothing: "(3/4)" is the key's "3/4".
     answer = _unwrapped(_plain_signs(text))
     if not _UNWORKED.search(answer) or answer in [_unwrapped(_plain_signs(blank)) for blank in blanks]:
         return False
@@ -197,8 +174,7 @@ def _plain_signs(text):
 
 
 def _unwrapped(text):
-    """`text` without the parentheses that enclose all of it. In "(1+2)*(3+4)" the two at the ends
-    are not a pair, so it is left as it is."""
+    """`text` without the parentheses that enclose all of it; "(1+2)*(3+4)" is left as it is."""
     while len(text) >= 2 and text[0] == "(" and text[-1] == ")":
         depth = 0
         for place, char in enumerate(text):
@@ -228,16 +204,14 @@ def tolerance_text(tolerance):
 
 
 def explanation_feedback(question: typed.Question):
-    """The question's explanation, or None. Only safe to show after grading: it usually spells out
-    the answer."""
+    """The question's explanation, or None. Only safe to show after grading."""
     return _clean(question.get("explanation"))
 
 
 # --- step 2: the tutor's judgment -------------------------------------------
 
 def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedResult], judgment):
-    """Why `judgment` cannot settle this question, or None when it can. A free response needs a
-    "score", an "uncertain" answer a "verdict"; the key has settled everything else."""
+    """Why `judgment` cannot settle this question, or None when it can."""
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     if objective is None:
@@ -246,7 +220,6 @@ def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedRe
             return None
         needs = '%s is a free response and needs {"score": a number from 0 to 1}' % qid
         if isinstance(score, (int, float)) and not isinstance(score, bool):
-            # Most likely a percentage or a count of points.
             needs += (", the fraction of rubric points earned (the score given is outside "
                       "0 to 1, so nothing was recorded)")
         return needs
@@ -259,10 +232,8 @@ def judgment_problem(question: typed.Question, objective: Optional[typed.KeyedRe
 
 
 def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResult], judgment) -> typed.Graded:
-    """The final result for one question. `objective` is what `grade_objective` returned.
-
-    Refuses with E_MISSING_JUDGMENT what `judgment_problem` names, and with E_BAD_JUDGMENT a judgment
-    that asks for something not allowed. "pattern" and "note" are kept on a wrong answer only."""
+    """The final result for one question. `objective` is what `grade_objective` returned. Raises
+    E_MISSING_JUDGMENT, or E_BAD_JUDGMENT for a judgment that asks for something not allowed."""
     judgment = judgment if isinstance(judgment, dict) else {}
     missing = judgment_problem(question, objective, judgment)
     if missing:
@@ -301,12 +272,8 @@ def apply_judgment(question: typed.Question, objective: Optional[typed.KeyedResu
 
 
 def lowering_marks(question: typed.Question, verdict, judgment) -> typed.LoweringMarks:
-    """The marks a judgment asks for, checked (E_BAD_JUDGMENT).
-
-    "set_aside" leaves an answer out of the count: "repeat" a right one only, "invalid" any, since nobody
-    can be held to a question that was itself wrong.
-    "not_transfer" corrects the question's label, so it is taken whatever the answer was: a miss on
-    a transfer question counts for more than an ordinary miss."""
+    """The marks a judgment asks for, checked (E_BAD_JUDGMENT). "set_aside" leaves an answer out of the
+    count. "not_transfer" is taken on a wrong answer too: a miss on a transfer question counts for more."""
     judgment = judgment if isinstance(judgment, dict) else {}
     qid = question.get("id", "?")
     out: typed.LoweringMarks = {}
@@ -336,19 +303,16 @@ def lowering_marks(question: typed.Question, verdict, judgment) -> typed.Lowerin
 
 
 def usable_score(value):
-    """Whether a free response may be given this score: a number from 0 to 1, not a bool.
-
-    A number outside the range is refused, never held to it: a 10 or an 82 is a count of points or a
-    percentage, and holding it to 1 would turn the slip into full credit. It is compared without being
-    converted, so a whole number too large for a float is refused too."""
+    """Whether a free response may be given this score. A number above 1 is refused, not held to 1: it is
+    a count of points or a percentage."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     return 0 <= value <= 1
 
 
 def _adjudicated_verdict(judgment):
-    """The tutor's decision on an uncertain answer, or None. {"override": "correct"} is read as the
-    same decision, since there is no verdict yet to override."""
+    """The tutor's decision on an uncertain answer, or None. An "override" is read as one too, since there
+    is no verdict yet to override."""
     for key in ("verdict", "override"):
         if judgment.get(key) in ("correct", "incorrect"):
             return judgment[key]
@@ -356,8 +320,8 @@ def _adjudicated_verdict(judgment):
 
 
 def _override_to_correct(question: typed.Question, objective: typed.KeyedResult, judgment):
-    """Whether the tutor validly overrides a keyed "incorrect" to "correct" (with a basis in
-    OVERRIDE_BASES). Raises E_BAD_JUDGMENT for an override that is not allowed."""
+    """Whether the tutor overrides a keyed "incorrect" to "correct". Raises E_BAD_JUDGMENT for an override
+    that is not allowed."""
     qid = question.get("id", "?")
     override = judgment.get("override")
     fix = ('To change a keyed verdict use {"override": "correct", "basis": "key_error" or '
@@ -394,8 +358,7 @@ def _override_to_correct(question: typed.Question, objective: typed.KeyedResult,
 
 
 def sanitize_pattern(text):
-    """A mistake's label as it is stored, or None. It is shown again in later lessons, so < > and
-    backticks, which could be read as markup, are dropped."""
+    """A mistake's label as it is stored, or None. Characters that could be read as markup are dropped."""
     if not isinstance(text, str):
         return None
     kept = "".join(ch for ch in text if ch not in "<>`")

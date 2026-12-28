@@ -1,22 +1,7 @@
-"""Tests for four faults an outside review found in saving the shared learner record and in the
-command line around it, each with the controls that must keep working.
+"""Saving the shared learner record: a first save, a load half moved in, a refused write, a closing save.
 
-  1. A record's first save could be recorded as saved while the store held nothing: every
-     document of a first save is new, so every version the tutor reports is 1, and a confirm
-     for a write that was never made (or a confirm run twice) was taken. Now the head is read
-     before a first save is recorded, and the head decides.
-  2. A command run while a load was half moved into the folder (.etta-sync/apply.json exists)
-     was accepted, and what it recorded was written over when `sync next` finished the load.
-     Now every command but sync, open, doctor and selfcheck is refused until then.
-  3. The write step told the tutor to paste the store's error line inside double quotes, where
-     a shell still runs $( ) and backticks. Now the step prints single quotes.
-  4. `sync next --check` after a closing save whose outcome was unknown saved the sitting as
-     still open, so the learner's other device asked whether a session was still going on.
-
-Real Etta folders are made with the engine's own commands; the store is the stand-in of
-tests/sync_fake_store.py, and the sync steps are carried out by the tutor of
-tests/sync_driver.py.
-"""
+Every document of a first save is new, so every version the tutor reports is 1, made or not: only the
+head read back from the store confirms it."""
 
 import hashlib
 import json
@@ -123,7 +108,7 @@ class ReviewTest(unittest.TestCase):
         return len(self.fake.calls(tool="db_get"))
 
 
-# --- 1. a first save is recorded only once the head is seen in the store --------------------------------
+# --- a first save is recorded only once the head is seen in the store -----------------------------------
 
 class AFirstSaveIsConfirmedByTheHead(ReviewTest):
 
@@ -152,11 +137,10 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
         self.assertEqual((result["action"], result["why"]), (syncsave.READ_HEAD, syncsave.WHY_CHECK))
         self.assertNotRecorded()
         self.assertEqual(self.fake.documents(), {})
-        # The head is not there, so the save is planned afresh: a write step again.
         again = syncsave.settle(self.home, *self.read_head(result["step"]), now=self.at(3))
         self.assertEqual(again["action"], syncsave.WRITE)
         self.assertNotRecorded()
-        # Made honestly this time: the head is read once more, and only then is the save recorded.
+        # Made this time.
         reply = self.fake.default.run_code_step(again["step"])
         result = syncsave.confirm(self.home, version_of(reply, syncids.head_path(self.rec)), now=self.at(4))
         self.assertEqual(result["action"], syncsave.READ_HEAD)
@@ -181,7 +165,6 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
         for name in ("status", "open"):
             brief = command([name], home=home, now=self.at(2))[1]["sync"]
             self.assertIs(brief["unsaved"], True, name)
-        # The tutor now follows the steps as printed: the head is created, and the folder is saved.
         tutor = D.Tutor(self.fake, self.fake.default, home=home, now=self.at(3))
         self.assertEqual(tutor.follow({key: value for key, value in reply.items() if key != "ok"})["step"], "ready")
         self.assertEqual(tutor.said, [])
@@ -190,9 +173,6 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
                          {"linked": True, "unsaved": False, "unknown_outcome": False})
 
     def test_a_confirm_run_again_and_again_on_a_first_save_of_several_calls_never_records_it(self):
-        # C356: this test used to report the number 1 with nothing else, and accepted that each
-        # report marked the next call as made, so that only the commit call was printed again. A
-        # report now names its call, and one run again prints the call in flight again.
         self.small_calls(1)
         result = syncsave.plan(self.home, now=self.at(2))
         calls = syncstate.read_plan(self.home)["calls"]
@@ -208,7 +188,7 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
                          [syncsave.CALL_DONE, syncsave.CALL_SENT] + [syncsave.CALL_WAITING] * (len(calls) - 2))
         self.assertNotRecorded()
         self.assertIsNone(self.fake.document(syncids.head_path(self.rec)))
-        # The head is not there: the call never made is printed again, and nothing is recorded yet.
+        # The head is not there, so the call never made is printed again.
         check = syncsave.check(self.home)
         self.assertEqual(check["action"], syncsave.READ_HEAD)
         again = syncsave.settle(self.home, *self.read_head(check["step"]), now=self.at(3))
@@ -248,7 +228,6 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
         self.assertIn("--call", caught.exception.message)
         self.assertTrue(caught.exception.fix.endswith("Nothing was changed."))
         self.assertEqual(snapshot(syncstate.sync_dir(self.home)), before)
-        # Through the command line, where the tutor meets it.
         code, reply = command(["sync", "next", "--wrote", "1"], home=self.home, now=self.at(2))
         self.assertEqual((code, reply["code"]), (2, "E_USAGE"), reply)
         code, reply = command(["sync", "next", "--call", "0a1b2c3d"], home=self.home, now=self.at(2))
@@ -307,7 +286,7 @@ class AFirstSaveIsConfirmedByTheHead(ReviewTest):
         self.assertEqual(done["action"], syncsave.CONFIRMED)
 
 
-# --- 2. nothing is recorded in a folder while a load is half moved into it --------------------------------
+# --- nothing is recorded in a folder while a load is half moved into it -----------------------------------
 
 class WhileALoadIsHalfMovedIn(ReviewTest):
 
@@ -316,8 +295,7 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.first_save()
 
     def interrupt_the_computers_load(self):
-        """The phone saves a note; the computer's next sitting stops while that load is being
-        moved into its folder, after the first file."""
+        """The computer's load of the phone's note stops after the first file is moved into its folder."""
         phone = self.phone()
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
         self.note_and_save(phone, "From the phone.", self.at(61))
@@ -353,7 +331,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         note = self.note_file("Added after the interrupted load.")
         self.assertRefused(["note", "--file", note])
         self.assertNotIn("Added after the interrupted load.", notes_of(self.home))
-        # `sync next`, as the refusal says: the load is finished, and the same command then works.
         self.computer.now = self.at(92)
         self.assertEqual(self.computer.next()["step"], "ready")
         self.assertIsNone(syncstate.apply_pending(self.home))
@@ -362,7 +339,7 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.computer.now = self.at(94)
         self.assertEqual(self.computer.follow(dict(out["sync"]["step"], home=self.home))["step"], "ready")
         self.assertEqual(notes_of(self.home), ["From the phone.", "Added after the interrupted load."])
-        # Nothing was written over: a third device sees both notes.
+        # A third device sees both notes.
         tablet = self.phone("tablet", when=self.at(120))
         self.assertEqual(tablet.start(slug=self.fake.slug, root=os.path.join(self.tmp, "tablet"))["step"], "ready")
         self.assertEqual(notes_of(tablet.home), ["From the phone.", "Added after the interrupted load."])
@@ -382,7 +359,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
             self.assertIsNotNone(syncstate.apply_pending(self.home), argv)
         code, out = command(["open", "--root", self.tmp], now=self.at(91))
         self.assertEqual((code, out.get("found")), (0, 1), out)
-        # A sync command is never stopped by this check: what it says is its own.
         code, out = command(["sync", "status"], home=self.home, now=self.at(91))
         self.assertNotIn("`sync next` first", out.get("fix", ""))
         code, out = command(["sync", "next"], home=self.home, now=self.at(92))
@@ -390,8 +366,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertIsNone(syncstate.apply_pending(self.home))
 
     def test_open_records_no_curriculum_upgrade_until_the_load_is_finished(self):
-        # C015: `open` runs while a load is half moved in, and it used to record a curriculum
-        # change it found there: a history line and a state written into the half-moved folder.
         self.interrupt_the_computers_load()
         before = snapshot(self.home)
         with mock.patch.object(constants, "CURRICULUM_VERSION", constants.CURRICULUM_VERSION + 1):
@@ -400,7 +374,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
             self.assertNotIn("curriculum_upgrade", out)
             self.assertNotIn("dirty", out)
             self.assertEqual(snapshot(self.home), before, "open changed nothing in the half-moved folder")
-            # `sync next` finishes the load, and only then is the change recorded, once.
             self.computer.now = self.at(92)
             self.assertEqual(self.computer.next()["step"], "ready")
             self.assertIsNone(syncstate.apply_pending(self.home))
@@ -415,7 +388,7 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(notes_of(self.home), ["From the phone."])
 
     def test_the_start_of_a_sitting_is_never_blocked(self):
-        # What SKILL.md says to run at the start: open, then `sync next --start`, then status.
+        # The commands SKILL.md says to run at the start.
         self.interrupt_the_computers_load()
         code, opened = command(["open"], home=self.home, now=self.at(91))
         self.assertEqual((code, opened["sync"]["linked"]), (0, True), opened)
@@ -438,9 +411,8 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(command(["status"], home=self.home, now=self.at(93))[0], 0)
 
     def test_a_join_that_stopped_while_its_files_were_moved_refuses_a_note_and_is_then_finished(self):
-        # The folder of the review's third finding: a twin of the folder, joined to the record
-        # with both sides combined, stopped after the first file of the record was moved in. It
-        # has no link.json yet, and its history and its state come from two different records.
+        # A twin of the folder, joined with both sides combined, stopped after the first file of the record was
+        # moved in: it has no link.json yet, and its history and state come from two different records.
         twin = os.path.join(self.tmp, "Twin")
         shutil.copytree(self.home, twin, ignore=shutil.ignore_patterns(syncids.SYNC_DIR))
         D.note(twin, "Only in the old folder.", self.at(20))
@@ -466,19 +438,16 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertIsNone(syncstate.read_link(twin))
         self.assertRefused(["note", "--file", self.note_file("Recorded too early.")], home=twin, when=self.at(32))
         self.assertRefused(["status"], home=twin, when=self.at(32))
-        # The commands that still run change nothing the join minds: it can still be finished.
+        # These change nothing the join minds, not even `open` when it finds a curriculum change to record.
         for argv in (["open"], ["doctor"]):
             code, out = command(argv, home=twin, now=self.at(33))
             self.assertEqual((code, out.get("ok")), (0, True), (argv, out))
-        # C015: not even when `open` finds a curriculum change waiting to be recorded. What it
-        # wrote then made the join refuse to finish, every time.
         before = snapshot(twin)
         with mock.patch.object(constants, "CURRICULUM_VERSION", constants.CURRICULUM_VERSION + 1):
             code, out = command(["open"], home=twin, now=self.at(34))
         self.assertEqual((code, out.get("ok")), (0, True), out)
         self.assertNotIn("curriculum_upgrade", out)
         self.assertEqual(snapshot(twin), before)
-        # `sync next` finishes the join; then the note is recorded and saved with the rest.
         laptop.now = self.at(40)
         self.assertEqual(laptop.next()["step"], "ready")
         self.assertEqual(syncstate.read_link(twin)["rec"], self.rec)
@@ -494,17 +463,15 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(sorted(notes_of(self.home)), sorted(notes_of(twin)))
 
     def test_a_folder_with_no_load_in_progress_is_not_touched_by_the_check(self):
-        # Linked, nothing half moved in.
         code, out = command(["note", "--file", self.note_file("An ordinary note.")], home=self.home, now=self.at(5))
         self.assertEqual((code, out["ok"]), (0, True), out)
-        # Kept on its own, with no .etta-sync/ at all.
+        # Kept on its own, with no .etta-sync/.
         alone = D.new_learner(os.path.join(self.tmp, "Alone"), "Cy", self.at(0))
         code, out = command(["note", "--file", self.note_file("A note in a folder kept on its own.")], home=alone,
                             now=self.at(5))
         self.assertEqual((code, out["ok"]), (0, True), out)
         self.assertNotIn("sync", out)
         self.assertFalse(os.path.exists(os.path.join(alone, syncids.SYNC_DIR)))
-        # No folder at all.
         self.assertEqual(command(["concept", "alg_001"])[0], 0)
 
     def test_the_names_written_out_in_etta_py_are_the_sync_modules_own(self):
@@ -529,7 +496,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertEqual(json.loads(done.stdout.decode("utf-8")), [2, UNFINISHED, []])
 
     def test_the_tutors_notes_say_which_commands_run_and_what_to_do(self):
-        # the table of problems moved to sync-problems.md (C102)
         with open(os.path.join(SKILL_DIR, "references", "sync-problems.md"), encoding="utf-8") as handle:
             notes = handle.read()
         row = [line for line in notes.splitlines() if "`%s`" % UNFINISHED in line]
@@ -539,7 +505,7 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.assertIn("`ETTA sync next`", row[0])
 
 
-# --- 3. the store's error line goes inside single quotes ---------------------------------------------------
+# --- the store's error line goes inside single quotes ------------------------------------------------------
 
 class TheRefusedLineIsPastedInSingleQuotes(ReviewTest):
 
@@ -553,15 +519,14 @@ class TheRefusedLineIsPastedInSingleQuotes(ReviewTest):
 
     @unittest.skipUnless(os.name == "posix", "needs a POSIX shell")
     def test_a_shell_runs_nothing_that_the_pasted_line_holds(self):
-        # The tutor fills in the placeholder as references/sync.md says, and a shell reads the
-        # command. `set --` stands for the engine here: it takes the words and runs nothing.
+        # `set --` stands for the engine: it takes the words and runs nothing.
         typed = syncsteps.IF_REFUSED.replace("<the first line of the error>", self.HOSTILE.replace("'", ""))
         done = subprocess.run(["sh", "-c", "set -- %s; printf '%%s' \"$4\"" % typed], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, cwd=self.tmp, timeout=60)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertEqual(done.stdout.decode("utf-8"), self.HOSTILE)
         self.assertEqual([name for name in os.listdir(self.tmp) if name.startswith("ran-")], [])
-        # The same line inside double quotes, as the step used to print it, is what ran them.
+        # Inside double quotes, the same line does run them.
         old = 'sync next --refused "%s"' % self.HOSTILE.replace('"', "'")
         subprocess.run(["sh", "-c", "set -- %s" % old], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                        cwd=self.tmp, timeout=60)
@@ -579,8 +544,7 @@ class TheRefusedLineIsPastedInSingleQuotes(ReviewTest):
                              {"refused": "rate_limited: slow down"})
 
     def test_a_refusal_still_goes_through_the_printed_command(self):
-        # Another device saves first: the computer's write is refused, and the tutor runs the
-        # step's if_refused as printed. The sitting ends saved, with both notes.
+        # Another device saved first; the tutor runs the step's if_refused as printed.
         self.first_save()
         phone = self.phone()
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
@@ -604,7 +568,7 @@ class TheRefusedLineIsPastedInSingleQuotes(ReviewTest):
         self.assertNotIn("change any double quote", notes)
 
 
-# --- 4. a closing save that --check settles is still a closing save -----------------------------------------
+# --- a closing save that --check settles is still a closing save --------------------------------------------
 
 class ACheckKeepsAClosingSaveClosing(ReviewTest):
 
@@ -613,7 +577,7 @@ class ACheckKeepsAClosingSaveClosing(ReviewTest):
         self.first_save()
 
     def closing_save_cut_off(self):
-        """A closing save whose write step was printed and never made (the turn was cut off)."""
+        """A closing save whose write step was printed and never made."""
         self.note_and_save(self.computer, "Remember this.", self.at(5))
         D.chart(self.home, "last", "a chart drawn at the end", self.at(8))
         self.computer.now = self.at(9)
@@ -668,7 +632,6 @@ class ACheckKeepsAClosingSaveClosing(ReviewTest):
         self.computer.now = self.at(5)
         self.assertEqual(self.computer.closing()["step"], "ready")
         self.assertEqual(self.mine()["closed"], 1)
-        # A new sitting's work, its save cut off, then --check: an ordinary save again.
         D.note(self.home, "The next sitting.", self.at(40))
         field = sync.reply_field(self.home, recorded=True, now=self.at(40), cur=D.CUR)
         self.assertEqual(field["step"]["step"], "write")

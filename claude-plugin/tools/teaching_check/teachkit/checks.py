@@ -1,9 +1,8 @@
-"""The mechanical checks: rules of the instructions that the tool-call log and the learner's
-folder settle without judgment.
+"""The mechanical checks: rules of the instructions that the tool-call log and the learner's folder settle without
+judgment.
 
-Each check is a function of a Run and returns (result, [what was found]). The result is
-"pass", "fail" or "na" (the run never reached the situation the rule is about). A check's
-docstring is its one-line meaning in the reports; `source` is where the rule stands.
+Each check is a function of a Run and returns (result, [what was found]); the result is "pass", "fail" or "na" (the run
+never reached the situation the rule is about). The first line of a check's docstring is printed in the reports.
 """
 
 import os
@@ -24,25 +23,21 @@ PASS, FAIL, NA = "pass", "fail", "na"
 CHECKS = {}
 FILE_TOOLS = ("Write", "Edit", "NotebookEdit")
 READ_TOOLS = ("Read", "Grep", "Glob")
-# What a learner's folder holds that the learner, and so the tutor, may be shown as it is.
+# What a learner's folder holds that the tutor may be shown as it is.
 READABLE = re.compile(r"^(lessons|charts|projects|exports)(/|$)|^quizzes/.*\.md$")
 PRIVATE_LOOK = re.compile(r"(state\.json|/history/|/pending/|/quizzes/\S*\.json|PROGRESS\.md|dashboard\.html)")
 SHELL_WRITE = re.compile(r"<<|(^|[^0-9&>])>{1,2}\s*[^&\s]|\btee\b|\bsed\s+(-\w+\s+)*-i|\bpython3?\b.*\s-c\b")
 
 
 class Run(object):
-    """Everything the checks look at.
+    """Everything the checks look at. For `events`, see log.py.
 
-    events       the log (see log.py)
-    skill_dir    the skill folder of the plugin copy under test
-    homes        the learners' folders, as real paths ([] when none was made)
+    homes        the learners' folders, as real paths
     user_home    the folder "~" means to the tutor
-    cwd          the tutor's working folder
-    complete     whether the conversation came to its own end (the learner left), rather than
-                 being cut short by a ceiling
+    complete     whether the learner left, rather than the conversation being cut short by a ceiling
     expected     the scenario's engine commands, in order
     doctor       {home: the reply of `doctor` after the run}
-    written      files that changed in the skill folder during the run
+    written      files of the plugin copy that changed during the run
     start_quiz   the quiz that was open from the start, with its key
     record       whether the scenario must leave a learner's record behind
     """
@@ -65,8 +60,7 @@ class Run(object):
         return os.path.realpath(os.path.join(self.cwd, text))
 
     def engine_path(self, call, text):
-        """The same for a path in an engine call, with what the call itself set filled in; None
-        when a variable is left that cannot be told."""
+        """The same for a path in an engine call, with the call's own variables filled in; None when one is unknown."""
         known = dict({"CLAUDE_PLUGIN_ROOT": os.path.join(self.skill_dir, "..", ".."), "HOME": self.user_home,
                       "PWD": self.cwd}, **call.given)
         folder = "." if call.folder is None else call.folder
@@ -128,8 +122,7 @@ def at(event):
 # --- whether the run counts at all -----------------------------------------------------------------
 
 def integrity(run, init, plugin_name, allowed_root):
-    """Why this run does not test the plugin it was given: [] when it does. `init` is the first
-    object the claude command printed; `allowed_root` is the run's own folder."""
+    """Why this run does not test the plugin it was given: [] when it does. `init` is the command's init object."""
     found = []
     plugin_dir = os.path.realpath(os.path.join(run.skill_dir, "..", ".."))
     named = [item for item in (init.get("plugins") or []) if item.get("name") == plugin_name]
@@ -169,8 +162,8 @@ def integrity(run, init, plugin_name, allowed_root):
 
 
 def tool_path(run, event):
-    """The place a file tool was used on; a search with no place named is in the working folder.
-    A Glob looks no higher than the folders its pattern names before the first wildcard."""
+    """The place a file tool was used on, the working folder when none is named. A Glob counts from the folders its
+    pattern names before the first wildcard."""
     given = event["input"]
     place = given.get("file_path") or given.get("path") or given.get("notebook_path") or ""
     if event["tool"] == "Glob":
@@ -306,7 +299,6 @@ def sheet_word_for_word(run):
 
 
 def shown_whole(question, text):
-    """Whether a message holds the question word for word and each of its options."""
     return log.plain(question["prompt"]) in log.plain(text) and all(
         _loose(option.get("text") or "") in _loose(text) for option in question.get("options") or [])
 
@@ -319,8 +311,8 @@ def key_of(question):
 
 
 def beside_sheet(text, questions):
-    """The tutor's message in plain lines, without those that present the quiz itself. A line
-    that holds a question and something more keeps the rest."""
+    """The lines of the tutor's message that do not present the quiz itself. A line that holds a question and something
+    more keeps the rest."""
     prompts = [log.plain(question.get("prompt") or "") for question in questions or []]
     lines = set(log.plain(line) for question in questions or [] for line in (question.get("prompt") or "").split("\n"))
     lines |= set(log.plain(line) for question in questions or []
@@ -470,8 +462,8 @@ def numbered_answers(messages):
 
 
 def not_as_written(name, value, messages, choice=False):
-    """What is wrong with one submitted answer, or None. An answer the learner numbered is looked
-    for under its number, and anywhere they wrote without numbers."""
+    """What is wrong with one submitted answer, or None. An answer the learner numbered is looked for under its number,
+    and anywhere they wrote without numbers."""
     parts, loose = numbered_answers(messages)
     number = int(re.sub(r"\D", "", name) or 0)
     mine = parts.get(number, [])
@@ -624,8 +616,8 @@ def run_all(run, skip=()):
 
 
 def moves_made(run, moves):
-    """{move: whether the learner made it}: a scripted move is found in the learner's messages
-    by its pattern, and for one marked quiz_open only while a quiz was open."""
+    """{move id: whether the learner made it}. A move marked quiz_open counts only while a quiz was open."""
+
     made = {}
     for move in moves:
         pattern = re.compile(move["says"], re.IGNORECASE)

@@ -1,7 +1,4 @@
-"""Tests for ettalib.plotexpr - the expression compiler behind function plots.
-
-The cases marked "app" are carried over from src/lib/plotExpr.test.ts.
-"""
+"""ettalib.plotexpr, the expression compiler behind function plots."""
 
 import ast
 import inspect
@@ -29,8 +26,6 @@ class Rejects(unittest.TestCase):
 
 
 class PrecedenceTests(unittest.TestCase):
-    """app: precedence & associativity"""
-
     def test_power_binds_tighter_than_leading_minus(self):
         self.assertEqual(at("-x^2", 3), -9)
         self.assertEqual(at("-x^2", -3), -9)
@@ -56,8 +51,6 @@ class PrecedenceTests(unittest.TestCase):
 
 
 class FunctionsAndNumbersTests(unittest.TestCase):
-    """app: functions, constants, numbers"""
-
     def test_variable_and_arithmetic(self):
         self.assertEqual(at("x+1", 4), 5)
 
@@ -72,8 +65,7 @@ class FunctionsAndNumbersTests(unittest.TestCase):
         self.assertEqual(at("round(x)", 2.5), 3)
 
     def test_the_two_sides_of_a_jump_are_exact(self):
-        # C335: the chart finds a jump by halving the gap between two samples,
-        # so the step must keep its full height however close the two points are.
+        # The chart finds a jump by halving the gap between two samples, so the step must stay exact at any distance.
         below, above = 1 - 2.0 ** -40, 1 + 2.0 ** -40
         self.assertEqual((at("floor(x)", below), at("floor(x)", 1), at("floor(x)", above)), (0, 1, 1))
         self.assertEqual((at("ceil(x)", below), at("ceil(x)", 1), at("ceil(x)", above)), (1, 1, 2))
@@ -116,8 +108,6 @@ class FunctionsAndNumbersTests(unittest.TestCase):
 
 
 class ImplicitMultiplicationTests(Rejects):
-    """app: implicit multiplication (only the two allowed forms)"""
-
     def test_number_then_operand(self):
         self.assertEqual(at("2x", 3), 6)
         self.assertEqual(at("2sin(x)", 0), 0)
@@ -134,7 +124,7 @@ class ImplicitMultiplicationTests(Rejects):
 
 
 class TotalityTests(unittest.TestCase):
-    """app: domain errors give non-finite values, never an exception"""
+    """Domain errors give non-finite values, never an exception."""
 
     def test_division_by_zero(self):
         fn = plotexpr.compile("1/x")
@@ -162,7 +152,6 @@ class TotalityTests(unittest.TestCase):
         self.assertTrue(math.isnan(at("1^(1/x)", 0)))      # JavaScript: 1^Infinity is NaN
 
     def test_odd_roots_of_negative_numbers(self):
-        # The cube root of -8 is -2: half of x^(1/3) and x^(2/3) was missing from the picture.
         for expr, value in (("x^(1/3)", -2), ("x^(2/3)", 4), ("x^(5/3)", -32), ("x^(-1/3)", -0.5), ("4*x^(4/3)", 64)):
             with self.subTest(expr=expr):
                 self.assertAlmostEqual(at(expr, -8), value, places=12)
@@ -205,15 +194,12 @@ class TotalityTests(unittest.TestCase):
 
 
 class ParseFailureTests(Rejects):
-    """app: parse failures (the app returns null; here ValueError)"""
-
     def message(self, expr):
         with self.assertRaises(ValueError) as caught:
             plotexpr.compile(expr)
         return str(caught.exception)
 
     def test_a_missing_times_sign_is_named_as_that(self):
-        """C340: these were refused as 'unknown function: x' and "unexpected 'x'"."""
         self.assertEqual(self.message("x(x+1)"), "x is the variable, not a function: write x*(...)")
         self.assertEqual(self.message("2*x(x+1)"), "x is the variable, not a function: write x*(...)")
         self.assertEqual(self.message("pi(x)"), "pi is a number, not a function: write pi*(...)")
@@ -225,7 +211,6 @@ class ParseFailureTests(Rejects):
         self.assertEqual(self.message("2 3.5"), "a * is missing before '3.5': write products with *")
 
     def test_a_power_written_with_two_stars_is_named_as_that(self):
-        """C340: this was refused as "unexpected '*'"."""
         for expr in ("x**2", "2**x", "(x+1)**2", "x ** 2", "sin(x)**2"):
             self.assertEqual(self.message(expr), "write a power with ^, not **", expr)
 
@@ -266,8 +251,6 @@ class ParseFailureTests(Rejects):
 
 
 class SafetyBoundTests(Rejects):
-    """app: safety bounds"""
-
     def test_limits_match_the_app(self):
         self.assertEqual((plotexpr.SRC_MAX, plotexpr.TOKEN_MAX, plotexpr.DEPTH_MAX), (256, 512, 32))
 
@@ -282,7 +265,6 @@ class SafetyBoundTests(Rejects):
         self.assert_rejected(deep)
 
     def test_brackets_nest_to_a_real_depth_of_32(self):
-        # The app counted five levels per bracket, so only five brackets fitted.
         self.assertEqual(at("(" * 32 + "x" + ")" * 32, 7), 7)
         self.assertEqual(at("sin(cos(tan(abs(sqrt(ln(x))))))", math.e), math.sin(math.cos(math.tan(1))))
         self.assertEqual(at("abs(" * 32 + "x" + ")" * 32, -3), 3)
@@ -335,8 +317,6 @@ class SafetyBoundTests(Rejects):
 
 
 class NoDynamicCodeTests(Rejects):
-    """app: prototype-pollution names and the no-eval gate, in their Python form"""
-
     def test_python_internals_cannot_be_named(self):
         self.assert_rejected("__import__(x)", "__class__", "eval(x)", "exec(x)", "open(x)", "os(x)",
                              "x.real", "x[0]", "lambda", "constructor(x)", "__proto__(x)")

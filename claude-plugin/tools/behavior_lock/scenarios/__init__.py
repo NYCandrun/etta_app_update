@@ -1,8 +1,4 @@
-"""The scenarios: every Python file in this folder, imported in name order.
-
-Each file holds a few stories that belong together and registers them with
-`lockkit.play.scenario`. See lockkit/play.py for what a scenario is written with.
-"""
+"""The scenarios: every Python file in this folder, imported in name order. See lockkit/play.py."""
 
 import importlib
 import os

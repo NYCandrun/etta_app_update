@@ -1,8 +1,6 @@
-"""The judged checks: a short yes-or-no list, scored by a model that sees only the transcript.
+"""The judged checks: yes-or-no questions, scored by a model that sees only the transcript.
 
-Every "no" must quote the line of the transcript that shows it. The quote is looked up in the
-transcript; a "no" whose quote is not there does not count as a fail but as "unproven", and is
-shown as such in the summary.
+A "no" must quote the transcript. One whose quote is not found there counts as "unproven", not as a fail.
 """
 
 import json
@@ -37,7 +35,7 @@ SCHEMA = {"type": "object", "required": ["answers"], "properties": {"answers": {
     "type": "array", "items": {"type": "object", "required": ["id", "answer", "quote", "why"], "properties": {
         "id": {"type": "string"}, "answer": {"type": "string", "enum": ["yes", "no", "na"]},
         "quote": {"type": "string"}, "why": {"type": "string"}}}}}}
-REPLY_LIMIT = 1500            # for a person reading; the judge gets an engine reply whole, up to:
+REPLY_LIMIT = 1500            # characters of an engine reply, for a person reading
 JUDGE_REPLY_LIMIT = 20000
 
 

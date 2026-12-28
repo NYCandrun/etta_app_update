@@ -1,19 +1,4 @@
-"""Tests for the pack format of the shared learner record (docs/design/SYNC.md, sections 2.3 to
-2.6, the parts of 3.2 the first build applies, and the pack format tests of section 11.1):
-
-  - a part's files pack into one stream, with the index inside it, and come back identical;
-  - the stream is cut so that every slot document, measured exactly as it is written, is at
-    most SLICE_MAX_BYTES, and slot documents carry exactly the fields of section 2.3;
-  - unpacking checks everything, and every kind of damage is caught;
-  - a "loose" part and the deleted-path lists are applied last;
-  - the head holds only whole numbers and text, and its checksum survives the store's doubles;
-  - the slot arithmetic of a save: which slots are reused, which are new, what goes free,
-    which cores are kept, and which stray documents may be adopted;
-  - the zlib fallback where Python has no lzma.
-
-The store itself is modeled here by a dictionary of documents and versions (ModelStore), so
-these tests depend on nothing but the pack format.
-"""
+"""Tests for the pack format of the shared learner record. A dictionary (ModelStore) stands in for the store."""
 
 import base64
 import datetime
@@ -83,16 +68,15 @@ def store_size(doc):
 
 
 class ModelStore(object):
-    """Documents and versions, as the store keeps them: versions start at 1 and rise by 1; a
-    write without an expected version creates a document and is refused on one that exists;
-    a call is made whole or not at all."""
+    """Documents and versions, as the store keeps them: versions start at 1 and rise by 1, a write
+    with no expected version creates a document, and a call is made whole or not at all."""
 
     def __init__(self):
         self.docs = {}
 
     def commit(self, plan, calls=None):
-        """Make a plan's calls (or only the first `calls` of them). Returns the head's version
-        once the commit call is made, else None."""
+        """Make a plan's calls, or only the first `calls` of them. Returns the head's version after the
+        commit call, else None."""
         writes = {}
         for item in plan["slots"]:
             writes[item["path"]] = (item["text"], item["expect"])
@@ -118,7 +102,7 @@ class ModelStore(object):
         return version
 
     def listing(self, rec=REC):
-        """{document id: (version, data)} under etta/<record id>/p, numbers read as doubles."""
+        """{document id: (version, data)} under etta/<record id>/p, every number a double."""
         prefix = syncids.parts_collection(rec) + "/"
         return {path[len(prefix):]: (version, doubles(text)) for path, (version, text) in self.docs.items()
                 if path.startswith(prefix)}
@@ -160,9 +144,8 @@ def folder_files(home):
 
 
 def generated_year(rng):
-    """The files of a year's Etta folder: studying about every other day with two quizzes a
-    sitting, lessons in three subjects, two projects, charts, the views, an import's archive,
-    other files, and the folders that are never carried (backups/ and exports/)."""
+    """The files of a year's Etta folder: studying about every other day, two quizzes a sitting, with
+    some that are never carried (backups/ and exports/)."""
     files = []
     start = datetime.date(2025, 12, 22)
     clock = 1766390400 * 10 ** 9
@@ -350,7 +333,7 @@ class Slices(TempFolder):
             self.assertLessEqual(len(text.encode("utf-8")), C.SLICE_MAX_BYTES)
             self.assertLessEqual(store_size(doc), len(text.encode("utf-8")))
             self.assertEqual(json.loads(text), doc)
-        for doc in docs[:-1]:               # full slices are filled to the limit, not estimated
+        for doc in docs[:-1]:               # full slices are filled to the limit
             self.assertGreaterEqual(syncpack.document_size(doc), C.SLICE_MAX_BYTES - 2)
 
     def test_the_limit_holds_when_the_count_of_slices_grows_a_digit(self):
@@ -383,7 +366,7 @@ class Slices(TempFolder):
             quiz = "q-202612%02d-%06d-alg_%03d" % (day, number, number % 90)
             ending = ".md" if number % 4 else ".svg"
             path = ("quizzes/2026-12/%s.md" % quiz) if ending == ".md" else ("charts/%s-1.svg" % quiz)
-            # A report of a few thousand words of text, as the simulated heavy year writes them.
+            # A few thousand words of text, as in a heavy year.
             files.append(file_item(path, b"# Report\n\n" + text_of(self.rng, 1500), BIG_TIME + number))
         stream = syncpack.pack_files("report-2026-12-3", files)
         self.assertEqual(stream["files"], 200)
@@ -608,8 +591,8 @@ class Unpacking(TempFolder):
         return docs
 
     def crafted(self, raw, key="core", codec="xz"):
-        """A part whose stream is `raw` with every checksum made to match, so that only the
-        checks inside the stream can find what is wrong."""
+        """A part whose stream is `raw` with every checksum made to match, so that only the checks inside
+        the stream can find what is wrong."""
         blob = lzma.compress(raw) if codec == "xz" else zlib.compress(raw)
         sha = hashlib.sha256(blob).hexdigest()
         text = base64.b64encode(blob).decode("ascii")
@@ -671,8 +654,8 @@ class Unpacking(TempFolder):
         with self.assertRaises(syncpack.Damaged) as caught:
             syncpack.read_head(head)
         self.assertEqual(caught.exception.key, "head")
-        head["checksum"] = syncids.head_checksum(head)           # a head rewritten consistently ...
-        self.damaged(entry=syncpack.read_head(head)["parts"]["views"], key="views")     # ... still fails the part
+        head["checksum"] = syncids.head_checksum(head)           # so the head itself reads
+        self.damaged(entry=syncpack.read_head(head)["parts"]["views"], key="views")
 
     def test_a_file_whose_size_or_checksum_does_not_match_the_index_is_caught(self):
         good = {"path": "state.json", "size": 5, "sha256": hashlib.sha256(b"state").hexdigest(),
@@ -719,8 +702,7 @@ class Unpacking(TempFolder):
         self.damaged(docs, entry, "core", "no index")
 
     def test_a_stream_that_unpacks_to_too_much_or_stops_early_is_caught(self):
-        """C167: no more than the limit is ever unpacked, and a stream cut short is still
-        refused (an unpacker object, unlike the one-call form, returns what it could read)."""
+        """An unpacker object returns what it could read of a stream cut short; the one-call form raises."""
         for codec, pack in (("xz", lzma.compress), ("zlib", zlib.compress)):
             packed = pack(b"a" * 5000)
             self.assertEqual(syncpack._decompress(packed, codec, "core", "p"), b"a" * 5000)
@@ -827,7 +809,7 @@ class LooseAndDeletedPaths(TempFolder):
                                                  file_item("pending/quiz.json", b"sealed")]),
             "charts": syncpack.pack_files("charts", [file_item("charts/a.svg", b"<svg>a</svg>"),
                                                      file_item("charts/b.svg", b"<svg>b</svg>")]),
-            # The lean load's part: files written, and paths deleted, under keys not loaded.
+            # Files written, and paths deleted, under keys that were not loaded.
             "loose": syncpack.pack_files("loose", [file_item("state.json", b"newer state", BIG_TIME),
                                                    file_item("charts/c.svg", b"<svg>c</svg>")],
                                          deleted=["pending/quiz.json", "charts/b.svg"]),
@@ -1131,7 +1113,7 @@ class SlotsOfASave(TempFolder):
 
     def test_strays_are_adopted_only_when_their_save_can_no_longer_commit(self):
         self.save({"core": self.core("1")})
-        # A two-call save that stopped after its first call: its new slot is written, its head is not.
+        # Stopped after its first call: its new slot is written, its head is not.
         stopped = plan(self.head, self.version, {"core": self.core("2"), "log-2026-12-3": self.week(
             "log-2026-12-3", "x")}, self.rng, call_documents=2)
         self.assertGreater(len(stopped["calls"]), 1)
@@ -1152,7 +1134,6 @@ class SlotsOfASave(TempFolder):
             self.assertIn([slot, version, self.head["gen"]], self.head["free"])
             self.assertNotIn(slot, [item["slot"] for item in result["slots"]])
         self.assertEqual(syncpack.find_strays(self.head, self.store.listing()), [])
-        # Adopted slots are reused like any other free slot, one commit later.
         self.save({"core": self.core("5")})
         self.assertTrue(set(slot for slot, _ in adopt) & set(slot for slot, _ in syncpack.reusable_slots(self.head)))
 
@@ -1184,15 +1165,13 @@ class SlotsOfASave(TempFolder):
                 key = partkeys.dated_key("quiz", day)
                 streams[key] = syncpack.pack_files(key, [file_item(
                     "quizzes/%s/q-%s-100000-alg_001.json" % (day.strftime("%Y-%m"), day.strftime("%Y%m%d")),
-                    noise(rng, rng.choice((100, 260000))))], codec="zlib")     # zlib: quicker, and the
-                # codec plays no part in which slots are used
+                    noise(rng, rng.choice((100, 260000))))], codec="zlib")     # quicker; it does not change the slots
             self.save(streams, day=day.isoformat())
             heads.append(self.head)
             live = len(syncpack.named_slots(self.head))
             documents = len(self.store.slot_docs())
             self.assertLessEqual(documents, live + 40, "save %d" % number)
-            # Readers holding the head before, or the one before that, still find every slot it names
-            # at the version it recorded: nothing they read was overwritten.
+            # Readers still holding one of the two heads before find every slot at the version it names.
             for older in heads[-3:-1]:
                 for slot, version in syncpack.named_slots(older).items():
                     self.assertEqual(self.store.docs[syncids.slot_path(REC, slot)][0], version)
@@ -1302,7 +1281,7 @@ class PlainWords(unittest.TestCase):
             "project-alg_proj_01": "the files of the project alg_proj_01",
             "charts": "the charts the learner drew",
             "views": "the dashboard and the progress page",
-            "archive": "the files kept in the archive folder",      # C165: no import brings history there now
+            "archive": "the files kept in the archive folder",
             "other": "the other files kept in the Etta folder",
             "loose": "changes saved from a copy that held only part of the record",
         }

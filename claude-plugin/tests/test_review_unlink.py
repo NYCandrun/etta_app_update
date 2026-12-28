@@ -1,20 +1,4 @@
-"""`sync unlink` never removes the only copy of set-aside work (docs/design/SYNC.md, section 1.3,
-move 5, and section 7.1).
-
-A sitting set aside in .etta-sync/aside/ can be the only copy of what the learner did in it.
-`sync unlink` removes .etta-sync/, so it must make every such sitting safe first. Two cases
-were found in review in which it did not, and each test for them fails on the engine as it was:
-
-- link.json is missing (a join that stopped partway, a partial restore, a file deleted by
-  hand) while a sitting is still set aside: the unlink said "nothing to unlink" and removed
-  .etta-sync/ with the sitting in it. `sync status` on such a folder said nothing about it;
-- .etta-sync/aside/ is there but cannot be listed (an input or output error, say): the error
-  was read as "no sittings", and the unlink went on to remove them.
-
-Beside them, the controls that must stay as they were: the unlink of a linked folder, which
-writes a sitting file or moves a damaged sitting to exports/ whole, and a folder that was
-never linked, whose replies and files do not change at all.
-"""
+"""`sync unlink` never removes the only copy of a sitting set aside in .etta-sync/aside/."""
 
 import errno
 import hashlib
@@ -45,7 +29,6 @@ REFUSAL = "permission_denied: not the owner"       # what the store answers a sa
 
 
 def at(minutes):
-    """START plus this many minutes."""
     return START + timedelta(minutes=minutes)
 
 
@@ -62,8 +45,8 @@ def snapshot(folder):
 
 
 def holding(folder, text):
-    """The files under a folder that hold `text` (bytes), as paths with "/"; a zip counts when one
-    of its members holds it."""
+    """The files under a folder that hold `text` (bytes), as paths with "/"; a zip counts when one of
+    its members does."""
     found = []
     for base, _, names in os.walk(folder):
         for name in names:
@@ -79,7 +62,7 @@ def holding(folder, text):
 
 
 def command_line(argv, home, when):
-    """One command through etta.py's own command line, in this process: (exit code, the reply)."""
+    """One command through etta.run: (exit code, the reply)."""
     saved = os.environ.get("ETTA_NOW")
     try:
         return etta.run(["--home", home, "--now", when.strftime("%Y-%m-%dT%H:%M:%SZ")] + argv)
@@ -91,8 +74,7 @@ def command_line(argv, home, when):
 
 
 def listing_fails(root):
-    """A patch of os.listdir under which listing the folder `root` fails with an input or output
-    error, as a disk or a network drive in trouble does. Every other folder is listed as usual."""
+    """A patch of os.listdir under which listing the folder `root` fails with an input/output error."""
     real = os.listdir
 
     def flaky(path="."):
@@ -104,8 +86,8 @@ def listing_fails(root):
 
 
 class SetAsideCase(unittest.TestCase):
-    """A folder linked to a shared record, with one sitting of this device (one note) set aside in
-    .etta-sync/aside/ and waiting to be replayed. The note is nowhere else in the folder."""
+    """A linked folder with one sitting of this device (one note) waiting in .etta-sync/aside/. The note
+    is nowhere else in the folder."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-review-unlink-")
@@ -129,13 +111,12 @@ class SetAsideCase(unittest.TestCase):
         self.assertIsNone(syncstate.read_link(self.home))
 
     def damage_the_sitting(self):
-        """Damage the set-aside copy of the old state.json, so the sitting can be neither replayed
-        nor written as a sitting file; its events are untouched."""
+        """Damage the set-aside copy of the old state.json, so the sitting can be neither replayed nor
+        written as a sitting file."""
         with open(os.path.join(self.aside, replayaside.STATE_COPY), "wb") as handle:
             handle.write(b"{")
 
     def block_exports(self):
-        """Put a file where exports/ would be, so nothing can be written or moved there."""
         with open(os.path.join(self.home, "exports"), "w") as handle:
             handle.write("in the way")
 
@@ -143,8 +124,7 @@ class SetAsideCase(unittest.TestCase):
         return os.path.lexists(os.path.join(self.home, syncids.SYNC_DIR))
 
     def unlink_to_the_end(self, minutes=4):
-        """`sync unlink --keep folder` as the tutor runs it on a linked folder: when the first call
-        begins a save, the store refuses it (no store stands behind these folders), the steps
+        """`sync unlink --keep folder` as the tutor runs it. The store refuses the save it begins, the steps
         are followed to "ready", and the command is run again."""
         out = synccmds.unlink(self.home, keep=synccmds.KEEP_FOLDER, now=at(minutes))
         for _ in range(6):
@@ -159,10 +139,9 @@ class SetAsideCase(unittest.TestCase):
         return out
 
 
-# --- the controls: a linked folder -----------------------------------------------------------------------
+# --- a linked folder ---------------------------------------------------------------------------------------
 
 class LinkedFolder(SetAsideCase):
-    """What the unlink of a linked folder did before this fix, and still does."""
 
     def test_a_whole_sitting_becomes_a_sitting_file(self):
         out = self.unlink_to_the_end()
@@ -188,10 +167,9 @@ class LinkedFolder(SetAsideCase):
         self.assertEqual(out["sittings_waiting"], 1)
 
 
-# --- the first reported case: link.json is missing -----------------------------------------------------
+# --- link.json is missing --------------------------------------------------------------------------------
 
 class LinkMissing(SetAsideCase):
-    """The folder still holds the set-aside sitting, but its link.json is gone."""
 
     def test_the_unlink_writes_the_sitting_file_and_names_it_before_removing_anything(self):
         self.lose_the_link()
@@ -237,7 +215,6 @@ class LinkMissing(SetAsideCase):
         self.assertEqual((code, out["ok"], out["code"]), (2, False, "E_WRITE_FAILED"), out)
         self.assertIn("Nothing was removed", out["fix"])
         self.assertEqual(snapshot(self.home), before)
-        # Once exports/ can be made, the same command keeps the work and clears the rest.
         os.remove(os.path.join(self.home, "exports"))
         out = synccmds.unlink(self.home, now=at(5))
         self.assertEqual(out["kept_aside"], [self.kept])
@@ -276,12 +253,11 @@ class LinkMissing(SetAsideCase):
         self.assertIn("`sync next`", out["warnings"][0])
 
 
-# --- link.json is there and cannot be read (C013) ------------------------------------------------------
+# --- link.json is there and cannot be read --------------------------------------------------------------
 
 class LinkDamaged(SetAsideCase):
-    """The folder's link.json is damaged. Every sync command reads it first and refuses, and the
-    advice of that refusal names `sync unlink`: so `sync unlink` must work, as it does on a
-    folder whose link.json is gone, keeping the set-aside work first."""
+    """Every sync command reads link.json first and refuses a damaged one with the advice to run
+    `sync unlink`, so that must work."""
 
     def damage_the_link(self, data=b"{not json"):
         with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.LINK_FILE), "wb") as handle:
@@ -303,7 +279,6 @@ class LinkDamaged(SetAsideCase):
         self.assertIn(SITTING_FILE, out["say"])
         self.assertEqual(holding(self.home, NOTE), [SITTING_FILE])
         self.assertFalse(self.has_sync_folder())
-        # The folder can then be used on its own, and linked again.
         code, out = command_line(["sync", "status"], self.home, at(5))
         self.assertEqual((code, out["linked"]), (0, False), out)
 
@@ -362,10 +337,9 @@ class LinkDamaged(SetAsideCase):
         self.assertIn("exports/", caught.exception.fix)
 
 
-# --- the second reported case: aside/ cannot be listed -------------------------------------------------
+# --- aside/ cannot be listed ------------------------------------------------------------------------------
 
 class AsideCannotBeListed(SetAsideCase):
-    """.etta-sync/aside/ is there, with the sitting in it, but listing it fails."""
 
     def assertStopped(self, error):
         self.assertEqual(error.code, "E_BAD_FILE")
@@ -418,7 +392,7 @@ class AsideCannotBeListed(SetAsideCase):
         self.assertEqual(holding(self.home, NOTE), [SITTING_FILE])
 
     def test_a_file_where_aside_should_be_stops_the_unlink_through_the_command_line(self):
-        """The same refusal with no patch: listing a path that is a file fails on any system."""
+        """With no patch: listing a path that is a file fails on any system."""
         self.lose_the_link()
         kept_elsewhere = os.path.join(self.tmp, "aside-moved-away")
         os.replace(syncstate.aside_root(self.home), kept_elsewhere)
@@ -431,7 +405,7 @@ class AsideCannotBeListed(SetAsideCase):
         self.assertEqual(snapshot(self.home), before)
 
 
-# --- a folder that was never linked behaves as before -------------------------------------------------
+# --- a folder that was never linked ------------------------------------------------------------------
 
 class NeverLinked(unittest.TestCase):
 
@@ -460,8 +434,7 @@ class NeverLinked(unittest.TestCase):
         self.assertEqual(snapshot(self.home), before)
 
     def test_sync_state_that_holds_no_work_is_removed_with_the_same_reply(self):
-        """A .etta-sync/ left with no set-aside sitting in it (here an empty aside/ and a step
-        note) is cleared as before, and the reply gains nothing."""
+        """Here an empty aside/ and a step note."""
         os.makedirs(syncstate.aside_root(self.home))
         with open(os.path.join(self.home, syncids.SYNC_DIR, syncids.STEP_FILE), "w") as handle:
             handle.write("{}")

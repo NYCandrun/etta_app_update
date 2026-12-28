@@ -1,13 +1,6 @@
-"""Shared set-up for the test_surfaces_* files (dashboard, projects, transfer). No tests here.
-
-Learner states are built directly with `store`, so these tests exercise the
-real data folder without going through lessons or quizzes.
-
-`HomeCase` runs on the shipped curriculum. `SmallHomeCase` runs on a small
-curriculum of known shape written to the test's temporary folder, for tests
-that need exact answers: the shipped content is revised over time, so tests on
-it assert properties, not counts or titles.
-"""
+"""Shared set-up for the test_surfaces_* files; no tests here. `HomeCase` runs on the shipped curriculum,
+`SmallHomeCase` on a small one of known shape, for tests that need exact answers. Learner states are built directly
+with `store`."""
 
 import copy
 import json
@@ -29,7 +22,7 @@ from ettalib import curriculum, store  # noqa: E402
 NOW = datetime(2026, 12, 20, 15, 0, 0, tzinfo=timezone.utc)
 TODAY = date(2026, 12, 20)
 
-# Fields the engine owns: a project or an import of another kind must never move these.
+# Fields that recording a project must never change.
 ENGINE_FIELDS = ("mastery", "ease", "interval", "due", "last_correct", "last_attempt",
                  "attempts", "streak", "seeded", "window")
 
@@ -70,21 +63,8 @@ def _subject(domain, name, phase, builds_on, modules, projects=()):
 
 
 def small_curriculum_files():
-    """Six subjects, 20 concepts, 3 projects.
-
-    algebra       Numbers:    alg_001, alg_002 (001), alg_003 (001)
-                  Linear:     alg_004 (002), alg_005 (004), alg_006 (004)
-                  Quadratics: alg_007 (002), alg_008 (007), alg_009 bridge (003)
-                  Capstone:   alg_010 capstone (005, 006, 008)
-    trigonometry  builds on algebra:              trig_001 (alg_002), trig_002 (001), trig_003 (002)
-    precalculus   builds on algebra, trigonometry: precalc_001 (alg_004, trig_002), precalc_002 (001)
-    single_variable_calculus  builds on precalculus: calc1_001 (precalc_002), calc1_002 (001)
-    multivariable_calculus    builds on calculus:    mvc_001 (calc1_001)
-    linear_algebra            builds on calculus:    linalg_001 (alg_004), linalg_002 (001)
-
-    So the subject map has a chain, one arrow that skips a layer (algebra to
-    precalculus, past trigonometry) and a layer of two.
-    """
+    """Six subjects, 20 concepts, 3 projects. The subject map has a chain, one arrow that skips a layer (algebra to
+    precalculus, past trigonometry) and a layer of two."""
     c = _concept
     return [
         _subject("algebra", "Algebra", 1, [], [
@@ -164,7 +144,6 @@ class HomeCase(unittest.TestCase):
         store.set_row(self.state, cid, row)
 
     def complete(self, cid, on=-3, due=20, **more):
-        """A concept quizzed once and held: mastery over the gate, review in the future."""
         fields = dict(attempts=1, mastery=0.9, window=[1] * 8 + [3, 3], interval=6, streak=1,
                       due=day(due), last_correct=day(on), last_attempt=day(on),
                       lesson_started=day(on), lesson_done=day(on))
@@ -191,7 +170,6 @@ class HomeCase(unittest.TestCase):
             return handle.read()
 
     def events(self, home=None):
-        """Every history event in the home, oldest first."""
         root = os.path.join(home or self.home, "history")
         found = []
         for folder, _, names in sorted(os.walk(root)):
@@ -201,7 +179,6 @@ class HomeCase(unittest.TestCase):
         return sorted(found, key=lambda event: event["seq"])
 
     def engine_fields(self):
-        """{concept id: its engine-owned fields} for every concept in the curriculum."""
         return {cid: {key: store.row(self.state, cid)[key] for key in ENGINE_FIELDS}
                 for cid in self.cur.ids()}
 
@@ -212,8 +189,6 @@ class HomeCase(unittest.TestCase):
 
 
 class SmallHomeCase(HomeCase):
-    """HomeCase on the small curriculum of `small_curriculum_files` (target: precalculus)."""
-
     learner = {"name": "Ada", "goal": "physics", "target": "precalculus"}
 
     def make_curriculum(self):

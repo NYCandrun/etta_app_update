@@ -1,5 +1,4 @@
-"""The shared record: a learner's record kept in a page of their Claude account and used from
-several devices, driven through the engine's own steps against the simulated store."""
+"""The shared record, used from several devices through the engine's own steps, against the simulated store."""
 
 import copy
 import json
@@ -33,7 +32,6 @@ def record_id(t):
 
 
 def phone_for(t, page, name="phone", choose=None, start=True):
-    """A phone chat that loads the record into a working copy. Returns its device."""
     phone = page.device(name, kind="chat", choose=choose)
     if start:
         phone.start(slug=page.slug, root=t.make_folder(name + "-files"))
@@ -66,7 +64,7 @@ def every_sync_command(t):
     t.refused("E_BAD_FILE", "sync", "page", "--name-file", "-", stdin="Ada from standard input\n")
     t.run("sync", "page", "--name-file", t.write("", "noname.txt"))
     t.run("sync", "page", "--name-file", t.box.path("work", "nowhere.txt"))
-    t.ok("status")                                                          # still a folder on its own
+    t.ok("status")
     t.ok("doctor")
 
     page = Page(t)
@@ -83,7 +81,6 @@ def every_sync_command(t):
     t.ok("doctor")
     t.ok("selfcheck")
 
-    # Each kind of change, saved as its reply says.
     t.ok("lesson", "start", "alg_002")
     t.ok("lesson", "done", "alg_002", "--notes-file", t.write("# Notes\n\nKept with the record.\n", "notes.md"))
     t.sit("alg_002", "standard", marks=wrong(1, 2, 3, 4))
@@ -113,7 +110,6 @@ def every_sync_command(t):
     t.review("alg_001")
     desk.closing()
 
-    # Unlinked, keeping the folder; linked again to the same record; unlinked, keeping the shared record.
     rec = record_id(t)
     desk.begin(t.ok("sync", "unlink", "--keep", "folder", carry=False))
     t.use("Desk")
@@ -142,7 +138,6 @@ def both_devices_studied(t):
     desk.closing()
     phone = phone_for(t, page)
 
-    # Notes on both sides: nothing clashes.
     t.day(1)
     t.use("Desk", device=desk)
     desk.start()
@@ -157,7 +152,7 @@ def both_devices_studied(t):
     desk.start()
     t.ok("status")
 
-    # A lesson and quiz on the computer, a review on the phone, saved the other way round.
+    # The phone studies first and saves second.
     t.day(2)
     t.use(phone.home, device=None)
     t.review("alg_001")
@@ -171,7 +166,6 @@ def both_devices_studied(t):
     desk.start()
     t.ok("status")
 
-    # The same concept quizzed on both devices before either saw the other's quiz.
     t.day(3)
     t.use("Desk", device=None)
     t.learn("alg_003", marks=wrong(1, 2, 3, 4, 5))
@@ -194,7 +188,7 @@ def both_devices_studied(t):
     t.ok("doctor")
     t.ok("rebuild")
 
-    # Both in the middle of a quiz on the same concept.
+    # The phone is in the middle of a quiz on a concept the computer then reviews.
     t.day(4)
     t.use(phone.home, device=phone)
     phone.start(slug=page.slug, root=t.box.path("phone-files"))
@@ -223,7 +217,6 @@ def joining(t):
     t.learn("alg_001")
     desk.closing()
     rec = record_id(t)
-    # Copies of the folder as it is now, without its link, to study apart from the record.
     apart = {}
     for name in ("Apart combine", "Apart keep shared", "Apart keep folder", "Behind"):
         t.copy(t.folder("Desk"), t.folder(name), "the scenario copied the folder to %s" % name)
@@ -236,7 +229,6 @@ def joining(t):
     note(t, "Saved to the shared record on day 1.")
     desk.closing()
 
-    # An empty folder: the whole record is copied into it.
     laptop = page.device("laptop", home=t.box.path("Laptop", "Etta"))
     t.make_folder("Laptop", "Etta")
     t.use(laptop.home, device=laptop)
@@ -245,13 +237,11 @@ def joining(t):
     t.ok("sync", "status")
     t.ok("doctor")
 
-    # A folder the record has moved on from: it joins at once.
     behind = page.device("behind", home=apart["Behind"])
     t.use(apart["Behind"], device=behind)
     behind.begin(t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False))
     t.ok("status")
 
-    # Folders that studied apart: the engine asks, and each choice is taken once.
     for name, choice in (("Apart combine", "combine"), ("Apart keep shared", "keep-shared"),
                          ("Apart keep folder", "keep-folder")):
         device = page.device(name, home=apart[name])
@@ -261,7 +251,7 @@ def joining(t):
         t.use(apart[name], device=device)
         device.begin(t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False))      # the engine asks
         t.ok("sync", "status")
-        t.ok("status")                                                      # nothing has changed yet
+        t.ok("status")
         device.choice = choice
         device.begin(t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False))
         t.ok("status")
@@ -272,7 +262,6 @@ def joining(t):
         desk.start()
         t.ok("status")
 
-    # A second learner in the same page.
     t.day(2)
     t.begin("Ben", profile={"name": "Ben"})
     ben = page.device("ben", home=t.home)
@@ -281,7 +270,7 @@ def joining(t):
     t.learn("alg_001", marks=wrong(2))
     ben.closing()
     ben_rec = record_id(t)
-    t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False)          # already linked to his own
+    t.run("sync", "link", "--slug", page.slug, "--record", rec, carry=False)          # already linked to another record
     # A chat that is not told whose record to load is asked; told the name, it loads that one.
     asking = phone_for(t, page, "shared-phone")
     asking.next()
@@ -293,7 +282,6 @@ def joining(t):
     named.start(slug=page.slug, root=t.make_folder("by-record-files"), record=ben_rec)
     t.use(named.home, device=named)
     t.ok("status")
-    # Ada's folder cannot join Ben's record, and a record that is not there cannot be joined.
     t.copy(t.folder("Desk"), t.folder("Mixed up"), "the scenario copied Ada's folder")
     t.remove(os.path.join(t.folder("Mixed up"), ".etta-sync"), "the scenario removed the copy's link")
     mixed = page.device("mixed", home=t.folder("Mixed up"))
@@ -347,7 +335,6 @@ def things_go_wrong(t):
     desk.next()
     t.ok("sync", "status")
 
-    # Each kind of refusal.
     for kind in ("rate", "quota", "too_large", "too_many_documents", "no_access", "unknown"):
         desk.fault("refuse", kind)
         note(t, "A note whose save was refused: %s." % kind)
@@ -369,7 +356,6 @@ def things_go_wrong(t):
     desk.fault("clear_faults")
     desk.check()
 
-    # A phone whose reads show the store as it was, and whose workspace is then reset.
     phone = phone_for(t, page)
     t.day(1)
     t.use("Desk", device=desk)
@@ -389,8 +375,7 @@ def things_go_wrong(t):
     t.ok("status")
     phone.closing()
 
-    # The chat cannot reach the store at all: the work goes into a sitting file, which the
-    # computer adopts.
+    # The chat cannot reach the store at all: its work goes into a sitting file, which the computer adopts.
     t.day(2)
     phone.start(slug=page.slug, root=t.box.path("phone-files"))
     phone.fault("stop_after", 0)
@@ -489,7 +474,6 @@ def damaged_record(t):
     if third.home:
         t.use(third.home, device=third)
         third.begin(t.run("sync", "verify", carry=False))
-    # A part is missing altogether, and a stray document lies beside the record.
     t.use("Desk", device=desk)
     desk.start()
     desk.begin(t.run("sync", "verify", carry=False))
@@ -504,7 +488,6 @@ def damaged_record(t):
     note(t, "Saved after the repair.")
     t.ok("sync", "status")
 
-    # The head is from a newer version of Etta, then damaged, then not a head, then gone.
     good = copy.deepcopy(page.store.document(head)["data"])
     newer = copy.deepcopy(good)
     newer["etta"] = newer.get("etta", 1) + 5
@@ -582,7 +565,6 @@ def tight_limits(t):
     late.start(slug=page.slug, root=t.make_folder("late-files"))
     for path in sorted(page.store.documents()):
         page.store.mark_too_large(path, False)
-    # A device whose calls take very little: even the record's head does not fit in one call.
     tiny = page.device("tiny-phone", kind="chat", call_documents=1, call_bytes=1500, file_bytes=1500)
     tiny.start(slug=page.slug, root=t.make_folder("tiny-files"))
     if tiny.home:
@@ -594,7 +576,6 @@ def tight_limits(t):
         t.run("sync", "sitting-file")
     t.use("Desk", device=desk)
     desk.start()
-    # The store fills up: the folder goes on, and says what the record lacks.
     room = page.store.store_bytes
     page.store.store_bytes = page.store.usage()["bytes"] + 3000
     page.note({"store_now_takes_bytes": page.store.store_bytes})
@@ -632,7 +613,6 @@ def no_lzma_and_kept_changing(t):
         t.use(small.home, device=small)
         t.run("status", env=small.env)
 
-    # A record made on the device without lzma.
     t.begin("Small", profile={"name": "Cy"})
     made = Page(t, slug="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
     maker = made.device("computer", home=t.home)
@@ -654,9 +634,7 @@ def no_lzma_and_kept_changing(t):
     t.use("Small", device=None)
     t.ok("status", env=maker.env)
 
-    # A load during which the other device keeps saving: the computer reads the record's head,
-    # and before each of its next reads the phone saves again, so what the computer reads never
-    # agrees with the head it holds.
+    # Before each of the computer's reads the phone saves again, so what is read never agrees with the head it holds.
     busy = page.device("busy-phone", kind="chat")
     busy.start(slug=page.slug, root=t.make_folder("busy-files"))
     saves = [0]
@@ -704,7 +682,6 @@ def begun_in_a_chat(t):
     t.ok("sync", "status")
     rec = record_id(t)
     chat.begin(t.run("sync", "verify", "--surface", "chat", carry=False))
-    # Copies of the working copy, without its link, that go on to study apart from the record.
     apart = {}
     for choice in ("combine", "keep-shared", "keep-folder"):
         apart[choice] = t.copy(t.home, t.box.path("apart-" + choice, "Etta"), "the scenario copied the working copy")
@@ -730,7 +707,6 @@ def begun_in_a_chat(t):
         t.ok("sync", "status")
         t.ok("mistakes")
     chat.closing()
-    # Another learner's export is refused, and so is a file that is not an export.
     t.begin("Stranger", profile={"name": "Eve"})
     t.learn("alg_001")
     other = t.ok("export")
@@ -738,7 +714,6 @@ def begun_in_a_chat(t):
     t.use(chat.home, device=chat)
     t.run("sync", "adopt", "--file", other_path, carry=False)
     t.run("sync", "adopt", "--file", t.write({"not": "an export"}, "plain.json"), carry=False)
-    # The chat's copy is unlinked, keeping the shared record; a second chat unlinks keeping its copy.
     note(t, "The last note before unlinking.")
     chat.begin(t.run("sync", "unlink", "--keep", "shared", "--surface", "chat", carry=False))
     t.use(chat.home, device=None)

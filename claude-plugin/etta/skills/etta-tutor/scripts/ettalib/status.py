@@ -1,8 +1,6 @@
 """What the record says of the learner, as the tutor reads it at the start and the end of a sitting.
 
-Everything here only reads, and the numbers come from the modules that own them. This module owns which of
-them the status reply holds, under which key and in which order: keys are printed in the order `payload`
-adds them.
+Everything here only reads. Keys are printed in the order `payload` adds them.
 """
 
 from . import dashboard, gamify, placement, projects, quizflow, requestlist, session, settings, store
@@ -14,13 +12,11 @@ LEARNER_KEYS = settings.LEARNER_SETTINGS
 
 
 def payload(home, state, cur, today, now):
-    """The status reply of `open`, `init` and `status`. An optional part is there only when it has something to
-    say."""
+    """The status reply of `open`, `init` and `status`."""
     learner = state.get("learner") or {}
     first_run = not session.onboarded(state)
     pending = quizflow.status(home, state, now)
-    # A stray copy of a quiz that is already recorded is shown, to be cleared, but it is not
-    # something to pick up again.
+    # A stray copy of a quiz already recorded is shown, to be cleared, but is nothing to pick up again.
     resume = None if first_run else session.resume(
         state, cur, today, pending=None if pending.get("already_recorded") else pending)
     if "questions" in pending:
@@ -40,7 +36,7 @@ def payload(home, state, cur, today, now):
                                for item in projects.available(state, cur, today, home)],
     }
     if pending.get("saved"):
-        # An expired quiz cannot be picked up, but the learner is told that the answers saved for it are lost.
+        # An expired quiz cannot be picked up; this tells the learner that its saved answers are lost.
         out["expired_quiz"] = {key: value for key, value in pending.items() if key not in ("pending", "expired")}
         out["expired_quiz"]["quiz_id"] = pending["expired"]
     out.update(_learner_notes(learner))
@@ -73,8 +69,6 @@ def _learner_notes(learner):
 
 
 def _review_outlook(state, cur, today):
-    """The review schedule, from the concepts quizzed at least once: "next_review" is the first day after today
-    with a review due, "due_now" how many are due today or earlier."""
     out = {}
     rows = {cid: row for cid, row in (state.get("concepts") or {}).items()
             if cur.has(cid) and isinstance(row, dict) and row.get("attempts") and row.get("due")}
@@ -100,14 +94,12 @@ def _recovery_notes(state):
     if state.get("_log_gap"):
         out["log_gap"] = state["_log_gap"]     # changes the history holds but could not be applied
     if state.get("_log_missing"):
-        # Rebuilt from a history with a hole in it: this many changes are in no copy read here.
-        out["log_missing"] = state["_log_missing"]
+        out["log_missing"] = state["_log_missing"]     # changes missing from every copy of the history read
     return out
 
 
 def first_quiz(state):
-    """True before the learner's first quiz of any kind, a test-out and a placement quiz included. The tutor
-    explains how to type math answers once, before that quiz."""
+    """True before the learner's first quiz of any kind, a test-out and a placement quiz included."""
     if placement.placed(state):
         return False
     for row in (state.get("concepts") or {}).values():
@@ -121,8 +113,7 @@ def first_quiz(state):
 
 
 def done_today(home, state, cur, today):
-    """What the learner did on their local today, for the end of a sitting, or None. Empty parts are left out.
-    Each of the "concepts" has its mastery (a percentage) at the start of the day and now."""
+    """What the learner did on their local today, or None. Empty parts are left out."""
     day = today.isoformat()
     quizzes, start = [], {}
     for quiz_id in store.quiz_ids_on(home, today):
@@ -163,8 +154,7 @@ def done_today(home, state, cur, today):
 
 
 def standing(state, cur, today):
-    """Completed and "placed, not yet checked" counts, overall and per subject. `completed` includes the placed
-    concepts; `placed` is how many of them no quiz has checked yet."""
+    """`completed` includes the placed concepts; `placed` is how many of them no quiz has checked yet."""
     statuses = session.statuses(state, cur, today)
     out = {"completed": 0, "placed": 0, "total": 0, "by_subject": []}
     per = {}
@@ -187,8 +177,7 @@ def standing(state, cur, today):
 
 
 def mistakes(state, cur, only=None):
-    """Every kept mistake, newest first, or one concept's (`only`). "total" counts a repeated mistake each time
-    it was made."""
+    """Every kept mistake, newest first. "total" counts a repeated mistake each time it was made."""
     found = []
     for cid, row in (state.get("concepts") or {}).items():
         if not cur.has(cid) or not isinstance(row, dict) or (only and cid != only):

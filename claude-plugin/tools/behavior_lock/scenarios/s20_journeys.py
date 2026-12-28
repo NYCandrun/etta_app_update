@@ -1,9 +1,4 @@
-"""Whole learners over many days: the long journeys.
-
-Each journey is one learner followed for more than twenty study days. The tutor does what
-the plan says each day (`Tutor.study`), so reviews, checks, retries, relearning, mixed
-sheets and the monthly milestone all arrive when the engine decides they do.
-"""
+"""Whole learners over many days: the long journeys."""
 
 from lockkit.play import scenario
 from lockkit.quizkit import choices, wrong
@@ -53,10 +48,9 @@ def trigonometry_after_a_test_out(t):
     t.study(learner, new_limit=1)
     for n in range(1, 26):
         if n % 7 == 6:
-            continue                    # Sundays off
+            continue
         study_day(t, learner, n, new_limit=2)
         if n == 9:
-            # The learner asks for a particular topic next; it waits in the list of requests.
             ahead = [item["id"] for item in t.ok("session", "--tomorrow").get("queue") or []]
             if ahead:
                 t.ok("next", ahead[-1])
@@ -88,12 +82,12 @@ def mechanics_by_the_direct_route(t):
     project = None
     for n in range(2, 27):
         if n in (10, 11):
-            continue                    # two days off: the streak breaks
+            continue
         if n == 14:
             t.day(n, hour=8)
             t.ok("set", "tz", "Asia/Tokyo")
         if n == 6:
-            # A late sitting: it begins before midnight in New York and ends after it.
+            # It begins before midnight in New York and ends after it.
             study_day(t, learner, 7, hour=3, minute=40, new_limit=2)
             continue
         if n == 7:

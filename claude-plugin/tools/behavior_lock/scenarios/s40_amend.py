@@ -16,7 +16,6 @@ def amend(t, quiz_id, changes, code=None, name=None):
 
 
 def first_quiz(t, marks):
-    """A lesson and a first quiz on alg_001. Returns the quiz id."""
     t.ok("lesson", "start", "alg_001")
     t.ok("lesson", "done", "alg_001")
     return t.sit("alg_001", "standard", marks=marks).get("quiz_id", "none")
@@ -26,7 +25,7 @@ def first_quiz(t, marks):
 def every_kind_of_correction(t):
     """A failed first quiz corrected step by step: a key error, a regrade of the written
     answer, an equivalent answer (the quiz becomes a pass), then a right answer set aside as a
-    repeat and another marked as not a transfer question, and two mistakes relabeled. The
+    repeat and another marked as not a transfer question, and a mistake relabeled. The
     quiz is read back after each change."""
     t.begin("Desk", profile={"name": "Ida"})
     quiz_id = first_quiz(t, {"q1": "wrong", "q2": "slip", "q3": "blank", "q6": "wrong", "q8": 0.5})
@@ -117,7 +116,7 @@ def changes_that_are_refused(t):
     t.refused("E_UNKNOWN_QUIZ", "quiz", "review", "q-20310303-150400-alg_001/../x")
     t.refused("E_BAD_FILE", "quiz", "amend", quiz_id, "--file", t.box.path("work", "nowhere.json"))
     t.refused("E_USAGE", "quiz", "amend", quiz_id)
-    t.ok("quiz", "review", quiz_id)                                      # nothing has changed so far
+    t.ok("quiz", "review", quiz_id)
 
     amend(t, quiz_id, {"q1": KEY_ERROR})
     amend(t, quiz_id, {"q1": EQUIVALENT}, code="E_ALREADY_AMENDED")
@@ -152,7 +151,6 @@ def too_late(t):
     t.ok("quiz", "review", first)
     t.ok("quiz", "review", second)
 
-    # A mixed sheet: one of its concepts is reviewed afterward, the others are not.
     learner = steady("Jo")
     learner.spice = False
     sheet_id, chosen = None, []
@@ -201,7 +199,6 @@ def test_outs_amended(t):
     amend(t, failed.get("quiz_id", "none"), {"q1": KEY_ERROR})
     t.ok("status")
     t.ok("progress")
-    # One concept: a failed test-out, then the lesson and a quiz, then the test-out amended.
     t.begin("One concept")
     failed = t.testout("alg_001", marks=wrong(1, 2, 3, 4))
     amend(t, failed.get("quiz_id", "none"), {"q1": {"basis": "relabel", "error_pattern": "guessing", "reason": "said so"}})
@@ -230,11 +227,10 @@ def quiz_file_behind_its_record(t):
     t.refused("E_BAD_AMEND", "quiz", "review", quiz_id)
     amend(t, quiz_id, {"q2": KEY_ERROR}, code="E_BAD_AMEND")
     amend(t, quiz_id, {"q2": {"basis": "relabel", "error_pattern": "x", "reason": "y"}}, code="E_BAD_AMEND")
-    amend(t, quiz_id, changes)                                           # the same change again: the files are written
+    amend(t, quiz_id, changes)
     t.ok("doctor")
     t.ok("quiz", "review", quiz_id)
     amend(t, quiz_id, {"q2": KEY_ERROR})
-    # The same with a relabel.
     before = dict((name, t.read(month + "/" + name)) for name in t.listdir(month))
     relabel = {"q3": {"basis": "relabel", "error_pattern": "new_label", "reason": "asked the learner"}}
     amend(t, quiz_id, relabel)
