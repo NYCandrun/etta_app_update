@@ -1,5 +1,4 @@
-"""lessons.py: lesson start / done bookkeeping and tutor notes, on a real home
-with the small test curriculum."""
+"""lessons.py: starting and finishing a lesson, its page, and the tutor's notes."""
 
 import copy
 import hashlib
@@ -58,8 +57,6 @@ class LessonStartTests(HomeCase):
         self.assertEqual(self.reload()["seq"], seq)
 
     def test_the_learner_may_begin_a_locked_concept_without_its_prerequisites(self):
-        # 1.22: "I want to do this now" had no answer but the prerequisites. Skipping them is the learner's
-        # choice: the topic is open from then on, and nothing skipped is marked as known.
         state = self.new_state()
         with self.assertRaises(EttaError) as caught:
             lessons.start(self.home, state, self.cur, LOCKED, NOW)
@@ -72,13 +69,11 @@ class LessonStartTests(HomeCase):
         self.assertEqual(session.status(state, self.cur, OPEN, TODAY)["status"], "available")
         first = session.build(state, self.cur, TODAY)["queue"][0]
         self.assertEqual((first["id"], first["why"]), (LOCKED, "lesson already started"))
-        lessons.done(self.home, state, self.cur, LOCKED, NOW)      # and it goes on to its quiz like any other
+        lessons.done(self.home, state, self.cur, LOCKED, NOW)
         first = session.build(state, self.cur, TODAY)["queue"][0]
         self.assertEqual((first["id"], first["why"]), (LOCKED, "lesson done; the quiz is next"))
 
     def test_a_choice_to_jump_needs_no_second_word_at_the_lesson(self):
-        # 1.23: on the jump route, and for a topic asked for so with `next`, the plan offers the topic, and its
-        # lesson starts like any other. What it rests on is still named.
         fresh = self.new_state()
         for chosen in ("route", "request"):
             state = copy.deepcopy(fresh)
@@ -122,7 +117,6 @@ class LessonStartTests(HomeCase):
 
 
 class LessonPageTitleTests(HomeCase):
-    """1.22: every saved page showed its title twice, the engine's and the one the tutor began the notes with."""
 
     # (what the tutor wrote, what stands under the page's header)
     CASES = (("# Real Numbers\n\n## The idea\n\nA line.", "## The idea\n\nA line."),
@@ -182,7 +176,6 @@ class RequestTests(HomeCase):
                                                      {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}])
 
     def test_finishing_a_requested_lesson_that_was_never_started_takes_it_off_too(self):
-        # A lesson taught with `lesson done` alone left the plan saying "you asked for this" the day after.
         state = self.new_state()
         state["requests"] = [{"id": OPEN, "kind": "lesson", "date": "2026-12-20"},
                              {"id": "alg_003", "kind": "lesson", "date": "2026-12-20"}]
@@ -190,7 +183,6 @@ class RequestTests(HomeCase):
         self.assertEqual([request["id"] for request in self.reload()["requests"]], ["alg_003"])
 
     def test_of_a_lesson_and_a_test_out_on_one_topic_the_last_asked_for_counts(self):
-        # "I want this next", then "I know it already, test me": the lesson hid the test-out.
         state = self.new_state()
         for cid, kind in ((OPEN, "lesson"), ("alg_003", "lesson"), (OPEN, "testout")):
             requestlist.add(self.home, state, self.cur, cid, kind, TODAY, NOW)
@@ -206,11 +198,7 @@ class RequestTests(HomeCase):
 
 
 class LessonNotesTests(HomeCase):
-    """C082: correcting a saved lesson page used to mean running `lesson done` again, which
-    also recorded a lesson taken that day (the lesson date, the streak, a history event, and
-    through the lesson date a shorter next review). `lesson notes` rewrites the page and
-    records no lesson. C411: it does record that the page was replaced, as one event of its
-    own, so that a shared record and an export know of the page."""
+    """`lesson notes` rewrites the page and records one event of its own: no lesson, streak or study time."""
 
     PAGE = "lessons/algebra/alg_001-real-numbers.md"
 
@@ -229,7 +217,7 @@ class LessonNotesTests(HomeCase):
             return hashlib.sha256(handle.read()).hexdigest()
 
     def page_as_it_is(self):
-        """The page's bytes and modification time, or None."""
+        """The page's digest and modification time, or None."""
         path = os.path.join(self.home, *self.PAGE.split("/"))
         return (self.page_digest(), os.stat(path).st_mtime_ns) if os.path.exists(path) else None
 
@@ -239,10 +227,6 @@ class LessonNotesTests(HomeCase):
         done = lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text="first version")
         before, kept, events, was = self.folder_bytes(), copy.deepcopy(state), self.events(), self.page_digest()
         out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=9), "corrected version\n")
-        # C411: this test once required "dirty" to name the page alone, every other file of the
-        # folder to be byte for byte the same and the state to be unchanged: the corrected page
-        # was written and nothing was saved. The correction is now one event, "lesson_notes",
-        # so the save's own files are named too and the state moves on by that one save.
         self.assertEqual(out, {"concept": {"id": OPEN, "title": "Real Numbers"},
                                "notes_path": done["notes_path"], "lesson_done": "2026-12-21",
                                "dirty": ["history/2026-12/2026-12-30.jsonl", "state.json", done["notes_path"]]})
@@ -251,7 +235,6 @@ class LessonNotesTests(HomeCase):
         self.assertTrue(text.endswith("---\n\n*Corrected 2026-12-30.*\n\ncorrected version\n"), text[-80:])
         self.assertIn(OPEN + " \u00b7 2026-12-21", text, "the header keeps the day of the lesson")
         self.assertEqual(os.listdir(os.path.join(self.home, "lessons", "algebra")), ["alg_001-real-numbers.md"])
-        # One event, which names the page and what it held before and holds now.
         added = self.events()[len(events):]
         self.assertEqual([(event["type"], event["payload"]) for event in added],
                          [("lesson_notes", {"concept": OPEN, "notes": self.PAGE, "was": was,
@@ -259,7 +242,7 @@ class LessonNotesTests(HomeCase):
         self.assertNotEqual(was, self.page_digest())
         self.assertEqual((added[0]["patch"]["concepts"], added[0]["patch"]["activity"]["seconds"]), ({}, {}),
                          "the save changed no concept's row and counted no study time")
-        # No credit of any kind: the record is the same but for the count and time of its last save.
+        # The record is the same but for the count and time of its last save.
         saved = {"seq": kept["seq"] + 1, "updated_at": "2026-12-30T15:00:00Z",
                  "activity": dict(kept["activity"], last_event_at="2026-12-30T15:00:00Z",
                                   last_event_kind="lesson_notes")}
@@ -268,7 +251,6 @@ class LessonNotesTests(HomeCase):
             return {key: value for key, value in record.items() if not key.startswith("_")}
         self.assertEqual(public(state), public(dict(kept, **saved)))
         self.assertEqual(state["activity"]["seconds"], kept["activity"]["seconds"])
-        # And of the folder's other files, only the save's own differ.
         after = self.folder_bytes()
         changed = sorted(rel for rel in set(before) | set(after) if before.get(rel) != after.get(rel))
         self.assertEqual([rel for rel in changed if not rel.startswith("backups/")],
@@ -285,8 +267,6 @@ class LessonNotesTests(HomeCase):
         self.assertEqual((second["was"], second["now"]), (first["now"], first["now"]))
 
     def test_a_correction_that_could_not_be_saved_leaves_the_page_as_it_was(self):
-        # C454. Failed before the fix: the page stayed corrected with no event to say so, and the
-        # command sent again saved an event whose "was" named the corrected page itself.
         for page in (None, "first version"):
             with self.subTest(page=page):
                 state = self.new_state()
@@ -344,7 +324,6 @@ class LessonNotesTests(HomeCase):
         self.assertEqual(state["concepts"][OPEN]["notes"], "")
         out = lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW + timedelta(days=1), "the page")
         self.assertIn("the page", self.read(out["notes_path"]))
-        # C411: the event says that no page was there before, and the record names the new one.
         last = self.events()[-1]
         self.assertEqual((last["type"], last["payload"]),
                          ("lesson_notes", {"concept": OPEN, "notes": self.PAGE, "was": None,
@@ -372,7 +351,6 @@ class LessonDoneTests(HomeCase):
 
         again = lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=11))
         self.assertEqual(again["xp"], [])
-        # ... also from a fresh load (a new script run), and on a later day
         state = self.reload()
         later = lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(days=2))
         self.assertEqual(later["xp"], [])
@@ -386,9 +364,7 @@ class LessonDoneTests(HomeCase):
                          [C.LESSON_XP, 0, 0, 0])
 
     def test_a_lesson_finished_without_notes_says_in_its_event_that_it_wrote_no_page(self):
-        # C411: a lesson_done named its page only when it wrote one, and said nothing when
-        # it wrote none. Nor does an event written by 1.15.0 say anything, also when it did
-        # write a page, so a replay could not tell the two apart. Now the event says "".
+        # "notes" is "" when no page was written: an event without the field does not say whether there was one.
         state = self.new_state()
         lessons.start(self.home, state, self.cur, OPEN, NOW)
         lessons.done(self.home, state, self.cur, OPEN, NOW + timedelta(minutes=5))
@@ -397,8 +373,7 @@ class LessonDoneTests(HomeCase):
         done = [event["payload"] for event in self.events() if event["type"] == "lesson_done"]
         self.assertEqual([payload["notes"] for payload in done], ["", with_page["notes_path"], ""])
         self.assertEqual(list(done[0]), ["concept", "rungs", "worked", "xp", "notes"], "after the fields it had")
-        # The row goes on naming the page the lesson has: the last lesson wrote none, and
-        # the page of the one before it is still the lesson's page.
+        # The last lesson wrote no page, so the row still names the one before.
         self.assertEqual(self.reload()["concepts"][OPEN]["notes"], with_page["notes_path"])
 
     def test_done_records_dates_and_touches_the_streak(self):
@@ -410,16 +385,13 @@ class LessonDoneTests(HomeCase):
         self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json"])
         self.assertNotIn("level", out)
         saved = self.reload()
-        # C414: this test once required these three fields and no other. A lesson finished for the
-        # first time without a notes page now says so in its row ("notes" is ""), so that an
-        # export of a working copy need not wonder whether a page is missing.
+        # "notes" is "" for a lesson that never had a page, so that an export knows none is missing.
         self.assertEqual(saved["concepts"][OPEN],
                          {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l", "notes": ""})
         self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21",
                                            "previous_active": None})
         self.assertFalse(os.path.exists(os.path.join(self.home, "lessons")))
 
-        # the next day the streak grows and lesson_done moves to the latest lesson
         lessons.done(self.home, saved, self.cur, OPEN, NOW + timedelta(days=1))
         saved = self.reload()
         self.assertEqual(saved["streak"]["current"], 2)
@@ -655,7 +627,7 @@ class AddNoteTests(HomeCase):
         self.assertEqual(C.NOTE_MAX_CHARS, 400)
         exactly = "a" * C.NOTE_MAX_CHARS
         self.assertEqual(lessons.add_note(self.home, state, exactly, NOW)["note"]["text"], exactly)
-        self.assertEqual(self.reload()["learner"]["notes"][0]["text"], exactly)     # saved whole
+        self.assertEqual(self.reload()["learner"]["notes"][0]["text"], exactly)
         seq = self.reload()["seq"]
         with self.assertRaises(EttaError) as caught:
             lessons.add_note(self.home, state, "b" * (C.NOTE_MAX_CHARS + 1), NOW)
@@ -704,7 +676,6 @@ class AddNoteTests(HomeCase):
 
 
 class PreferenceTests(HomeCase):
-    """A preference the learner stated is kept apart from the notes, so notes never push it out."""
 
     def test_a_preference_is_kept_apart_from_the_notes(self):
         state = self.new_state()
@@ -736,8 +707,6 @@ class PreferenceTests(HomeCase):
         self.assertEqual(texts, ["one more", "preference 4", "preference 3", "preference 2", "preference 1"])
 
     def test_the_learner_hears_which_wish_was_let_go_and_can_keep_it(self):
-        # The oldest wish may be the one the learner cannot do without ("describe graphs in words"),
-        # and only the word "dropped" in the reply said that it was gone.
         state = self.new_state()
         wishes = ["Describe graphs in words", "No badges.", "with proofs", "no file paths", "shorter wrap-ups"]
         for wish in wishes:
@@ -746,8 +715,7 @@ class PreferenceTests(HomeCase):
         self.assertEqual(out["say"], 'I keep your 5 newest wishes. "Describe graphs in words" was the oldest, so '
                                      'it was let go. If you still want it, say so and I will save it together '
                                      'with "No badges.", as one wish, shortened if it is long.')
-        # Joined with the oldest one left, it pushes out only what it holds itself, and says nothing: the
-        # capital letter and the period are lost when two sentences are made one.
+        # It holds the oldest wish left, "No badges." (case and period aside), so nothing is reported as dropped.
         joined = "Describe graphs in words, and no badges"
         out = lessons.add_note(self.home, state, joined, NOW, preference=True)
         self.assertNotIn("dropped", out)

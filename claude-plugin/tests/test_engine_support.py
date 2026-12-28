@@ -1,10 +1,4 @@
-"""Shared fakes for the engine tests (this file holds no tests itself).
-
-FakeCurriculum is the smallest object session.py accepts in place of the real
-curriculum (it has no position(), so session falls back to the order of
-ids()); RankedCurriculum adds a position() that differs from that order.
-make_state builds a learner state dict with only the parts the engine reads.
-"""
+"""Shared fakes for the engine tests."""
 
 import sys
 from datetime import date, timedelta
@@ -25,7 +19,7 @@ def days_ago(n):
 
 
 class FakeCurriculum:
-    """concepts: list of (id, domain, [prerequisite ids]) in canonical order."""
+    """What session.py needs of a curriculum. concepts: list of (id, domain, [prerequisite ids]) in canonical order."""
 
     def __init__(self, concepts):
         self._order = [cid for cid, _, _ in concepts]
@@ -68,7 +62,6 @@ class FakeCurriculum:
         return out
 
     def position(self, cid):
-        """Canonical position: the order the concepts were listed in."""
         return self._order.index(cid) if cid in self._order else len(self._order)
 
     def kind(self, cid):

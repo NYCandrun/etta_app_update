@@ -1,28 +1,11 @@
-"""Shared fixtures for the test_quizflow_* files (no tests of its own).
+"""Shared fixtures for the test_quizflow_* files: a small curriculum of known shape, quiz files, and a
+learner home in a temporary folder.
 
-The quiz flow is tested against a SMALL curriculum of known shape, written once
-per test run to a temporary folder (the shipped curriculum is revised over
-time, so nothing here depends on its content), with the REAL store in a
-throwaway learner home and every time passed in explicitly.
+In every quiz built here a multiple-choice question has the right answer at "b" and a diagnosed wrong
+one at "a", and a fill-in accepts KEY_NUMBER. The KEY_* markers must never reach the learner.
 
-    algebra (phase 1)
-      alg_m01 Numbers and Operations: alg_001 -> alg_002, alg_003 ; alg_004 (alg_003) ;
-                                      alg_005 (alg_002, alg_003)
-      alg_m02 Linear Equations:       alg_006, alg_007 (alg_005) ; alg_008 (alg_006, alg_007) ;
-                                      alg_010 (alg_008) ; alg_011 (alg_010)
-      alg_m03 Graphs:                 alg_019 (alg_001) ; alg_020 (alg_019)
-      alg_m04 Algebra Capstone:       alg_030 capstone (alg_004, alg_011, alg_020)
-    trigonometry (phase 1)
-      trig_m01 Angles:                trig_001 (alg_002) -> trig_002 -> trig_007
-      trig_m02 Trigonometry Capstone: trig_010 capstone (trig_007)
-    classical_mechanics (phase 3)
-      mech_m01 Motion:                mech_001 (alg_010) -> mech_002
-    projects: alg_proj_01 needs alg_001 and alg_002 ; trig_proj_01 needs trig_002
-
-The quizzes built here are easy to answer on purpose: every multiple-choice
-question has the right answer at "b" (and a diagnosed wrong answer at "a"),
-every fill-in accepts KEY_NUMBER, and free responses need a tutor's score.
-The key carries marker strings (KEY_*) that must never reach the learner.
+A second quiz on the same concept needs a number of its own in its tag ("B 102", not "B"), or the engine
+takes it for the first one reworded.
 """
 
 import atexit
@@ -38,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _paths  # noqa: E402
 
-SCRIPTS = _paths.SCRIPTS_DIR   # test_cli imports it from here
+SCRIPTS = _paths.SCRIPTS_DIR
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
@@ -182,8 +165,7 @@ def free(prompt, transfer=False):
 
 
 def standard_quiz(tag="A"):
-    """Ten questions: q1-q5 multiple choice, q6-q7 fill-in, q8 free response,
-    q9-q10 multiple-choice TRANSFER questions. `tag` makes the prompts unique."""
+    """q1-q5 multiple choice, q6-q7 fill-in, q8 free response, q9-q10 multiple-choice transfer."""
     return ([mc("%s choose %d" % (tag, n)) for n in range(1, 6)]
             + [fib("%s fill %d" % (tag, n)) for n in (6, 7)]
             + [free("%s explain 8" % tag)]
@@ -196,9 +178,7 @@ def choice_quiz(tag, n, transfers=1):
 
 
 def varied(quiz):
-    """A copy of `quiz` whose right options are not all in one place: the first
-    multiple-choice question has its right option at "c". A quiz built above then draws no
-    warning (C325, C398)."""
+    """A copy of `quiz` with its first right option moved to "c", so that it draws no warning."""
     out = copy.deepcopy(quiz)
     first = next(question for question in out if question["type"] == "multiple_choice")
     first["options"][1]["isCorrect"], first["options"][2]["isCorrect"] = False, True
@@ -206,28 +186,23 @@ def varied(quiz):
 
 
 def same_place(n):
-    """The warning a quiz built here draws once it has four multiple-choice questions (`n` of
-    them): the right option of every one is "b" (C398)."""
+    """The warning for `n` multiple-choice questions (four or more) whose right option is always "b"."""
     return ("the right option is the second in all %d multiple-choice questions: vary its place, so that "
             "the pattern cannot be answered instead of the questions" % n)
 
 
 def one_transfer(kind):
-    """The warning a standard quiz or a test-out draws when it has one transfer question
-    where the plan asks for two (C398)."""
     return ("a %s quiz usually has 2 transfer questions (found 1): transfer answers carry a quarter of "
             "mastery, so follow the plan's mix unless there is a reason not to" % kind)
 
 
 def apart_from_same_place(warnings, n):
-    """`warnings` without the one above, which must be among them."""
     assert warnings.count(same_place(n)) == 1, warnings
     return [text for text in warnings if text != same_place(n)]
 
 
 def with_set(quiz, number):
-    """The same quiz with a set number written into every prompt, so that the engine does not
-    take it for an earlier quiz under new wording (the helpers above differ only by a tag)."""
+    """A copy with a set number in every prompt, so that it is not taken for an earlier quiz reworded."""
     out = copy.deepcopy(quiz)
     for question in out:
         question["prompt"] = "%s in set %d" % (question["prompt"], number)
@@ -235,15 +210,13 @@ def with_set(quiz, number):
 
 
 def sheet(tag, concepts, per_concept, transfer_first=False):
-    """A mixed or milestone sheet: `per_concept` multiple-choice questions on each concept,
-    concept by concept. With `transfer_first` the first question on each is a transfer one."""
+    """A mixed or milestone sheet: `per_concept` multiple-choice questions on each concept in turn."""
     return [mc("%s %s item %d" % (tag, cid, n), transfer=transfer_first and n == 1, concept_id=cid)
             for cid in concepts for n in range(1, per_concept + 1)]
 
 
 def answers_for(quiz, wrong=(), blank=()):
-    """An answers file for a quiz built above: right everywhere except the ids in `wrong`
-    (answered wrongly) and `blank` (left blank)."""
+    """An answers file: right everywhere except the ids in `wrong` and `blank`."""
     out = {}
     for number, question in enumerate(quiz, start=1):
         qid = "q%d" % number
@@ -260,7 +233,7 @@ def answers_for(quiz, wrong=(), blank=()):
 
 
 def judgments_for(quiz, wrong=(), blank=()):
-    """The judgments those answers need: a score for every answered free response."""
+    """A full score for every answered free response, or 0 for the ids in `wrong`."""
     out = {}
     for number, question in enumerate(quiz, start=1):
         qid = "q%d" % number
@@ -270,11 +243,7 @@ def judgments_for(quiz, wrong=(), blank=()):
 
 
 def completed_row(**changes):
-    """A concept row that is quizzed and comfortably completed, last quizzed yesterday.
-
-    The stored mastery is what the window computes (ten right answers, two of them in a new
-    setting: 1.0), as it is in a real record. A test of a concept near the gate passes its
-    own `window` and the `mastery` that window gives."""
+    """A completed concept, last quizzed yesterday. `mastery` is what `window` gives: change both together."""
     row = {"attempts": 2, "mastery": 1.0, "window": [1] * 8 + [3, 3], "ease": 2.5, "interval": 6,
            "streak": 2, "due": day(5), "last_attempt": day(-1), "last_correct": day(-1), "awards": "qm"}
     row.update(changes)
@@ -329,7 +298,6 @@ class QuizCase(unittest.TestCase):
         return self.record(judgments_for(quiz, wrong, blank), felt, now)
 
     def set_rows(self, rows):
-        """Put concept rows in place (and save them) before a test drives the flow."""
         for cid, values in rows.items():
             row = store.row(self.state, cid)
             row.update(values)
@@ -356,7 +324,7 @@ class QuizCase(unittest.TestCase):
         return {key: value for key, value in store.load(self.home).items() if not key.startswith("_")}
 
     def events(self, kind=None):
-        """History events, oldest first; only those of type `kind` when given."""
+        """History events, oldest first."""
         out = []
         for folder, _, names in sorted(os.walk(os.path.join(self.home, "history"))):
             for name in sorted(names):
@@ -386,7 +354,7 @@ class QuizCase(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(self.home, relpath)), relpath)
 
     def assertNoKey(self, value):
-        """Nothing from the answer key appears anywhere in `value`."""
+        """`value` holds nothing of the answer key."""
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
         for marker in KEY_MARKERS:
             self.assertNotIn(marker, text)

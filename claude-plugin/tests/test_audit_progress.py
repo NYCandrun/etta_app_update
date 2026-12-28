@@ -1,21 +1,4 @@
-"""Faults an outside audit found in the plan, the milestone and the tutor's instructions,
-each with the behavior that replaced it.
-
-    The milestone: its answers count toward mastery, so a concept they leave under the 80%
-        gate is no longer complete. It then comes back the next day, as after any other
-        quiz, and the engine's sentence says that it is no longer complete.
-    The mixed sheet: a sheet that any `session` call offered can always be planned, whatever
-        time or subject that call was given.
-    The check: a begun lesson that goes without its check (today's check is used) says so in
-        the plan, and the one-check-a-day rule does not forget a check after three more
-        quizzes on the same concept.
-    A short sitting: "too_short" is still reported while a milestone is due.
-    The instructions: the week count and the day streak, the mixed sheet offer, one question
-        at a time, the answer checker, and the closing save.
-
-The quiz flow runs on the small curriculum of test_quizflow_support (known shape); the
-command line runs on the shipped curriculum, read here and never written in.
-"""
+"""A milestone at the 80% gate, the mixed sheet, one check a day, short sittings, and what the tutor is told."""
 
 import filecmp
 import os
@@ -37,11 +20,9 @@ SHIPPED = curriculum.default()
 KEY_ERROR = {"verdict": "correct", "basis": "key_error"}
 PLACED = {"seeded": True, "seeded_by": "placement", "mastery": C.SEED_MASTERY}
 
-# Sixteen right answers in twenty: mastery exactly at the gate, the lowest a completed
-# concept can have. One wrong answer in a milestone's two takes it under.
+# Mastery exactly at the gate: one wrong answer of a milestone's two takes it under.
 AT_THE_GATE = [1] * 16 + [0] * 4
-# Fifteen right in twenty, held over the gate by two right answers in a new setting that
-# are the oldest in the window: two more right answers push those out and mastery falls.
+# Held over the gate by the two oldest answers, right in a new setting: two more right answers push them out.
 HELD_BY_OLD_ANSWERS = [3, 3] + [1] * 13 + [0] * 5
 
 
@@ -76,8 +57,6 @@ class SheetCase(QuizCase):
 class Helpers(unittest.TestCase):
 
     def test_a_completed_row_stores_the_mastery_its_window_gives(self):
-        # It used to store 0.9 beside a window that computes to 1.0, so no test built on it
-        # ever met a concept near the gate.
         row = completed_row()
         self.assertEqual(row["mastery"], mastery.composite(row["window"]))
 
@@ -85,7 +64,7 @@ class Helpers(unittest.TestCase):
 # --- the milestone and the gate -----------------------------------------------------------
 
 class MilestoneUnderTheGate(SheetCase):
-    # Twelve completed concepts; the two reviewed most recently stay off the sheet.
+    # The two reviewed most recently stay off the sheet.
     DONE = {"alg_001": -20, "alg_002": -9, "alg_003": -8, "alg_004": -7, "alg_005": -6, "alg_006": -5,
             "alg_007": -4, "alg_008": -3, "alg_019": -2, "alg_020": -1, "trig_001": -25, "trig_002": -24}
     WEAK = "alg_008"            # alg_010, not yet begun, rests on it
@@ -104,7 +83,6 @@ class MilestoneUnderTheGate(SheetCase):
         self.assertEqual(session.status(self.state, CUR, self.WAITS, START.date())["status"], "available")
 
     def take(self, miss_one):
-        """The milestone, with one of the weak concept's two questions wrong when asked."""
         chosen = [item["id"] for item in self.plan("milestone")["concepts"]]
         self.assertIn(self.WEAK, chosen)
         first = chosen.index(self.WEAK) * C.MILESTONE_QUESTIONS_PER_CONCEPT + 1
@@ -119,7 +97,6 @@ class MilestoneUnderTheGate(SheetCase):
         self.assertEqual(row["mastery"], 0.75)
         self.assertEqual((outcome["mastery"]["status_before"], outcome["mastery"]["status_after"]),
                          ("completed", "in_progress"))
-        # It used to keep half its interval (15 days), with what rests on it locked all that time.
         self.assertEqual((row["interval"], row["due"]), (C.INTERVAL_MIN, day(1)))
         self.assertEqual(outcome["schedule"]["next_review"], day(1))
         self.assertEqual(outcome["schedule"]["quality"], "slipped")
@@ -149,8 +126,6 @@ class MilestoneUnderTheGate(SheetCase):
         self.assertNotIn("no longer complete", reply["say"])
 
     def test_a_milestone_answered_all_right_never_takes_completion_away(self):
-        # The two right answers push two older right answers in a new setting out of the
-        # window, and without them the last 20 give 75%. It used to take the topic away.
         self.weaken(HELD_BY_OLD_ANSWERS)
         _wrong, reply, outcome = self.take(miss_one=False)
         row = self.row(self.WEAK)
@@ -300,9 +275,6 @@ class MixedOfferThroughTheCommandLine(CliCase):
 # --- the shared record replays these quizzes through the same code -------------------------
 
 class ReplayedSheets(ReplayCase):
-    """A sitting set aside on one device and replayed onto the newer record comes out as it
-    was recorded: the replay plans and records the sheet again with the engine's own
-    functions, so the rules above hold there too."""
 
     TEN = ("alg_001", "alg_002", "alg_003", "alg_004", "alg_005", "alg_006", "alg_007", "alg_008",
            "alg_019", "alg_020")
@@ -321,8 +293,7 @@ class ReplayedSheets(ReplayCase):
         self.mine = self.other.copy_to(self.mine.home)
 
     def sit_aside_and_replay(self, kind, per_concept, miss=None):
-        """This device takes a sheet; the other device saves a note first; the sheet is replayed.
-        Returns (the concepts, this device's rows as first recorded, the replay's reply)."""
+        """Returns (the concepts, this device's rows as first recorded, the replay's reply)."""
         mine = self.mine
         planned = mine.command(replay_at(40), lambda state: quizflow.plan(mine.home, state, CUR, kind,
                                                                          replay_at(40)))
@@ -375,8 +346,7 @@ class ReplayedSheets(ReplayCase):
 # --- the check: a begun lesson that goes without it, and one check a day -------------------
 
 class CheckCase(QuizCase):
-    """alg_001, alg_002 and alg_003 are placed and never quizzed. alg_019 rests on alg_001,
-    trig_001 on alg_002, and alg_004 on alg_003."""
+    """alg_019 rests on alg_001, trig_001 on alg_002, and alg_004 on alg_003."""
 
     settings = {"daily_goal_minutes": 60}
 
@@ -408,7 +378,7 @@ class BegunLessonWithoutItsCheck(CheckCase):
 
     def test_with_today_s_check_used_the_plan_says_the_lesson_goes_without_one(self):
         self.begin("trig_001")
-        self.check("alg_001")                   # today's check, spent on another topic
+        self.check("alg_001")
         self.assertNotIn(("check", "alg_002"), self.kinds(), "one check a day")
         item = [each for each in self.queue() if each["id"] == "trig_001"][0]
         self.assertEqual(item["kind"], "continue", "a begun lesson always keeps its slot")
@@ -431,7 +401,7 @@ class BegunLessonWithoutItsCheck(CheckCase):
 class OneCheckADay(CheckCase):
 
     def crowd_out(self, cid):
-        """Three more quizzes on the checked concept today: `recent` keeps only three."""
+        """`recent` keeps three quizzes, so three more push the check out of it."""
         for n, kind in enumerate(("review", "review", "review"), 1):
             self.sit(cid=cid, kind=kind, quiz=choice_quiz("V %d" % (120 + n), 5), now=later(minutes=10 * n))
         recent = self.row(cid)["recent"]
@@ -529,7 +499,7 @@ class Instructions(unittest.TestCase):
     def setUpClass(cls):
         cls.skill = read_text(_paths.SKILL_DIR, "SKILL.md")
         cls.engine = read_text(_paths.SKILL_DIR, "references", "engine.md")
-        cls.quizzes = read_text(_paths.SKILL_DIR, "references", "quiz-kinds.md")    # the sheets moved there (C102)
+        cls.quizzes = read_text(_paths.SKILL_DIR, "references", "quiz-kinds.md")
         cls.review_command = read_text(_paths.PLUGIN_DIR, "commands", "review.md")
         cls.spec = read_text(_paths.DESIGN_DIR, "SPEC-2.md")
 
@@ -560,8 +530,6 @@ class Instructions(unittest.TestCase):
         self.assertIn("`quiz_style`", step[0])
 
     def test_the_answer_checker_is_used_only_where_there_is_one(self):
-        # C391: the rule has one home, amending.md, and the skill's row points there; judging
-        # a quiz the first time has the same rule in judging.md.
         line = [each for each in self.skill.splitlines() if '"That answer was right" after a quiz' in each]
         self.assertEqual(len(line), 1)
         self.assertIn("`references/amending.md`", line[0])

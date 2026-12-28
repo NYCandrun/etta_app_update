@@ -1,11 +1,4 @@
-"""Fixes from the third review: the review schedule and the time zone offset setting.
-
-EarlyPass and EarlyPassOnTheCommandLine: a passed quiz taken before the due date never
-brings the next review sooner than it already was (sm2.update_etta2), with the cases that
-must keep coming back sooner. OffsetWhileAZoneIsSet: `set utc_offset_minutes` is refused
-while a stored time zone decides the local day, where it used to report a change that
-changed nothing.
-"""
+"""The review date after a quiz taken before it was due, and `set utc_offset_minutes` while a time zone is stored."""
 
 import json
 import os
@@ -49,7 +42,6 @@ class EarlyPass(unittest.TestCase):
     """A pass before the due date keeps at least the days the review had left."""
 
     def test_a_pass_one_day_into_thirty_keeps_the_old_date(self):
-        # The fault as reported: this used to give 6 days.
         row = held_row(30, 1)
         fields = update(row)
         self.assertEqual((fields["interval"], fields["due"]), (29, row["due"]))
@@ -91,9 +83,7 @@ class EarlyPass(unittest.TestCase):
             self.assertEqual(update(row)["due"], row["due"], lesson_done)
 
     def test_a_lesson_finished_after_the_day_of_the_quiz_is_not_a_reteach(self):
-        # C081: a quiz graded again later (quiz amend) is worked out for its own day. A lesson
-        # finished again since then came after the quiz, so it says nothing about how the
-        # concept stood when the quiz was taken; it used to bring the review back in 6 days.
+        # A corrected quiz is worked out again for its own day, so a lesson finished after that day does not count.
         for lesson_done in (days_from_today(1), days_from_today(30)):
             row = held_row(30, 1, lesson_done=lesson_done)
             self.assertEqual(update(row)["due"], row["due"], lesson_done)
@@ -105,7 +95,7 @@ class EarlyPass(unittest.TestCase):
         row = held_row(30, 1, due=days_from_today(400))
         self.assertEqual(update(row)["interval"], C.INTERVAL_MAX)
 
-    # The cases that must keep coming back sooner, as they did before.
+    # These still come back sooner.
 
     def test_a_pass_that_felt_hard_comes_back_sooner(self):
         fields = update(held_row(30, 1), felt="hard")
@@ -127,8 +117,7 @@ class EarlyPass(unittest.TestCase):
         self.assertEqual(update(held_row(30, 10), n_correct=3)["interval"], 5)                # a near miss: half
 
     def test_a_near_miss_before_the_due_date_never_moves_the_review_later(self):
-        # C080: 3 of 5 with 20 days left of a 180-day interval used to give 80 days (half of
-        # the 160 held), 60 days later than the date already set.
+        # 20 days are left; half of the 160 held would be 80.
         row = held_row(180, 160)
         fields = update(row, n_correct=3)
         self.assertEqual((fields["interval"], fields["due"]), (20, row["due"]))
@@ -141,8 +130,7 @@ class EarlyPass(unittest.TestCase):
                     self.assertLessEqual(due, row["due"], (interval, days_held, n_correct))
 
     def test_a_near_miss_is_still_half_the_days_held_when_that_is_sooner(self):
-        # C080: the halving stays. 90 days into 180 it is 45 days, sooner than the 90 left; on
-        # the due date itself it is half the interval.
+        # 90 days into 180 it is 45 days, sooner than the 90 left.
         self.assertEqual(update(held_row(180, 90), n_correct=3)["interval"], 45)
         self.assertEqual(update(held_row(180, 120), n_correct=3)["interval"], 60)
         self.assertEqual(update(held_row(180, 180), n_correct=3)["interval"], 90)
@@ -152,7 +140,7 @@ class EarlyPass(unittest.TestCase):
         fields = update(held_row(30, 1), mastery_after=0.7)
         self.assertEqual((fields["interval"], fields["due"]), (C.INTERVAL_MIN, days_from_today(1)))
 
-    # What the rule must leave alone.
+    # The rule leaves these alone.
 
     def test_a_review_on_or_after_its_due_date_is_scheduled_as_before(self):
         self.assertEqual(update(held_row(6, 6))["interval"], 15)
@@ -208,7 +196,6 @@ class CommandLineCase(unittest.TestCase):
     def sit(self, day, concept, kind, sheet, felt=None):
         """One quiz on `day`, every answer right: quiz new, quiz submit, quiz record."""
         now = day + "T10:05:00Z"
-        # C325: the warning this quiz draws is accepted.
         self.etta(now, "quiz", "new", "--accept-warnings",
                   concept, "--kind", kind, "--file", self.write("quiz.json", sheet))
         answers = {"q%d" % n: question["blanks"][0] for n, question in enumerate(sheet, 1)}
@@ -220,7 +207,6 @@ class CommandLineCase(unittest.TestCase):
 
 
 class EarlyPassOnTheCommandLine(CommandLineCase):
-    """The everyday case: a concept at 30 days, and one more quiz the learner asked for the next day."""
 
     def thirty_days(self):
         self.etta("2026-01-01T10:00:00Z", "init")
@@ -268,8 +254,7 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
     NOW = "2026-01-10T02:00:00Z"
 
     def with_zone(self):
-        """A folder whose stored time zone is New York (stored directly, so the test also
-        runs where this machine has no time-zone data)."""
+        """A folder whose stored time zone is New York, stored directly so that no time-zone data is needed."""
         self.etta(self.NOW, "init", "--utc-offset", -300)
         state = store.load(self.home)
         state["settings"]["tz"] = "America/New_York"
@@ -295,7 +280,6 @@ class OffsetWhileAZoneIsSet(CommandLineCase):
         self.assertIn("Nothing was changed", out["fix"])
         self.assertEqual((self.settings(), store.load(self.home)["seq"]), (before, seq))
         self.assertEqual(self.today(), "2026-01-09")
-        # An offset out of range is refused as before.
         self.assertEqual(self.run_etta(self.NOW, "set", "utc_offset_minutes", 9000)[1]["code"], "E_BAD_SETTING")
 
     def test_the_two_ways_the_refusal_names_both_work(self):

@@ -1,4 +1,4 @@
-"""sm2.py: the desktop app's SM-2 table (its fixtures) and every branch of the engine's update (SPEC-2 2.2)."""
+"""sm2.py: the SM-2 table and every branch of the engine's update."""
 
 import unittest
 from datetime import date
@@ -19,7 +19,7 @@ def row(**fields):
 
 
 class RustSm2Fixtures(unittest.TestCase):
-    """The SM-2 table's tests from the desktop app (adaptive/sm2.rs); the engine uses the same table."""
+    """The desktop app's tests of the same table (adaptive/sm2.rs)."""
 
     def test_sm2_failed_resets_and_drops_ease(self):
         ease, interval = sm2.apply("failed", 2.5, 30)
@@ -144,10 +144,8 @@ class UpdateEngine(unittest.TestCase):
         self.assertAlmostEqual(fields["ease"], 2.6)
         self.assertEqual(fields["interval"], 16)  # 6 * 2.6 = 15.6
         self.assertEqual(fields["streak"], 3)
-        # the streak without the score
         _, quality = self.update(row(interval=6, streak=2), 8)
         self.assertEqual(quality, "good")
-        # the score without the streak
         _, quality = self.update(row(interval=6, streak=1), 10)
         self.assertEqual(quality, "good")
 
@@ -164,7 +162,6 @@ class UpdateEngine(unittest.TestCase):
             self.assertEqual(quality, expected, "%d/%d" % (n_correct, n_total))
 
     def test_mastery_below_the_gate_brings_it_back_tomorrow(self):
-        # A pass on the quiz, but the concept as a whole is not yet held.
         before = row(interval=6, streak=1)
         fields, quality = self.update(before, 8, mastery_after=0.79)
         self.assertEqual(quality, "good")
@@ -172,7 +169,6 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["due"], "2026-12-21")
         self.assertEqual(fields["ease"], 2.5)
         self.assertEqual(fields["streak"], 2)
-        # exactly at the gate counts as held
         fields, _ = self.update(before, 8, mastery_after=C.GATE)
         self.assertEqual(fields["interval"], 15)
 
@@ -180,7 +176,7 @@ class UpdateEngine(unittest.TestCase):
         before = row(ease=2.5, interval=6, streak=2, attempts=3, last_attempt="2026-12-20",
                      last_correct="2026-12-20")
         fields, quality = self.update(before, 10)
-        # a second quiz the same day adds no spacing evidence: the streak does not climb
+        # A second quiz the same day is no evidence of spacing.
         self.assertEqual(quality, "good")
         self.assertEqual(fields["interval"], 6)   # not 16
         self.assertEqual(fields["ease"], 2.5)     # not 2.6
@@ -212,14 +208,12 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["interval"], C.INTERVAL_MAX)
 
     def test_expert_rule_pushes_a_solid_concept_out(self):
-        # A pass on a concept quizzed before, leaving mastery at EXPERT_MASTERY.
         before = row(interval=6, streak=1, attempts=1, last_attempt="2026-12-14")
         fields, quality = self.update(before, 8, mastery_after=C.EXPERT_MASTERY)
         self.assertEqual(quality, "good")
         self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)   # not 15
         self.assertEqual(fields["due"], "2027-01-19")
         self.assertEqual(fields["ease"], 2.5)          # the ease is the table's, untouched
-        # just under the line: the table's interval
         fields, _ = self.update(before, 8, mastery_after=0.9499)
         self.assertEqual(fields["interval"], 15)
 
@@ -244,15 +238,13 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["interval"], 100)
 
     def test_expert_rule_does_not_apply_when_the_quiz_felt_hard(self):
-        # A learner who found it hard should see it again sooner, not wait a month:
-        # the ease drops as before and the interval is the SM-2 "hard" row (6 x 2.3).
+        # The interval is the SM-2 "hard" row: 6 x 2.3.
         before = row(interval=6, streak=1, attempts=2)
         fields, quality = self.update(before, 10, felt="hard", mastery_after=1.0)
         self.assertEqual(quality, "hard")
         self.assertAlmostEqual(fields["ease"], 2.3)
         self.assertEqual(fields["interval"], 14)
         self.assertLess(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS)
-        # felt "ok" (or not said) still gets the push
         for felt in ("ok", None):
             fields, _ = self.update(before, 10, felt=felt, mastery_after=1.0)
             self.assertEqual(fields["interval"], C.EXPERT_MIN_INTERVAL_DAYS, felt)
@@ -263,7 +255,6 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["interval"], 6)
 
     def test_expert_rule_respects_the_interval_cap(self):
-        # EXPERT_MIN_INTERVAL_DAYS is far below INTERVAL_MAX; the result never passes it
         before = row(interval=170, ease=3.0, streak=1, attempts=9)
         fields, _ = self.update(before, 10, mastery_after=1.0)
         self.assertEqual(fields["interval"], C.INTERVAL_MAX)
@@ -284,9 +275,6 @@ class UpdateEngine(unittest.TestCase):
 
 
 class WhatAPassIs(unittest.TestCase):
-    """C028: what counts as a pass is stated once (sm2.is_pass), for the schedule and for the
-    quiz flow's account of a quiz. Before, each compared the fraction right with
-    PASS_FRACTION for itself, and the share of a mixed sheet was a third statement."""
 
     def test_a_pass_is_the_passing_fraction_of_the_answers_that_count(self):
         self.assertEqual(C.PASS_FRACTION, 0.8)
@@ -308,8 +296,6 @@ class WhatAPassIs(unittest.TestCase):
         self.assertIs(sm2.is_pass(2, 3), False, "the same answers on a quiz of their own are not a pass")
 
     def test_the_schedule_asks_the_same_function(self):
-        # The streak goes up after a pass and back to nothing after a miss: what the schedule
-        # calls a pass is what is_pass calls one, for a quiz and for a share.
         for right, total, share in ((8, 10, False), (7, 10, False), (2, 3, False), (2, 3, True), (1, 3, True),
                                     (3, 3, True), (1, 2, True)):
             fields, quality = sm2.update_etta2(row(streak=2, last_attempt="2026-12-10"), right, total, None,
@@ -321,8 +307,6 @@ class WhatAPassIs(unittest.TestCase):
 
 
 class UpdateMilestone(unittest.TestCase):
-    """C344: the milestone rule is the schedule module's own, with the step that brings a
-    concept left under the gate back tomorrow (it used to sit in the quiz flow)."""
 
     def test_all_right_raises_the_ease_and_leaves_the_date(self):
         fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due="2027-01-10"), True, TODAY, 0.9)
@@ -331,7 +315,6 @@ class UpdateMilestone(unittest.TestCase):
                                   "last_correct": "2026-12-20"})
 
     def test_all_right_on_a_review_already_due_moves_it_to_tomorrow(self):
-        # It used to stay due, so the plan asked about the concept again the same day.
         for due in ("2026-12-20", "2026-12-01"):
             fields, quality = sm2.update_milestone(row(ease=2.5, interval=30, due=due), True, TODAY, 0.9)
             self.assertEqual((quality, fields["due"]), ("held", "2026-12-21"), due)

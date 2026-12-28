@@ -1,9 +1,4 @@
-"""Tests for ettalib.curriculum: the API on a small curriculum written to a temporary
-folder (known shape, so exact answers), the rules `check` enforces, and properties
-of the shipped curriculum (its content is revised over time, so no counts and no
-titles are pinned here, only a few error patterns that must not be lost and the
-corrections a review made, so that none comes back; see test_curriculum_build.py
-for the build tool)."""
+"""ettalib.curriculum on a small curriculum of known shape, the rules `check` enforces, and the shipped curriculum."""
 
 import json
 import os
@@ -32,8 +27,7 @@ def concept(cid, title, prerequisites=(), kind=None, objectives=None):
 
 
 def small_files():
-    """Three subjects. Ids are deliberately not in canonical order: alg_009 sits
-    before alg_004 (a topic added to a module later), so id order != position.
+    """Three subjects. alg_009 sits before alg_004, so id order is not position order.
 
     algebra      alg_m01: alg_001 -> alg_002
                  alg_m02: alg_003 (alg_002), alg_009 (alg_002), alg_004 (alg_009)
@@ -91,7 +85,6 @@ SMALL_IDS = ["alg_001", "alg_002", "alg_003", "alg_009", "alg_004", "alg_006",
 
 
 def problems_after(change):
-    """check() on the small curriculum after `change(files)` has damaged it."""
     files = small_files()
     change(files)
     return curriculum.check(curriculum.build_index(files), files)
@@ -313,7 +306,7 @@ class SmallCurriculum(TempDirCase):
         self.assertIn("The Chain Rule for Multivariable Functions", caught.exception.message)
 
     def test_resolve_matches_whole_words_only(self):
-        # "vectors" is part of one title and must not pick up "Eigenvalues and Eigenvectors".
+        # "vectors" must not pick up "Eigenvalues and Eigenvectors".
         self.assertEqual(self.cur.resolve("vectors"), "trig_002")
         self.assertEqual(self.cur.resolve("eigenvectors"), "calc1_005")
 
@@ -406,7 +399,6 @@ class SmallCurriculum(TempDirCase):
 
 
 class DataFolder(TempDirCase):
-    """Curriculum pointed at a damaged, older or partial data folder."""
 
     def test_validate_reports_damage_instead_of_raising(self):
         self.write_small()
@@ -447,7 +439,6 @@ class DataFolder(TempDirCase):
         self.assertEqual(caught.exception.code, "E_CURRICULUM_DATA")
 
     def test_an_index_written_before_kinds_still_loads(self):
-        # Part 1 data: no "k", no subject "prerequisites" or "capstone".
         files = small_files()
         for data in files:
             del data["prerequisites"]
@@ -483,7 +474,6 @@ class DataFolder(TempDirCase):
 # --- the rules check() enforces ------------------------------------------------------
 
 class Check(unittest.TestCase):
-    """The rules the build and `curriculum validate` enforce, one damage at a time."""
 
     def assert_problem(self, change, expected):
         problems = problems_after(change)
@@ -669,9 +659,6 @@ class Check(unittest.TestCase):
 # --- the shipped curriculum: properties, never counts or titles ----------------------
 
 class TheBeforeATitle(unittest.TestCase):
-    """C440: 92 concept titles begin with "The" ("The Unit Circle"), and a message that
-    wrote "the %s test-out" read "the The Unit Circle test-out". Every message that puts
-    "the" before a title asks curriculum.the, which gives the title's own article up."""
 
     def test_a_title_with_its_own_article_gets_one(self):
         self.assertEqual(curriculum.the("The Unit Circle test-out"), "the Unit Circle test-out")
@@ -696,8 +683,6 @@ class TheBeforeATitle(unittest.TestCase):
             self.assertNotIn("the the", curriculum.the(title + " test-out").lower())
 
     def test_no_message_writes_the_article_before_a_title_itself(self):
-        # The four ways the six messages wrote it. A new message that names a quiz or a
-        # test-out after "the" asks curriculum.the, as these now do.
         for module, written in (("quizflow", "as the %s."), ("quizflow", "from the %s"),
                                 ("quizflow", "the %s test-out"), ("brief", "the %s test-out")):
             with open(os.path.join(_paths.SCRIPTS_DIR, "ettalib", module + ".py"), encoding="utf-8") as handle:
@@ -770,9 +755,7 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertEqual(self.cur.position("zz_999"), len(self.ids))
 
     def test_canonical_order_has_no_forward_prerequisite_inside_a_subject(self):
-        # The whole curriculum taken in order never asks for something not yet met, except
-        # where a concept deliberately builds on a LATER subject (thermodynamics' quantum
-        # statistics on quantum mechanics): it waits, locked, until that subject is reached.
+        # A concept may build on a later subject: it then waits, locked, until that subject is reached.
         order = list(constants.DOMAIN_ORDER)
         seen = set()
         for cid in self.ids:
@@ -830,10 +813,7 @@ class ShippedCurriculum(unittest.TestCase):
                     self.assertEqual(row["kind"], self.cur.kind(row["id"]))
 
     def test_every_capstone_rests_on_its_whole_subject(self):
-        # The tutor is told a capstone "opens only when the whole subject is held"
-        # (references/teaching.md), and a concept opens on its own prerequisites. So every
-        # other concept of the subject must lie behind the capstone, a new one included
-        # (docs/CURRICULUM-AUTHORING.md, "Kind").
+        # A concept opens on its own prerequisites, so the whole subject must lie behind the capstone.
         for domain in constants.DOMAIN_ORDER:
             capstone = self.cur.capstone(domain)
             self.assertIsNotNone(capstone, domain)
@@ -858,8 +838,6 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(record["tier"], (1, 2, 3, 4, 5))
 
     def test_error_patterns_added_after_the_teaching_test_are_still_listed(self):
-        # Simulated learners made these mistakes and the tutor had no label to name them
-        # with. A rebuild from an older source must not quietly drop them again.
         added = {"alg_001": "thinks_the_rationals_sit_inside_the_irrationals",
                  "alg_032": "leaves_out_one_product_when_expanding_multi_term_brackets",
                  "alg_049": "uses_b_instead_of_negative_b_in_the_numerator"}
@@ -867,19 +845,11 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(label, self.cur.concept(cid)["error_patterns"], cid)
 
     def test_the_chain_rule_rests_on_the_trigonometric_derivatives_it_uses(self):
-        # C112: the chain rule, implicit differentiation and derivatives of inverse functions
-        # all differentiate trigonometric functions in their objectives, and each opened
-        # without "Derivatives of Trigonometric Functions" being held.
         self.assertIn("calc1_010", self.cur.prereqs("calc1_011"))
         for cid in ("calc1_011", "calc1_012", "calc1_013"):
             self.assertIn("calc1_010", self.cur.ancestors(cid), cid)
 
     def test_no_named_mistake_is_the_correct_method(self):
-        # C114: four concepts listed correct mathematics as a common mistake, and the tutor is
-        # told to warn learners off the listed mistakes. For an orthogonal matrix the inverse
-        # is the transpose; the point may be put in before solving for dy/dx; the square root
-        # of a product of positive factors is the product of their square roots; and -b does
-        # stand in the numerator, outside the radical. Each was replaced by a real slip.
         was_correct = {"alg_049": "places_negative_b_only_in_numerator_not_under_radical",
                        "linalg_022": "writes_q_inverse_instead_of_q_transpose_for_orthogonal_matrix",
                        "trig_024": "takes_square_root_of_each_factor_separately_in_herons_formula",
@@ -893,10 +863,6 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertNotIn(label, patterns, cid)
             self.assertIn(now[cid], patterns, cid)
             self.assertGreaterEqual(len(patterns), 4, cid)
-        # Found by reading the labels of the same shapes ("instead of", "before", "only") once
-        # more: in a projection the squared norm is an inner product, so "divides by the inner
-        # product" was the right method; and in the fourth quadrant the reference angle is
-        # found by subtracting from 360.
         self.assert_reworded([
             ("linalg_020", "divides_by_inner_product_instead_of_squared_norm_in_projection",
              "divides_by_the_norm_instead_of_the_squared_norm_in_projection"),
@@ -904,9 +870,6 @@ class ShippedCurriculum(unittest.TestCase):
              "subtracts_a_second_quadrant_angle_from_360_instead_of_180_for_its_reference_angle")])
 
     def test_a_named_mistake_names_what_the_learner_did(self):
-        # C116: these said only that the learner "makes errors" in a step, or did it
-        # "incorrectly", which gives the tutor nothing to build a wrong option or a diagnosis
-        # from. Each now names one slip that gives a wrong answer.
         reworded = [
             ("precalc_021", "makes_error_completing_the_square_with_leading_coefficient_not_one",
              "adds_the_square_constant_to_the_other_side_without_the_factored_out_coefficient"),
@@ -947,8 +910,6 @@ class ShippedCurriculum(unittest.TestCase):
         self.assert_reworded(reworded)
 
     def test_a_named_mistake_is_written_in_lowercase_words(self):
-        # C317: a symbol flattened into a name read ambiguously ("a_T", "kT", "f_F"). Each
-        # is now said in words, and every label is lowercase words joined by underscores.
         reworded = [
             ("astro_005", "uses_T_instead_of_T_to_the_fourth_in_stefan_boltzmann_law",
              "uses_temperature_to_the_first_power_instead_of_the_fourth_in_stefan_boltzmann_law"),
@@ -974,10 +935,7 @@ class ShippedCurriculum(unittest.TestCase):
                 self.assertRegex(label, r"^[a-z0-9]+(_[a-z0-9]+)*$", cid)
 
     def test_two_quantum_objectives_no_longer_reach_ahead(self):
-        # C113: qm_013 asked for commutators of the angular momentum operator, which qm_016
-        # introduces (and qm_016 rests on qm_013, so no prerequisite could mend it); qm_040
-        # gave the density of states "for spin-1/2 particles", and spin is taught in qm_018,
-        # which rests on qm_040. Both objectives were reworded.
+        # qm_016 introduces the angular momentum operator and qm_018 introduces spin.
         self.assertIn("qm_013", self.cur.ancestors("qm_016"))
         self.assertIn("qm_040", self.cur.ancestors("qm_018"))
         commutators = self.cur.concept("qm_013")["learning_objectives"][1]
@@ -985,13 +943,9 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertNotIn("L\u0302", commutators)
         states = self.cur.concept("qm_040")["learning_objectives"][1]
         self.assertNotIn("spin-\u00bd particles", states)
-        # for one spin state: half of the form that carries the factor 2 for spin
         self.assertIn("for one spin state, g(E) = (V/4\u03c0\u00b2)(2m/\u210f\u00b2)^(3/2) \u221aE", states)
 
     def test_the_curvature_tensors_are_read_where_the_field_equations_need_them(self):
-        # C115: the third objective of astro_061 held the geodesic derivation and the meaning
-        # of two curvature tensors. It now asks for the derivation only; reading the Riemann
-        # and Ricci tensors as tidal divergence moved to astro_032, its only dependent.
         self.assertEqual(self.cur.dependents("astro_061"), ["astro_032"])
         geodesics = self.cur.concept("astro_061")["learning_objectives"]
         self.assertEqual(geodesics[2], "Derive the geodesic equation from extremal proper time")
@@ -1003,11 +957,7 @@ class ShippedCurriculum(unittest.TestCase):
         self.assertIn("Einstein's field equations", field_equations[0])
 
     def test_a_concept_rests_on_what_its_objectives_use(self):
-        # A learner on a direct route meets only what lies behind the target, so a topic that an
-        # objective uses and no prerequisite reaches is never taught to them at all: domains were
-        # asked for in interval notation without inequalities, stable equilibrium and saddle points
-        # without the derivative tests, a wire's magnetic force without electric current, and
-        # partial fractions and critical points without two equations in two unknowns.
+        # A learner on a direct route meets only what lies behind the target.
         for cid, needed, target in (
                 ("alg_053", "alg_015", "trigonometry"),
                 ("mech_010", "calc1_021", "classical_mechanics"),
@@ -1022,10 +972,7 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(needed, route, target)
 
     def test_a_concept_does_not_lean_on_the_order_of_the_course(self):
-        # The direct route teaches the topics of the target subject as soon as they are open, so
-        # what an objective uses has to be a prerequisite and not only an earlier subject or an
-        # earlier page: the oscillator in phase space, a dipole's radiated power without the energy
-        # a wave carries, work and potential energy in the electric potential.
+        # A direct route teaches a subject's topics as soon as they are open, whatever their order in the course.
         for cid, needed in (
                 ("linalg_007", "trig_026"),
                 ("mech_027", "mech_048"),
@@ -1040,13 +987,6 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(needed, self.cur.prereqs(cid), cid)
 
     def test_no_named_mistake_is_the_right_answer(self):
-        # The dashboard prints a label to the learner as the mistake they made, and the tutor builds
-        # wrong options from it. These named the right answer or a right step: L/R is the time
-        # constant of an RL circuit; a sinusoidal force on a damped system needs both sine and
-        # cosine; the variable of integration is bound; the sites of a two-state system or an
-        # Einstein solid are distinguishable; either point gives the same line; a normal vector's
-        # sign changes neither the tangent plane nor the area; a variable is isolated by undoing the
-        # operations in reverse order; and the temperature axis of the HR diagram runs backward.
         self.assert_reworded([
             ("em_016", "uses_wrong_time_constant_l_over_r_for_rl_circuit",
              "inverts_the_rl_time_constant_as_r_over_l_instead_of_l_over_r"),
@@ -1066,7 +1006,6 @@ class ShippedCurriculum(unittest.TestCase):
              "plots_temperature_increasing_to_the_right_on_the_hr_diagram")])
 
     def test_an_objective_says_when_its_formula_holds(self):
-        # Each was true only with a condition, a convention or an average it did not name.
         for cid, number, words in (
                 ("precalc_021", 1, "general form with no xy term (B = 0)"),
                 ("em_043", 1, "of a relativistic electron, averaged over pitch angle,"),
@@ -1085,8 +1024,6 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(words, self.cur.project(pid)["description"], pid)
 
     def test_a_project_explains_what_no_topic_teaches(self):
-        # The learner reads this text as the task. Each used a name or a symbol that nothing in
-        # the course explains, so the work could not be started from the text.
         for pid, words in (
                 ("thermo_proj_01", "adiabatic compression, heating at constant volume, adiabatic "
                                    "expansion, cooling at constant volume"),
@@ -1098,13 +1035,10 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(words, self.cur.project(pid)["description"], pid)
 
     def test_the_two_longest_quantum_derivations_are_marked_hard(self):
-        # The tutor warns before a tier 3 topic that it needs more than twenty minutes, and gives a
-        # second worked example: each of these solves a differential equation by power series.
         for cid in ("qm_008", "qm_017"):
             self.assertEqual(self.cur.concept(cid)["tier"], 3, cid)
 
     def assert_reworded(self, reworded):
-        """Each (concept, old label, new label): the old one is gone and the new one is there."""
         for cid, old, new in reworded:
             patterns = self.cur.concept(cid)["error_patterns"]
             self.assertNotIn(old, patterns, cid)

@@ -1,9 +1,6 @@
-"""placement.py: the probes, seeding for every ladder outcome, a late placement
-after a skip or an import, the subject credit of a capstone test-out, and the
-guarantee that what is seeded never leaves a gap in the prerequisite graph.
+"""placement.py: the probes, what each result seeds, and the subject credit of a capstone test-out.
 
-Exact seeds are checked on the small test curriculum; the shipped curriculum
-is checked for properties only.
+Exact seeds are those of the small test curriculum.
 """
 
 import copy
@@ -77,15 +74,13 @@ class ProbeTests(HomeCase):
                 self.assertEqual(probe["domain"], concept["domain"])
                 self.assertEqual(probe["tier"], concept["tier"])
                 self.assertEqual(probe["objectives"], concept["learning_objectives"])
-                # the same error patterns as the concept's lesson brief, for wrong options that diagnose
                 lesson = brief.build(state, self.cur, probe["id"], "lesson", TODAY)
                 self.assertEqual(probe["error_patterns"], lesson["concept"]["error_patterns"])
 
 
 def assert_session_offers_reachable_work(test, state, cur, seeds):
-    """What the session offers after a placement: no placed concept as new work, and
-    every new item rests on held prerequisites. A just-in-time "check" of a placed
-    concept (SPEC-2 3.6) is allowed, right before the item that builds on it."""
+    """No placed concept is offered as new work, and every new item rests on held prerequisites. A check of a placed
+    concept is allowed."""
     plan = session.build(state, cur, TODAY, minutes=60)
     test.assertEqual(plan["mode"], "normal")
     test.assertTrue(plan["queue"])
@@ -130,23 +125,19 @@ class ApplyResultTests(HomeCase):
         self.assertEqual(counts[(4, True, True)], 14)
 
     def check_outcome(self, state, out, rung, want, sides_correct):
-        # exactly the expected concepts were seeded, each as a placement, not as an attempt
         self.assertEqual(set(state["concepts"]), want)
         for cid in want:
             self.assertEqual(state["concepts"][cid], placed_row(), cid)
         assert_closed(self, self.cur, want)
         assert_session_offers_reachable_work(self, state, self.cur, want)
-        # the whole-curriculum counts agree: every seed is "completed, unverified", nothing else moved
         counts = session.counts(state, self.cur, TODAY)
         self.assertEqual((counts["completed"], counts["unverified"], counts["in_progress"]),
                          (len(want), len(want), 0))
 
-        # the result and the onboarding record
         correct = rung + sides_correct
         self.assertEqual((out["correct"], out["total"], out["rung"], out["seeded"]),
                          (correct, 6, rung, len(want)))
-        # The start is the first thing to study; a check of a placed concept it builds on
-        # (SPEC-2 3.6) comes just before it and is named alongside.
+        # A check of a placed concept that the start builds on comes before it.
         queue = session.build(state, self.cur, TODAY)["queue"]
         self.assertEqual(out["start"], next(item for item in queue if item["kind"] != "check"))
         if queue[0]["kind"] == "check":
@@ -194,7 +185,6 @@ class ApplyResultTests(HomeCase):
         self.assertEqual(set(state["concepts"]), ids(1, 2))
 
     def test_one_wrong_answer_does_not_throw_the_others_away(self):
-        # Before 1.20.0 a slip on the first question placed nothing, though five harder ones were right.
         everything = expected_seeds(4, True, True)
         for probe in LADDER[:-1]:
             with self.subTest(missed=probe):
@@ -430,7 +420,6 @@ class SkipAfterATestoutTests(HomeCase):
         plan = session.build(state, self.cur, TODAY)
         self.assertEqual(plan["mode"], "normal")
         self.assertTrue(plan["queue"])
-        # the placement quiz can still be taken afterward, and only adds to what is placed
         self.assertFalse(placement.placed(state))
         out = placement.apply_result(self.home, state, self.cur, results_for(4, True, True),
                                      NOW + timedelta(days=1))
@@ -562,9 +551,6 @@ class CreditSubjectTests(HomeCase):
 
 
 class OneWriterOfTheMarkTests(HomeCase):
-    """C343: the placed mark is written by placement.mark alone (the quiz flow's test-out path
-    calls it, and credit_subject passes on which test-out placed the rows), and
-    placement.unplace takes it off again."""
 
     def test_mark_writes_the_five_fields_and_unplace_takes_them_back(self):
         state = self.new_state(placed=False)
@@ -585,7 +571,7 @@ class OneWriterOfTheMarkTests(HomeCase):
         state = self.new_state(placed=False)
         placement.credit_subject(state, self.cur, "alg_012", TODAY, by="q-20261221-150000-alg_012")
         self.assertEqual({row["seeded_by"] for row in state["concepts"].values()}, {"q-20261221-150000-alg_012"})
-        # without it, as rows were written before the quiz id was kept
+        # Without `by`, as older rows were written.
         older = {"concepts": {}}
         placement.credit_subject(older, self.cur, "alg_012", TODAY)
         self.assertEqual({row["seeded_by"] for row in older["concepts"].values()}, {placement.BY_TESTOUT})
@@ -638,7 +624,7 @@ class PlacementDataTests(HomeCase):
 
 
 class ShippedPlacementTests(HomeCase):
-    """The shipped curriculum and placement table, for properties only (the content changes)."""
+    """The shipped curriculum's content changes, so only properties are asserted."""
 
     def setUp(self):
         super().setUp()
@@ -661,8 +647,6 @@ class ShippedPlacementTests(HomeCase):
         for probe in probes:
             self.assertTrue(probe["objectives"], probe["id"])
             self.assertNotEqual(self.cur.kind(probe["id"]), "capstone")
-        # Read once, from `placement probes`, never with every status: a little room for the
-        # error patterns each probe carries for its wrong options.
         size = len(json.dumps(probes, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         self.assertLess(size, 4 * 1024)
 
@@ -697,8 +681,7 @@ class ShippedPlacementTests(HomeCase):
             self.assertTrue(session.held(state, self.cur, pid, TODAY), pid)
 
     def vouched(self, probe):
-        """What one passed probe's step vouches for: its modules but its exceptions,
-        the probe and everything it rests on."""
+        """What one passed probe vouches for: its modules but its exceptions, the probe and everything it rests on."""
         plan = placement._plan(self.cur)
         step = next(s for s in plan["ladder"] + plan["side"] if s["probe"] == probe)
         return placement._seeds_for(self.cur, step)
@@ -715,7 +698,6 @@ class ShippedPlacementTests(HomeCase):
                         if ok and rung >= step["min_rung"]}
                     for probe in counted:
                         self.assertNotIn(out["start"]["id"], self.vouched(probe), probe)
-                    # A concept no probe tests is never placed, and the result says so.
                     tested = set().union(*(self.vouched(p) for p in self.ladder + self.sides))
                     if out["seeded"] and out["start"]["id"] not in tested:
                         self.assertIs(out["start_untested"], True)
@@ -735,7 +717,6 @@ class ShippedPlacementTests(HomeCase):
                 assert_closed(self, self.cur, set(state["concepts"]))
 
     def test_a_placed_start_comes_with_a_check_that_can_be_planned(self):
-        # SPEC-2 3.6: the check named with the start is a real "check" quiz the flow accepts.
         state = self.new_state(placed=False)
         out = placement.apply_result(self.home, state, self.cur,
                                      self.answers(len(self.ladder), [True] * len(self.sides)), NOW)
@@ -768,8 +749,6 @@ class ShippedPlacementTests(HomeCase):
                         self.assertTrue(set(self.cur.domain_concepts(domain)) <= credited, domain)
 
     def test_after_a_calculus_test_out_the_next_subject_is_open(self):
-        # Before 1.20.0 the plan went back to Literal Equations, and 42 school topics calculus does not use
-        # held up vectors, linear systems and mechanics.
         state = {"concepts": {}, "onboarding": {"complete": True}}
         capstone = self.cur.capstone("single_variable_calculus")
         placement.credit_subject(state, self.cur, capstone, TODAY)

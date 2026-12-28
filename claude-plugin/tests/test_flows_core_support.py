@@ -1,10 +1,7 @@
-"""Shared fixtures for the test_flows_core_* files and test_surfaces_projects (no tests here).
+"""Shared fixtures (this file holds no tests itself).
 
-Most tests run on a SMALL curriculum with a known shape, written to a temporary
-folder together with its own placement table, so they can name concepts,
-titles and counts. The shipped curriculum is revised over time, so tests that
-use it (REAL) assert properties only. Every test uses the REAL store, in a
-throwaway learner home, with a fixed clock.
+Most tests run on a small curriculum of known shape, so they can name concepts and counts. The shipped one changes, so
+tests that use it (`real`) assert properties only.
 """
 
 import json
@@ -203,11 +200,8 @@ class HomeCase(unittest.TestCase):
             os.environ["ETTA_NOW"] = previous
 
     def new_state(self, settings=None, learner=None, placed=True):
-        """Create the home and return its state as load() gives it.
-
-        `placed=True` finishes onboarding with nothing seeded, so the session
-        builder is live and only the first concept is open.
-        """
+        """Create the home and return its state. `placed=True` finishes onboarding with nothing seeded, so only the
+        first concept is open."""
         store.init_home(self.home, settings or {}, learner or {}, NOW)
         state = store.load(self.home)
         if placed:
@@ -234,7 +228,7 @@ class HomeCase(unittest.TestCase):
 
 
 def quizzed(state, cid, mastery=0.9, attempts=1, due_in=6, last_days_ago=0, **extra):
-    """Give a concept a row as if it had been quizzed. Returns nothing; changes `state`."""
+    """Give a concept a row as if it had been quizzed."""
     row = store.row(state, cid)
     row.update({"mastery": mastery, "attempts": attempts,
                 "due": days_from_today(due_in),

@@ -30,7 +30,6 @@ def at(text):
 
 
 def saved_part(state):
-    """A state as it is compared in these tests: no transient keys, no updated_at/checksum."""
     return {k: v for k, v in state.items()
             if not k.startswith("_") and k not in ("updated_at", "checksum")}
 
@@ -154,9 +153,7 @@ class InitAndLoad(StoreCase):
 
 
 def in_format(home, version):
-    """Rewrite every copy of the record in `home` to name data format `version`, as an engine
-    that wrote that format left it: state.json and its copy (with their checksums), the
-    marker, and the history lines that carry the number."""
+    """Rewrite every copy of the record in `home` to name data format `version`, as an engine of that format left it."""
     for name in ("state.json", "state.json.bak"):
         path = os.path.join(home, name)
         if os.path.exists(path):
@@ -185,7 +182,7 @@ def in_format(home, version):
 
 
 def folder_files(home):
-    """{relative path: (bytes, modification time)} of every file in `home`."""
+    """{relative path: (bytes, modification time)}"""
     files = {}
     for folder, _dirs, names in os.walk(home):
         for name in names:
@@ -196,9 +193,7 @@ def folder_files(home):
 
 
 class DataFormat(StoreCase):
-    """C375: the record's data format number. A format older than this engine reads is
-    refused whole, a format it reads is brought up to its own by the steps of store.UPGRADES,
-    and the number cannot be raised without a step."""
+    """A format older than this engine reads is refused whole; one it reads is upgraded by store.UPGRADES."""
 
     OLDER = constants.SCHEMA_OLDEST_READ - 1
 
@@ -386,8 +381,6 @@ class Commit(StoreCase):
         self.assertEqual(result, {"seq": 1, "dirty": ["history/2026-12/2026-12-20.jsonl", "state.json"],
                                   "removed": []})
         event = read_events(self.home)[-1]
-        # C376: every event names the engine that wrote it; this list had no "engine".
-        # C007: and carries its origin, after the engine; this list had no "origin".
         self.assertEqual(list(event), ["seq", "at", "date", "engine", "origin", "type", "payload", "patch"])
         self.assertEqual(event["engine"], constants.SKILL_VERSION)
         self.assertEqual((event["seq"], event["at"], event["date"], event["type"], event["payload"]),
@@ -419,8 +412,7 @@ class Commit(StoreCase):
         state = store.load(self.home)
         with mock.patch("ettalib.store.os.replace", wraps=os.replace) as replace:
             store.commit(self.home, state, "test", {})
-        # Through a temporary file beside it, whose name is new for every write (two commands
-        # that overlap must never share one).
+        # Two commands that overlap must never share a temporary file.
         sources = [call.args[0] for call in replace.call_args_list if call.args[1] == self.path("state.json")]
         self.assertEqual(len(sources), 1)
         self.assertRegex(sources[0][len(self.path("state.json")):], r"^\.\d+-[0-9a-f]+\.tmp$")
@@ -455,8 +447,7 @@ class Commit(StoreCase):
         self.assertEqual(store.load(self.home)["seq"], 0)
 
     def test_unsaveable_value_in_the_event_stops_before_anything_is_written(self):
-        # C040: a number that is not finite never reaches the history through an event's
-        # own fields either (Infinity and NaN are not JSON).
+        # Infinity and NaN are not JSON.
         self.init()
         for value in (float("inf"), float("-inf"), float("nan")):
             state = store.load(self.home)
@@ -500,8 +491,6 @@ class Commit(StoreCase):
 
 
 class TheEngineOnEveryEvent(StoreCase):
-    """C376: each event says which version of the engine wrote it, so a record that engines
-    of several versions have saved to tells which rules produced each change."""
 
     def test_every_kind_of_event_names_the_engine_that_wrote_it(self):
         self.init()
@@ -529,7 +518,6 @@ class TheEngineOnEveryEvent(StoreCase):
         self.assertTrue(events[-1]["full"])
         for event in events:
             self.assertEqual(event["engine"], constants.SKILL_VERSION, event["type"])
-            # C007: the origin comes between the engine and the type; this list went on with "type".
             self.assertEqual(list(event)[:6], ["seq", "at", "date", "engine", "origin", "type"], event["type"])
 
     def test_the_version_is_the_writing_engine_s_and_the_record_keeps_who_created_it(self):
@@ -548,12 +536,10 @@ class TheEngineOnEveryEvent(StoreCase):
 
 
 class TheOriginOfEveryEvent(StoreCase):
-    """C007: each event carries an id for the action it records, made from where it was
-    written, its seq and its time, so the same commands at the same times write the same ids
-    and two devices that go on from one record never write the same id."""
+    """An origin is made from where the event was written, its seq and its time, so two devices that go on from one
+    record never write the same one."""
 
     def link(self, device):
-        """A link to the shared record, as a linked folder holds one."""
         os.makedirs(self.path(store.SYNC_DIR), exist_ok=True)
         with open(self.path(store.SYNC_DIR, store.SYNC_LINK_FILE), "w", encoding="utf-8") as handle:
             json.dump({"app": "Etta", "kind": "sync-link", "device": device}, handle)
@@ -576,7 +562,7 @@ class TheOriginOfEveryEvent(StoreCase):
         self.init()
         self.link("d4k9x2m7pq")
         self.assertEqual(self.note("2026-12-20T15:03:00Z")["origin"], "d4k9x2m7pq-1-20261220T150300Z")
-        # A link that cannot be read, or names no device, leaves the folder's own value.
+        # A link that cannot be read, or names no device, leaves the folder's own origin.
         for damaged in ("{not json", json.dumps({"device": None}), json.dumps(["d4k9x2m7pq"])):
             with open(self.path(store.SYNC_DIR, store.SYNC_LINK_FILE), "w", encoding="utf-8") as handle:
                 handle.write(damaged)
@@ -616,12 +602,10 @@ class TheOriginOfEveryEvent(StoreCase):
 
 
 class DeclaredShape(StoreCase):
-    """C346: one table (ettalib/shape.py) says what the record holds. A save refuses a wrong
-    kind of value that the change brought in; one that was already in the record when it was
-    loaded is left as it is, and the row tables of the other modules are read from the table."""
+    """A save refuses a wrong kind of value that the change brought in, and leaves one that was already there."""
 
     def bad_state(self, change):
-        """state.json and its copy rewritten by hand, as a damaged file or another program might."""
+        """Rewrite state.json and its copy by hand, as a damaged file or another program might."""
         for name in ("state.json", "state.json.bak"):
             if not os.path.exists(self.path(name)):
                 continue
@@ -633,7 +617,6 @@ class DeclaredShape(StoreCase):
                 json.dump(state, handle)
 
     def assert_refused(self, change, *names):
-        """A save of a state that `change` gave a wrong value is refused, with nothing written."""
         state = store.load(self.home)
         change(state)
         before = folder_files(self.home)
@@ -658,7 +641,6 @@ class DeclaredShape(StoreCase):
             self.assertEqual((shape.problems(event, shape.EVENT), shape.undeclared(event, shape.EVENT)), ([], []))
 
     def test_the_row_tables_are_read_from_the_one_table_and_hold_what_they_held(self):
-        # What each hand-kept table held, in its order, before it was read from shape.ROW.
         sparse = [("mastery", 0.0), ("ease", constants.EASE_DEFAULT), ("interval", constants.INTERVAL_MIN),
                   ("due", None), ("last_correct", None), ("last_attempt", None), ("attempts", 0), ("streak", 0),
                   ("seeded", False), ("window", []), ("mistakes", []), ("awards", "")]
@@ -676,11 +658,9 @@ class DeclaredShape(StoreCase):
         self.assertEqual(session.ROW_DEFAULTS, shape.row_defaults(shape.PLAN))
         self.assertEqual(quizflow.SCHEDULE_FIELDS, shape.row_fields(shape.SCHEDULE))
         self.assertEqual(quizflow.TRACKING_FIELDS, shape.row_fields(shape.TRACKING))
-        # Every table gets lists of its own: a row filled in from one never changes another.
+        # A row filled in from one table never changes another.
         self.assertIsNot(store.ROW_DEFAULTS["window"], session.ROW_DEFAULTS["window"])
         self.assertIsNot(shape.row_defaults(shape.SPARSE)["mistakes"], store.ROW_DEFAULTS["mistakes"])
-        # A field with a default is one of the two tables that fill defaults in, and what a
-        # default is must itself fit the field.
         for field in shape.ROW:
             if field.default is not None:
                 self.assertTrue(field.marks & {shape.SPARSE, shape.PLAN}, field.name)
@@ -695,7 +675,6 @@ class DeclaredShape(StoreCase):
             self.assertEqual(len(names), len(set(names)), names)
 
     def test_the_fields_a_mark_asks_for_and_a_value_lacks_are_named(self):
-        # C360: for the tables of files whose marked fields are always written.
         inner = (shape.Field("why", shape.TEXT, "always"), shape.Field("note", shape.TEXT))
         table = (shape.Field("plan", shape.TEXT, "always"), shape.Field("later", shape.TEXT),
                  shape.Field("awaiting", inner, "always"), shape.Field("calls", shape.Many(inner), "always"),
@@ -706,15 +685,11 @@ class DeclaredShape(StoreCase):
                                        table, "always"),
                          ["plan", "awaiting.why", "calls[1].why", "keyed.x.why"])
         self.assertEqual(shape.lacking(whole, table, "another mark"), [])
-        # A value of the wrong kind has no fields to look for: problems() is the one that says so.
+        # A value of the wrong kind has no fields to look for: problems() reports it.
         self.assertEqual(shape.lacking({"plan": "p1", "awaiting": 3, "calls": "none"}, table, "always"), [])
         self.assertEqual(shape.lacking("not a table", table, "always"), [])
 
     def test_the_learners_stated_preferences_are_a_declared_field(self):
-        # C439: `note --preference` keeps learner.preferences, and no line of the table named
-        # it. So nothing looked at what it held: a wrong value there was saved, checksummed
-        # and called healthy, and the status left the preferences out without a word. The
-        # record a published 1.15.0 wrote (tests/test_stored_records.py) showed the gap.
         self.init()
         self.assertIn("preferences", [field.name for field in shape.LEARNER])
 
@@ -727,7 +702,6 @@ class DeclaredShape(StoreCase):
         after = store._without_transient(store.load(self.home))
         self.assertEqual((shape.problems(after), shape.undeclared(after)), ([], []))
 
-        # One that was already in the record when it was loaded is reported, not repaired.
         def damage(state):
             state["learner"]["preferences"] = 7
         self.bad_state(damage)
@@ -736,7 +710,6 @@ class DeclaredShape(StoreCase):
         self.assertIn("preferences", known[0])
 
     def test_a_wrong_kind_of_value_is_refused_before_anything_is_written(self):
-        # As reproduced: these three were saved, checksummed and called healthy.
         self.init()
 
         def row(cid, **fields):
@@ -757,7 +730,6 @@ class DeclaredShape(StoreCase):
                             "concepts.alg_003.mistakes[0].q")
         self.assert_refused(row("alg_003", mastery=float("nan")), "concepts.alg_003.mastery")
         self.assert_refused(lambda state: state.update(concepts=[]), "concepts", "a table")
-        # The record is as it was, and the next save goes through.
         self.assertEqual(self.commit_row("2026-12-20T15:04:00Z", attempts=1)[1]["seq"], 1)
         self.assertEqual(shape.problems(store._without_transient(store.load(self.home))), [])
 
@@ -789,27 +761,21 @@ class DeclaredShape(StoreCase):
         self.assertEqual(state["settings"]["daily_goal_minutes"], "twenty", "a load repairs nothing")
         self.assertEqual(shape.problems(store._without_transient(state)),
                          ["settings.daily_goal_minutes holds 'twenty', where a whole number belongs"])
-        # Another change is saved, and the wrong value with it, as it was.
         self.assertEqual(self.commit_row("2026-12-20T15:03:00Z", attempts=1)[1]["seq"], 1)
         self.assertEqual(store.load(self.home)["settings"]["daily_goal_minutes"], "twenty")
-        # A second wrong value on top of it is a bug of this save, and is refused by name.
         state = store.load(self.home)
         state["xp"]["total"] = "many"
         with self.assertRaises(EttaError) as caught:
             store.commit(self.home, state, "note", {}, now=at("2026-12-20T15:04:00Z"))
         self.assertIn("xp.total", caught.exception.message)
         self.assertNotIn("daily_goal_minutes", caught.exception.message)
-        # Setting the value again repairs it, as `set` does.
         state = store.load(self.home)
         state["settings"]["daily_goal_minutes"] = 30
         store.commit(self.home, state, "setting", {}, now=at("2026-12-20T15:05:00Z"))
         self.assertEqual(shape.problems(store._without_transient(store.load(self.home))), [])
 
     def test_a_wrong_value_already_in_a_list_does_not_stop_a_save_that_moves_it_along_the_list(self):
-        # Review of C346: the newest quiz goes first in a row's "recent", so the entry that
-        # was first becomes the second. A wrong value in that entry was already in the record,
-        # yet the save was refused as this change's doing, because its place in the list had
-        # changed: no quiz on that concept could be recorded again.
+        # The newest quiz goes first in a row's "recent", so the wrong value already there moves to second place.
         self.init()
         quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
         self.commit_row("2026-12-20T15:03:00Z", attempts=1, recent=[dict(quiz)],
@@ -835,18 +801,15 @@ class DeclaredShape(StoreCase):
         after = store._without_transient(store.load(self.home))
         self.assertEqual(after["concepts"]["alg_001"]["recent"][1]["date"], "soon", "left as it was")
         self.assertEqual(len(shape.problems(after)), 3)
-        # A wrong value the change itself puts in a list is still refused, by name, and one
-        # that differs from the wrong value already there is this change's too.
+        # A wrong value the change itself puts in the list is still refused.
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"].insert(0, dict(quiz, date="then")),
                             "concepts.alg_001.recent[0].date", "'then'")
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][1].update(date="later"),
                             "concepts.alg_001.recent[1].date", "'later'")
 
     def test_a_wrong_value_already_in_a_row_does_not_stop_a_save_that_copies_it_within_the_row(self):
-        # Review of C346: when a quiz pushes an earlier day's quiz out of a full "recent", the
-        # row keeps the list as it stood in "recent_at_day_start" (session.push_recent). A
-        # wrong value already in that list then stands in a second field of the same row,
-        # and the save was refused as if the change had brought it in.
+        # When a quiz is pushed out of a full "recent", the row keeps the old list in "recent_at_day_start"
+        # (session.push_recent), so the wrong value then stands in two fields.
         self.init()
         quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
         full = [dict(quiz, quiz_id="q-%d" % n) for n in range(constants.RECENT_QUIZZES_KEPT)]
@@ -865,18 +828,15 @@ class DeclaredShape(StoreCase):
         saved = store.commit(self.home, state, "quiz_record", {}, now=at("2026-12-21T15:03:00Z"))
         self.assertEqual(saved["seq"], 2)
         self.assertEqual(len(shape.problems(store._without_transient(store.load(self.home)))), 2)
-        # The same wrong value in another concept's row, or in a field of another name, was
-        # not in the record: that is the change's own, and is refused.
+        # In another concept's row, or in a field of another name, the same wrong value is the change's own.
         self.assert_refused(lambda state: state["concepts"].update(
             alg_002={"attempts": 1, "recent": [dict(quiz, kind=7)]}), "concepts.alg_002.recent[0].kind")
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][0].update(quiz_id=7),
                             "concepts.alg_001.recent[0].quiz_id")
 
     def test_a_wrong_value_changed_to_another_that_is_named_in_the_same_words_is_refused(self):
-        # C438: the save told a wrong value that was already there from one the change put
-        # there by the sentence that names it, and a sentence names every table as "a table",
-        # every list as "a list", and a long text by its first characters. So a change from
-        # one wrong value to another of the same kind passed as no change at all.
+        # The message names every list as "a list" and a long text by its first characters, so two wrong values can read
+        # the same in it.
         self.init()
         long_text = "a date that runs on well past what a sentence shows of it, "
         quiz = {"date": "2026-12-20", "kind": "standard", "passed": True, "percent": 90, "quiz_id": "q-1"}
@@ -898,8 +858,6 @@ class DeclaredShape(StoreCase):
                             "settings.daily_goal_minutes holds a list")
         self.assert_refused(lambda state: state["concepts"]["alg_001"]["recent"][0].update(date=long_text + "second"),
                             "concepts.alg_001.recent[0].date")
-        # The values as they were still stop no save, wherever a change moves them in their
-        # row, and a wrong value may always be set right.
         state = store.load(self.home)
         row = store.row(state, "alg_001")
         row["recent"].insert(0, dict(quiz, date="2026-12-21", quiz_id="q-2"))
@@ -965,8 +923,6 @@ class DeclaredShape(StoreCase):
                     found = shape.problems(whole, table)
                     self.assertEqual(len(found), 1, (path, found))
                     self.assertTrue(found[0].startswith(path + " holds "), (path, found))
-                    # Review of C346: it stops commands, and so an import, in a field marked
-                    # VALUE (or with a default) and in one marked STOPS, which may hold nothing.
                     self.assertEqual(shape.problems(whole, table, breaking=True), found if field.stops else [], path)
                     self.assertEqual(field.stops, field.needs_value or shape.STOPS in field.marks, path)
                 holder[field.name] = None
@@ -1001,14 +957,11 @@ class Backups(StoreCase):
         self.assertEqual(backup["checksum"], store.checksum(backup))
 
     def block_backups(self):
-        """A plain file where the backups folder should be: no daily backup can be written."""
         shutil.rmtree(self.path("backups"))
         with open(self.path("backups"), "w") as handle:
             handle.write("in the way\n")
 
     def test_a_backup_that_cannot_be_written_still_leaves_the_previous_snapshot(self):
-        # C402: both copies shared one error handler, so a failed daily backup also skipped
-        # state.json.bak on every save.
         self.init()
         self.block_backups()
         state, _ = self.commit_row("2026-12-21T09:00:00Z", attempts=1)
@@ -1017,7 +970,6 @@ class Backups(StoreCase):
             self.assertEqual(json.load(handle)["seq"], 0, "the snapshot before this save")
 
     def test_a_safety_copy_that_cannot_be_written_is_said_in_a_warning(self):
-        # C402: the save succeeded and nothing told the tutor that there was no safety copy.
         self.init()
         self.block_backups()
         state, _ = self.commit_row("2026-12-21T09:00:00Z", attempts=1)
@@ -1154,8 +1106,8 @@ class Recovery(StoreCase):
         self.assertEqual(caught.exception.code, "E_STATE_UNRECOVERABLE")
 
     def test_a_log_with_no_beginning_is_not_mistaken_for_a_new_learner(self):
-        # A working copy made without state.json: the marker and the newest day file only.
-        # Folding that day's changes onto nothing would look like a learner who never started.
+        # A working copy made without state.json. Folding its one day of changes onto nothing would look like a learner
+        # who never started.
         copy = os.path.join(self.tmp, "copy", "Etta")
         os.makedirs(os.path.join(copy, "history", "2026-12"))
         shutil.copy(self.path("etta.json"), os.path.join(copy, "etta.json"))
@@ -1186,7 +1138,7 @@ class Recovery(StoreCase):
             before = handle.read()
         after, _ = self.commit_row("2026-12-23T15:05:00Z", "alg_002", attempts=1, mastery=0.4)
         with open(self.path("state.json"), "wb") as handle:
-            handle.write(before)                     # as if the process died before step 6
+            handle.write(before)                     # as if the process died before writing it
         self.assertEqual(json.loads(before)["seq"], 3)
         self.assertEqual(read_events(self.home)[-1]["seq"], 4)
 
@@ -1231,7 +1183,7 @@ class History(StoreCase):
         state = store.load(self.home)
         for step in range(30):
             now += timedelta(minutes=rng.choice([2, 9, 30, 600, 1440, 4000, 20000]))
-            if step % 3 == 0:                # most commits come from a fresh process
+            if step % 3 == 0:                # now and then a fresh process
                 state = store.load(self.home)
             action = rng.choice(["quiz", "quiz", "lesson", "xp", "setting", "note", "project", "forget"])
             cid = rng.choice(cids)
@@ -1320,8 +1272,7 @@ class History(StoreCase):
         self.assertEqual(read.call_count, store.TAIL_SCAN_DAY_FILES)
 
     def test_a_local_date_that_moves_back_never_writes_into_an_older_day_file(self):
-        # 03:00Z on December 22 is still the 21st at UTC-5. The learner then turns out to be
-        # at UTC+2 (the 22nd), and is corrected back to UTC-5: the local date goes back a day.
+        # 03:00Z on December 22 is still the 21st at UTC-5. The offset is set to UTC+2 (the 22nd), then back.
         self.init()
         self.commit_row("2026-12-22T03:00:00Z", attempts=1)
         state = store.load(self.home)
@@ -1333,8 +1284,7 @@ class History(StoreCase):
         back = store.commit(self.home, state, "setting", {}, now=at("2026-12-22T03:02:00Z"))
         after, last = self.commit_row("2026-12-22T03:03:00Z", attempts=2)
 
-        # The events keep their own date but stay in the newest file, so files in name
-        # order hold seq order and the newest file always ends with the newest event.
+        # The events keep their own date but stay in the newest file, so files in name order hold seq order.
         self.assertEqual(back["dirty"][0], "history/2026-12/2026-12-22.jsonl")
         self.assertEqual(last["dirty"][0], "history/2026-12/2026-12-22.jsonl")
         self.assertTrue(os.path.isfile(self.path(last["dirty"][0])))
@@ -1351,7 +1301,7 @@ class History(StoreCase):
         self.assertNotIn("_history_behind", store.load(self.home))
         self.assertEqual(saved_part(store.rebuild(self.home)), saved_part(after))
 
-        # A save cut short after its history line is still found and finished.
+        # A save cut short after its history line.
         with open(self.path("state.json"), "rb") as handle:
             before = handle.read()
         newest, _ = self.commit_row("2026-12-22T03:04:00Z", attempts=3)
@@ -1361,7 +1311,6 @@ class History(StoreCase):
         self.assertEqual(healed["_recovered_from"], "history-tail")
         self.assertEqual(saved_part(healed), saved_part(newest))
 
-        # Once the local date passes the newest file, a new day file starts as usual.
         _state, tomorrow = self.commit_row("2026-12-23T15:00:00Z", attempts=4)
         self.assertEqual(tomorrow["dirty"][0], "history/2026-12/2026-12-23.jsonl")
 
@@ -1463,12 +1412,8 @@ class Activity(unittest.TestCase):
 
 
 class TheDaysQuizzesInTheOrderTheyWereOpened(StoreCase):
-    """C419, after its review: a second quiz opened in the same second as a recorded one gets
-    its id with "-2" (quizflow._new_quiz_id). `quiz_ids_on` put the day's quizzes in the order
-    of their file names, where "...-trig_001-2.json" comes before "...-trig_001.json", so
-    the second quiz was listed first. Since a replayed sitting may stamp all its events in one
-    second, a review and its retry came out in the wrong order, and `status` showed the
-    mastery from before the retry as the start of the day."""
+    """A second quiz opened in the same second gets its id with "-2", and "...-trig_001-2.json" sorts before
+    "...-trig_001.json"."""
 
     FIRST = "q-20261222-235930-trig_001"
 
@@ -1492,8 +1437,7 @@ class TheDaysQuizzesInTheOrderTheyWereOpened(StoreCase):
         self.assertEqual(store.quiz_ids_on(self.home, date(2026, 12, 22)), [earlier, other_topic] + same + [later])
 
     def test_the_order_is_the_same_for_quizzes_found_through_the_history(self):
-        # A quiz opened before the days whose files are read is found by its recording
-        # event, and those ids are put in order by the same key.
+        # A quiz opened before the days whose files are read is found by its recording event.
         ids = [self.FIRST + "-10", self.FIRST + "-2", self.FIRST, "q-20261222-235929-trig_001-3",
                self.FIRST + "-9"]
         self.assertEqual(sorted(ids, key=store.quiz_id_order),
@@ -1516,8 +1460,7 @@ class PendingAndQuizRecords(StoreCase):
             self.assertNotIn(plain, sealed)
 
     def test_unseal_stops_at_a_size_no_quiz_reaches(self):
-        # C167: nothing limited what a sealed text unpacks to, so a small crafted one in an
-        # imported pending/quiz.json could fill the memory.
+        # Without a limit, a small crafted text in an imported pending/quiz.json could fill the memory.
         import base64
         import zlib
         bomb = base64.b64encode(zlib.compress(b'"' + b"a" * (store.SEALED_MAX_BYTES + 10) + b'"')).decode("ascii")
@@ -1532,7 +1475,7 @@ class PendingAndQuizRecords(StoreCase):
         self.assertEqual(caught.exception.code, "E_PENDING_CORRUPT")
 
     def test_unseal_rejects_a_sealed_text_that_stops_early(self):
-        # The limit reads the stream in a way that does not complain by itself when it ends early.
+        # Reading with a limit does not complain by itself when the stream ends early.
         import base64
         import zlib
         whole = zlib.compress(json.dumps(self.KEY).encode("utf-8"))
@@ -1563,9 +1506,6 @@ class PendingAndQuizRecords(StoreCase):
 
     def test_quiz_record_round_trip(self):
         self.init()
-        # C418: this test once stored a record of three fields ("quiz_id", "kind" and
-        # "questions") and read it back. A file that lacks what a record's readers use is
-        # damage now, so the record stored here is a whole one, with the same questions.
         record = self.whole_record(questions=self.KEY, results=[], review=[],
                                    score={"correct": 0, "total": 0, "percent": 0})
         self.assertEqual(store.save_quiz_record(self.home, record),
@@ -1573,13 +1513,10 @@ class PendingAndQuizRecords(StoreCase):
         self.assertEqual(store.load_quiz_record(self.home, "q-20261220-153000-alg_026"), record)
 
     def test_a_quiz_record_that_is_there_but_cannot_be_read_is_told_from_one_that_is_missing(self):
-        # C057: a file cut short, or one that is some other quiz's, is damage; no file is a
-        # record this folder does not hold. The two were not told apart.
         self.init()
         quiz_id = "q-20261220-153000-alg_026"
         self.assertEqual(store.quiz_record_problem(self.home, quiz_id), "missing")
         self.assertEqual(store.quiz_ids_held(self.home), [])
-        # C418: once a record of three fields, which no longer reads (see the round trip above).
         store.save_quiz_record(self.home, self.whole_record(questions=self.KEY, results=[], review=[],
                                                             score={"correct": 0, "total": 0, "percent": 0}))
         self.assertIsNone(store.quiz_record_problem(self.home, quiz_id))
@@ -1591,16 +1528,12 @@ class PendingAndQuizRecords(StoreCase):
             with open(path, "wb") as handle:
                 handle.write(damaged)
             self.assertEqual(store.quiz_record_problem(self.home, quiz_id), "unreadable", damaged[:30])
-        # What counts as a record file here: a quiz id's own name, in the month its id names.
+        # Only a quiz id's own name, in the month that id names, counts as a record file.
         for stray in ("quizzes/2026-12/%s.md" % quiz_id, "quizzes/2026-11/%s.json" % quiz_id,
                       "quizzes/2026-12/q-notes.json", "quizzes/%s.json" % quiz_id):
             store.write_raw(self.home, stray, b"x", None)
         self.assertEqual(store.quiz_ids_held(self.home), [quiz_id])
         self.assertEqual(store.quiz_record_problem(self.home, "not an id"), "missing")
-
-    # C418: a quiz record was read back as soon as its file held a JSON object, and counted as
-    # this quiz's record as soon as its id matched. A reader then met a field that was gone
-    # (an internal error), handed on a value of the wrong kind, or answered for another quiz.
 
     QUIZ = "q-20261220-153000-alg_026"
 
@@ -1670,8 +1603,7 @@ class PendingAndQuizRecords(StoreCase):
             self.assert_damaged(self.whole_record(score=score), "three whole numbers")
 
     def test_a_score_whose_numbers_contradict_one_another_is_damage(self):
-        # Only the three numbers are set against one another. Whether they are the numbers
-        # the results give is not worked out here: that is the grading's own rule.
+        # Only the three numbers are compared with one another, not with the results.
         self.init()
         for score in ({"correct": 0, "total": 2, "percent": 100}, {"correct": 3, "total": 2, "percent": 100},
                       {"correct": -1, "total": 2, "percent": 0}, {"correct": 1, "total": 2, "percent": 150},
@@ -1693,13 +1625,12 @@ class PendingAndQuizRecords(StoreCase):
         self.assert_damaged(self.whole_record(results=[{"id": "q1", "score": 1.0}]), '"results"')
         self.assert_damaged(self.whole_record(results=[{"id": "q1", "verdict": "correct"}]), '"results"')
         self.assert_damaged(self.whole_record(review=["q1 was right"]), '"review"')
-        # Fewer results than questions is a shape the readers take (a pairing goes by the results).
+        # Fewer results than questions is fine: a pairing goes by the results.
         self.put_record(self.whole_record(results=whole["results"][:1]))
         self.assertIsNone(store.quiz_record_problem(self.home, self.QUIZ))
 
     def test_fields_the_check_does_not_name_never_matter(self):
-        # A field a newer engine adds, the fields only some quizzes hold, and the log, which
-        # quizlog alone reads and answers for (C165: a record without its log still reads).
+        # A field a newer engine adds, the fields only some quizzes hold, and the log, which only quizlog reads.
         self.init()
         record = self.whole_record(concept="alg_026", concepts=["alg_026"], seeded=[], xp=[], badges=[],
                                    amended={}, from_a_newer_engine={"anything": [1, 2, 3]}, log="gone")
@@ -1716,7 +1647,6 @@ class PendingAndQuizRecords(StoreCase):
         self.assertNotIn("damaged", caught.exception.message)
 
     def test_a_file_cut_short_is_said_to_be_damaged_not_to_be_missing(self):
-        # Before, a file that was there and did not parse was answered as "No recorded quiz".
         self.init()
         store.write_raw(self.home, store.quiz_record_path(self.QUIZ), b'{"quiz_id": "q-2026', None)
         with self.assertRaises(EttaError) as caught:
@@ -1815,12 +1745,10 @@ class DiscoverAndProbe(StoreCase):
 
         found = store.discover([root_a, root_b, root_c, root_d, os.path.join(self.tmp, "missing")])
         self.assertEqual(found, [
-            # C375: these three said 1 while that was the data format's number.
             {"home": home_a, "learner": "Ada", "last_active": None, "schema_version": constants.SCHEMA_VERSION},
             {"home": root_b, "learner": "Ben", "last_active": "2026-12-20", "schema_version": constants.SCHEMA_VERSION},
             {"home": home_c, "learner": None, "last_active": None, "schema_version": constants.SCHEMA_VERSION},
         ])
-        # The same home reached twice is listed once.
         self.assertEqual(len(store.discover([root_a, home_a])), 1)
         self.assertEqual(store.discover([]), [])
 
@@ -1933,7 +1861,6 @@ class DefaultSearch(StoreCase):
 
 
 class CurriculumChange(StoreCase):
-    """A state last saved with another curriculum loads whole and records the change once."""
 
     OLD = {"id": "astrolabe-421", "version": 3}
 
@@ -2009,9 +1936,8 @@ class CurriculumChange(StoreCase):
         self.assertIsNone(store.record_curriculum_upgrade(self.home, store.load(self.home)))
 
     def test_no_save_is_made_while_a_load_of_the_shared_record_is_half_moved_in(self):
-        # C015: the backstop under every save. While .etta-sync/apply.json is there the folder
-        # holds part of two records, and a history line written now is written over or stops the
-        # move from finishing. Neither the upgrade's own line nor the commit's is written.
+        # While .etta-sync/apply.json is there the folder holds part of two records. A line written now would be
+        # overwritten or stop the move from finishing.
         os.makedirs(self.path(".etta-sync"))
         with open(self.path(".etta-sync", "apply.json"), "w", encoding="utf-8") as handle:
             handle.write("{}")
@@ -2064,7 +1990,6 @@ class CurriculumChange(StoreCase):
 
 
 class HistoryCheck(StoreCase):
-    """check_history: what the log holds, compared with the record's last change (C016, C063)."""
 
     def setUp(self):
         super().setUp()
@@ -2119,8 +2044,7 @@ class HistoryCheck(StoreCase):
         self.assertEqual(self.check(), {"events": 6, "unreadable_lines": 0, "missing": 1, "holes": 0})
 
     def test_a_long_history_is_counted_a_line_at_a_time_and_not_held_whole(self):
-        # The export and doctor both run this check, the export after every quiz of a trial
-        # sitting: it keeps each event's number and no more, however long the history is.
+        # doctor and the export both run this check, the export after every quiz of a trial sitting.
         import tracemalloc
         (line,) = self.lines(self.files[-1])
         event = json.loads(line.decode("utf-8"))
@@ -2144,10 +2068,6 @@ class HistoryCheck(StoreCase):
         os.remove(self.files[0])
         rebuilt = store.rebuild(self.home)
         self.assertEqual((rebuilt["_log_missing"], rebuilt.get("_log_headless")), (2, True))
-
-    # C416: a line that still reads as JSON and still carries its number, and has lost its
-    # patch, was taken for an event that changed nothing. The history then looked whole, and a
-    # rebuild from it left that change out without a word.
 
     def drop_patch(self, path):
         """Rewrite the one event of a day file without its patch. Returns the event's number."""
@@ -2176,7 +2096,6 @@ class HistoryCheck(StoreCase):
         self.assertEqual(self.check(), {"events": 5, "unreadable_lines": 0, "missing": 1, "holes": 1})
 
     def test_an_event_that_changed_nothing_carries_a_patch_and_is_no_hole(self):
-        # Every event the engine writes has a patch, the ones that change no section too.
         state = store.load(self.home)
         store.commit(self.home, state, "test", {}, now=at(START) + timedelta(days=5, minutes=5))
         with open(store.history_paths(self.home)[-1], "rb") as handle:
@@ -2208,7 +2127,6 @@ class HistoryCheck(StoreCase):
         self.assertEqual(store.rebuild(self.home)["_log_missing"], 2)
 
     def test_a_whole_state_event_without_its_patch_is_no_starting_point(self):
-        # Before, the event emptied the state being rebuilt and put nothing in its place.
         self.drop_patch(self.files[0])          # "init", the home's only whole-state event
         rebuilt = store.rebuild(self.home)
         self.assertEqual((rebuilt["_log_missing"], rebuilt.get("_log_headless")), (1, True))
@@ -2228,7 +2146,6 @@ class HistoryCheck(StoreCase):
 
 
 class FilesThatUsedToStopEveryLoad(StoreCase):
-    """C406: one odd entry in the folder made every command fail with an internal error."""
 
     def setUp(self):
         super().setUp()
@@ -2238,7 +2155,7 @@ class FilesThatUsedToStopEveryLoad(StoreCase):
 
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
     def test_a_link_to_nowhere_in_the_history_folder(self):
-        # What an editor leaves beside a file with unsaved changes: its time cannot be read.
+        # What an editor leaves beside a file with unsaved changes.
         for name in (".#2026-12-22.jsonl", "2026-12-21.jsonl.jsonl"):
             try:
                 os.symlink("someone@somewhere.1234", self.path("history", "2026-12", name))
@@ -2382,7 +2299,7 @@ class IterEvents(StoreCase):
             first = next(walk)
             opened = read.call_count
         self.assertEqual(first["seq"], 0)
-        self.assertEqual(opened, 1, "the first day file, and nothing else")     # C165: no archive is looked for
+        self.assertEqual(opened, 1, "the first day file, and nothing else")
 
     def test_a_torn_last_line_and_a_repeated_line_are_skipped(self):
         newest = store._history_files(self.home)[-1]
@@ -2406,11 +2323,7 @@ class IterEvents(StoreCase):
         self.assertEqual(list(store.iter_events(os.path.join(self.tmp, "nowhere"))), [])
 
     def test_a_file_in_the_archive_folder_is_not_read_as_history(self):
-        # C165: until 1.15 the import of a one-file JSON export kept the history it brought
-        # in archive/history.jsonl, and iter_events read those events first and left out this
-        # folder's own "init". Nothing writes that file now, and one found there (written
-        # here by hand, as an earlier engine wrote it) is not read: the history is the
-        # folder's own, from its first event.
+        # Before 1.15 an imported history was kept in archive/history.jsonl and read first.
         carried = [{"seq": 1, "at": "2026-10-01T10:00:00Z", "date": "2026-10-01", "type": "quiz_record",
                     "compact": True, "patch": {"concepts": {"alg_001": {"attempts": 1, "mastery": 0.9}}}},
                    {"seq": 2, "at": "2026-11-01T10:00:00Z", "date": "2026-11-01", "type": "quiz_record",
@@ -2429,8 +2342,6 @@ class IterEvents(StoreCase):
 
 
 class WhatMakesAKeptMistakeOneEntry(unittest.TestCase):
-    """C432: the two rules merge_mistakes counts by are public, so that quizflow, which takes a
-    quiz's mistakes off a row again, asks store instead of keeping a copy of each."""
 
     def test_two_mistakes_with_one_pattern_are_one_entry_however_it_is_written(self):
         key = store.mistake_key({"pattern": "sign_error", "q": "2 + 2", "date": "2026-12-20"})
@@ -2460,8 +2371,7 @@ class WhatMakesAKeptMistakeOneEntry(unittest.TestCase):
                          [(("pattern", "sign error"), 4), (("question", "old", "2026-12-20"), 1)])
 
     def test_the_later_sighting_stays_the_example_whichever_is_merged_in(self):
-        # An old quiz's mistake relabeled into a newer pattern gave the entry the older date, and with it a
-        # habit still seen counted as settled.
+        # Otherwise an old mistake relabeled into a newer pattern would make a habit still seen look settled.
         older = {"pattern": "sign error", "q": "old", "date": "2026-12-01",
                  "source": {"quiz": "q-1", "q": "q1"}}
         newer = {"pattern": "sign error", "q": "new", "date": "2026-12-20", "note": "drops the minus",

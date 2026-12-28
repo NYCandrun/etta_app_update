@@ -1,19 +1,5 @@
-"""Promises about the code itself, not about what it computes.
-
-  - the skill folder is never written to at run time (with -B, and read-only)
-  - every source file is valid Python 3.8, and avoids the 3.9+ library calls that a
-    3.8 grammar check cannot see
-  - the engine imports only the standard library, and nothing that talks to a network
-  - learner text never travels on the command line: every argument that takes free text
-    is on a short reviewed list, and whatever the learner typed goes in a file
-  - every number references/engine.md states is a value in constants.py
-  - the engine's modules do not import one another in a circle, use another module's
-    private names only where listed, and leave writing files to store.py; etta.py saves no
-    change to the record itself
-  - every error the tutor can act on gives a fix line, and a fix line is whole sentences
-  - every field a quiz writes on a concept's row is one a correction puts back, or is
-    listed here with the rule that stands in for that
-"""
+"""Promises about the code itself, not about what it computes: a skill folder that is never written to, Python 3.8,
+the standard library only, no network, and the rules of the architecture."""
 
 import argparse
 import ast
@@ -54,35 +40,31 @@ NEWER_ATTRIBUTES = {"removeprefix", "removesuffix", "is_relative_to", "with_stem
 NEWER_MODULES = {"zoneinfo", "graphlib", "tomllib"}       # must be imported inside try/except ImportError
 GENERIC_BUILTINS = {"list", "dict", "tuple", "set", "frozenset", "type"}
 
-# Every argument that takes text from the command line, by (command, dest). Free text the
-# learner typed must never be one of these: it goes in a file (--file, --notes-file,
-# --profile-file). Adding to this list needs a reason.
+# Every argument that takes text from the command line. Free text the learner typed must never be one of these:
+# it goes in a file.
 ARGV_TEXT = {
     "home", "now", "root", "tz", "domain", "module", "minutes", "goal_minutes", "utc_offset", "days_per_week",
     "days", "rungs",
     "concept",        # a concept id or its curriculum title
     "purpose", "before", "kind", "felt",
     "text",           # search words, matched against curriculum titles (nothing is stored)
-    "worked",         # the tutor's label for how a lesson was explained, e.g. "analogy"
+    "worked",         # the tutor's label for how a lesson was explained
     "name",           # a chart's file name
-    "key", "value",   # set: settings; name and goal are written with --file by the tutor
+    "key", "value",   # set: settings; a name or a goal goes in a file
     "quiz_id", "pid",
     "file", "notes_file", "profile_file", "path", "db",   # paths to files the tutor wrote
-    # The shared learner record (sync commands). None of these is the learner's words:
+    # The shared learner record. None of these is the learner's words.
     "name_file",      # sync page: a path to a file holding the learner's name
-    "slug", "record",     # the record page's slug and the learner's record id, both from the store's tools
-    "page_link",      # the record page's link, as the artifact tools gave it
-    "saved", "cursor",    # the file a read saved, and the next page's cursor the read's reply gave
-    "wrote",          # the version a write's reply gave (text: a value that is not a whole number is
-                      # settled by reading the record's head, never refused)
-    "call",           # with --wrote: which call of a save of several calls the report is for, copied
-                      # from the write step (the end of the call's retry key)
-    "refused",        # the first line of the store's error, as the write's reply gave it
+    "slug", "record",     # the record page's slug and the learner's record id
+    "page_link",      # the record page's link
+    "saved", "cursor",    # the file a read saved, and the next page's cursor
+    "wrote",          # the version a write's reply gave; text, so that one that is no number is not refused
+    "call",           # which call of a save of several calls the report is for
+    "refused",        # the first line of the store's error
 }
 
 
 def source_files():
-    """Every Python file of the skill, its build tools and these tests."""
     out = []
     for top in (_paths.SKILL_DIR, _paths.TOOLS_DIR, os.path.dirname(os.path.abspath(__file__))):
         for base, folders, names in os.walk(top):
@@ -101,8 +83,7 @@ def parse(path):
 
 
 def code_names():
-    """The engine's named error codes: {"DAMAGED": "E_SYNC_DAMAGED", ...}, from every
-    assignment of an E_ text to a name at the top of an engine module."""
+    """The engine's named error codes: {"DAMAGED": {"E_SYNC_DAMAGED"}, ...}."""
     names = {}
     for path in engine_files():
         for node in parse(path).body:
@@ -114,9 +95,7 @@ def code_names():
 
 
 def codes_in(node, names):
-    """The error codes an expression can stand for, as far as the source says: a text, a named
-    code (DAMAGED, syncpack.DAMAGED), either side of an `A if ... else B`, each member of a
-    tuple. Empty for anything else (a variable, an error's own .code handed on)."""
+    """The error codes an expression can stand for; empty when the source does not say (a variable)."""
     if isinstance(node, ast.Constant):
         return {node.value} if isinstance(node.value, str) else set()
     if isinstance(node, (ast.Name, ast.Attribute)):
@@ -129,8 +108,8 @@ def codes_in(node, names):
 
 
 def error_sites():
-    """Every place the engine builds an EttaError, as (where, the codes it can carry, the
-    expression that gives its fix or None). `where` is "quizflow.py:652"."""
+    """Every place the engine builds an EttaError: [(where, the codes it can carry, the expression of its fix or
+    None)]. `where` is "quizflow.py:652"."""
     names = code_names()
     sites = []
     for path in engine_files():
@@ -148,8 +127,7 @@ def error_sites():
 
 
 def last_words(node):
-    """The text an expression ends with when the source writes it out: a text, a text % values,
-    or the right-hand end of texts joined with +. None when it is built somewhere else."""
+    """The text an expression ends with, or None when the source does not write it out."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
@@ -275,7 +253,6 @@ class SourceRules(unittest.TestCase):
                                          "%s line %d" % (os.path.basename(path), node.lineno))
 
     def test_no_network_module_is_loaded_while_the_engine_runs(self):
-        """What the engine's imports pull in, transitively, while it does a day's work."""
         tmp = tempfile.mkdtemp(prefix="etta-net-")
         self.addCleanup(shutil.rmtree, tmp, True)
         home = os.path.join(tmp, "Etta")
@@ -299,7 +276,7 @@ class SourceRules(unittest.TestCase):
                                 if name.split(".")[0] in NETWORK_MODULES and name not in STRING_ONLY), [])
 
     def test_constants_are_only_imported(self):
-        """Every number lives in constants.py: no module assigns to a constants attribute."""
+        """No module assigns to a constants attribute."""
         for path in engine_files():
             for node in ast.walk(parse(path)):
                 targets = node.targets if isinstance(node, ast.Assign) else (
@@ -311,18 +288,14 @@ class SourceRules(unittest.TestCase):
                                                                        target.attr))
 
 
-# The uses of another engine module's private name (a leading underscore), as
-# (the module that uses it, the module it belongs to, the name). This list may only get
-# shorter: a new use is refused, and a use that goes away must be taken off the list.
+# (the module that uses it, the module it belongs to, the name). This list may only get shorter.
 PRIVATE_NAMES_USED_ACROSS_MODULES = {
     ("synccmds", "syncsave", "_advice"),
     ("synccmds", "syncsave", "_write_documents"),
     ("synccmds", "syncsave", "_send"),
 }
-# Calls that create, move or remove a file or a folder. Outside store.py they may appear
-# only in the modules below: the sync modules, for their own files inside .etta-sync/ and
-# exports/, and etta.py, for the scratch quiz file outside the home (docs/ARCHITECTURE.md,
-# section 5). The calls are not counted, so an edit inside one of these modules passes.
+# Calls that create, move or remove a file or a folder. Outside store.py only the modules below may make them: the
+# sync modules inside .etta-sync/ and exports/, and etta.py for the scratch quiz file outside the home.
 FILE_CHANGING_CALLS = {
     "os": {"makedirs", "mkdir", "remove", "unlink", "rmdir", "removedirs", "rename", "renames",
            "replace", "link", "symlink", "truncate"},
@@ -331,29 +304,17 @@ FILE_CHANGING_CALLS = {
 MODULES_THAT_MAY_CHANGE_FILES = {"store", "etta", "replayaside", "sync", "synccmds", "syncload",
                                  "syncstate", "syncsteps"}
 
-# A correction (quiz amend) puts a concept's row back as it stood before the quiz, field
-# by field: quizflow._restore copies the fields named in quizflow.SCHEDULE_FIELDS and
-# TRACKING_FIELDS from the quiz record. So a field the quiz writes and neither list names
-# would keep the first grading's value through every correction. The two lists below hold
-# the fields that are written and are on neither, each with the rule that stands in for
-# being put back. A new field belongs on one of quizflow's lists, which it joins by its
-# mark in shape.ROW (shape.SCHEDULE or shape.TRACKING); it goes here only when it has such
-# a rule, written beside it.
-#
-# What quizflow._update_concept writes for a quiz that counts:
+# A correction puts back the row fields named in quizflow.SCHEDULE_FIELDS and TRACKING_FIELDS, which are read from the
+# marks in shape.ROW. These are the fields quizflow._update_concept writes that are on neither, each with the rule
+# that stands in for being put back.
 NOT_PUT_BACK_AFTER_A_QUIZ = {
     "mistakes": "quizflow._restore takes the quiz's own mistakes off by the answers they name "
                 "(_without_the_quiz), which keeps the mistakes noted since",
     "last_quiz": "left as it is: the grading that follows a correction names the same quiz again, "
                  "and a pass corrected to a fail gives the field back (_take_back_placements)",
 }
-# What a test-out that did not become a quiz on its concept leaves on the row
-# (quizflow._note_failed_testout and _note_testout_sat): a correction takes back its
-# mistakes (_restore_mistakes) and leaves the sitting, which happened whatever its result
-# becomes. C413, the one exception: a correction that leaves the test-out with too few
-# answers to count puts the sitting's fields (quizflow.TESTOUT_SAT_FIELDS) back as they
-# stood before it (_restore_testout_sat), and the grading notes it again as one that does
-# not count.
+# What a test-out that did not become a quiz on its concept leaves on the row (quizflow._note_failed_testout and
+# _note_testout_sat), and what a correction does with it.
 LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
     "mistakes": "taken back by quizflow._restore_mistakes",
     "last_testout": "stays: the test-out was sat, and naming it here keeps the day's count from "
@@ -362,27 +323,21 @@ LEFT_BY_A_TEST_OUT_THAT_WAS_SAT = {
                 "when a correction leaves the test-out too short to count",
     "quiz_ids": "stays: its questions are not asked again; taken back when a correction leaves the "
                 "test-out too short to count (short_testouts then keeps its questions out)",
-    # C413, after the review: last_testout alone forgot a short test-out once another was sat.
     "short_testouts": "written only for a test-out too short to count, which stays so whatever a "
                       "later correction does: its questions are not asked again; put back with the "
                       "other three when a correction leaves a test-out too short, and then written "
                       "again for that test-out",
 }
-# How a function may use a row without changing a field of it.
 ROW_METHODS_THAT_ONLY_READ = {"get", "items", "keys", "values"}
-# What changes a field's value where it stands: row["x"].append(...) writes the field "x".
+# row["x"].append(...) writes the field "x".
 METHODS_THAT_CHANGE_A_VALUE = {"append", "extend", "insert", "remove", "pop", "popitem", "clear", "sort",
                                "reverse", "update", "setdefault"}
-# The check follows one name for the row. So the functions it starts from may use the
-# learner's record only to take that row (store.row) and to store it (store.set_row), or
-# hand the record to a function listed here, which has been read and changes no row.
+# The check follows one name for the row, so the learner's record may be handed only to a function listed here, which
+# has been read and changes no row.
 GIVEN_THE_RECORD_AND_CHANGE_NO_ROW = {("quizflow", "_status")}
-# Not read by the check, because it is written outside the functions the check starts from
-# and a correction has a rule for each: the XP flags and dates a grading sets on the row
-# (gamify; XP is never taken back), a placement and the test-outs behind it
-# (placement.mark and quizflow._stand_behind, undone by _take_back_placements), and a
-# capstone question's mistake kept on another concept (_keep_tagged_mistakes, undone by
-# _take_back_tagged_mistakes).
+# Not read by the check, because other functions write it and a correction has a rule for each: the XP flags and dates
+# (gamify), a placement and the test-outs behind it (placement.mark, quizflow._stand_behind), and a capstone
+# question's mistake kept on another concept (quizflow._keep_tagged_mistakes).
 
 
 def engine_modules():
@@ -391,8 +346,7 @@ def engine_modules():
 
 
 def engine_imports(tree, modules):
-    """What one engine module imports from the others, wherever the import stands (inside a
-    function too): ({local name: engine module}, [(engine module, name taken from it)])."""
+    """({local name: engine module}, [(engine module, name taken from it)]), imports inside functions included."""
     bound, taken = {}, []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -412,7 +366,7 @@ def engine_imports(tree, modules):
 
 
 class ArchitectureRules(unittest.TestCase):
-    """C304: rules of docs/ARCHITECTURE.md section 5 that were once kept by review alone."""
+    """Rules of docs/ARCHITECTURE.md, section 5."""
 
     @classmethod
     def setUpClass(cls):
@@ -463,12 +417,6 @@ class ArchitectureRules(unittest.TestCase):
                          "no longer used: take it off PRIVATE_NAMES_USED_ACROSS_MODULES")
 
     def test_a_rule_that_two_modules_need_is_written_in_one_of_them(self):
-        # C432: three rules were written out twice, word for word, in two modules: what makes
-        # two kept mistakes one entry and how many times one was seen (store and quizflow),
-        # and which files a folder may hold and still take a fresh copy of the shared record
-        # (sync and synccmds). A change to one copy would have left the other deciding the
-        # same question another way. Each is now a public function of the lower module, and
-        # no other function of the engine has the same body.
         rules = {"store": ("mistake_key", "mistake_count"), "sync": ("only_sync_state",)}
 
         def body(function):
@@ -548,8 +496,7 @@ class ArchitectureRules(unittest.TestCase):
         self.assertLessEqual(MODULES_THAT_MAY_CHANGE_FILES, set(self.modules))
 
     def commit_calls(self, name):
-        """The calls of store.commit in one module, as a list of 'line N'. A call counts
-        however the name was brought in: store.commit, or commit taken from store."""
+        """The calls of store.commit in one module, as a list of 'line N', however the name was brought in."""
         bound, taken = self.imports[name]
         direct = {"commit"} if ("store", "commit") in taken else set()
         found = []
@@ -565,9 +512,6 @@ class ArchitectureRules(unittest.TestCase):
         return found
 
     def test_the_command_line_file_saves_no_change_itself(self):
-        # C300: etta.py made five saves of its own (a setting, a request, the list cleared, a
-        # request a quiz had met, a rebuild), so a caller other than the command line (the
-        # replay) got only part of each rule, and one `quiz record` was two events.
         for owner in ("requestlist", "settings", "quizflow", "lessons"):
             self.assertTrue(self.commit_calls(owner), "%s.py saves through store.commit; the check sees no call" % owner)
         self.assertEqual(self.commit_calls("etta"), [],
@@ -577,8 +521,6 @@ class ArchitectureRules(unittest.TestCase):
 
 
 class ErrorLines(unittest.TestCase):
-    """C372: a fix line is what the tutor acts on, so every error gives one and each is whole
-    sentences (docs/design/REPLIES.md, section 6)."""
 
     def test_there_are_errors_to_check(self):
         sites = error_sites()
@@ -589,7 +531,6 @@ class ErrorLines(unittest.TestCase):
         self.assertEqual([where for where, _, fix in error_sites() if fix is None], [])
 
     def test_every_fix_written_out_in_the_source_ends_its_sentence(self):
-        # Two did not: a bare command line (E_NO_CONCEPT) and the advice of E_BAD_QUIZ.
         open_ended = []
         for where, _, fix in error_sites():
             words = last_words(fix)
@@ -598,8 +539,7 @@ class ErrorLines(unittest.TestCase):
         self.assertEqual(open_ended, [])
 
     def test_the_engine_calls_itself_by_one_name_when_a_record_is_newer(self):
-        # "a newer version of the skill" in the folder and the export, "a newer version of
-        # Etta" in the shared record: one refusal, worded two ways.
+        # The refusal of a newer shared record says "a newer version of Etta".
         two_ways = [os.path.basename(path) for path in engine_files()
                     if re.search(r"newer\s+version\s+of\s+the\s+skill", open(path, encoding="utf-8").read())]
         self.assertEqual(two_ways, [])
@@ -614,8 +554,7 @@ def function_named(tree, name):
 
 
 def function_called(imports, module, call):
-    """(engine module, function name) for a call written in `module` as name(...) or as
-    module.name(...), or None for any other call."""
+    """(engine module, function name) for a call written as name(...) or module.name(...), else None."""
     called = call.func
     if isinstance(called, ast.Name):
         return module, called.id
@@ -626,11 +565,9 @@ def function_called(imports, module, call):
 
 
 def other_ways_to_a_row(modules, imports, module, function, name, readers, record="state"):
-    """Every use a function makes of the learner's record (`record`) through which it could
-    change a row unseen by row_writes, which follows the one name `name`: as text, none
-    when the record is only used as `name = store.row(record, ...)`, as
-    store.set_row(record, ..., name), and as an argument of one of `readers`
-    ((module, function) pairs: GIVEN_THE_RECORD_AND_CHANGE_NO_ROW)."""
+    """Every use of the learner's record (`record`) through which a function could change a row unseen by row_writes,
+    as text. Allowed are `name = store.row(record, ...)`, `store.set_row(record, ..., name)`, and handing the record
+    to one of `readers` ((module, function) pairs)."""
     definition = function_named(modules[module], function)
     parent = {child: node for node in ast.walk(definition) for child in ast.iter_child_nodes(node)}
     found = []
@@ -655,16 +592,12 @@ def other_ways_to_a_row(modules, imports, module, function, name, readers, recor
 
 
 def row_writes(modules, imports, module, function, name, found=None):
-    """The fields a function writes on the row (a dict) it knows as `name`, read from the
-    source and followed into every engine function the row is handed to.
+    """The fields a function writes on the row it knows as `name`, followed into every engine function the row is
+    handed to.
 
-    Returns {"fields": the keys written (row["x"] = ..., del row["x"], row.pop("x"),
-    row.setdefault("x", ...), row.update({"x": ...}) and row.update(x=...), and a value
-    changed where it stands: row["x"]["k"] = ..., row["x"].append(...)),
-    "bulk": (module, function, argument) for each row.update(argument) whose keys the
-    source does not spell out, "unread": every other use of the row that might change
-    it and that this check cannot follow, as text}. Reading the row is no use of that
-    kind: row["x"], a method of ROW_METHODS_THAT_ONLY_READ, a comparison. A value of the
+    Returns {"fields": the keys written, row["x"].append(...) included,
+    "bulk": (module, function, argument) for each row.update(argument) whose keys the source does not spell out,
+    "unread": as text, every other use that might change the row and that this check cannot follow}. A value of the
     row handed to a function (helper(row["x"])) is not followed."""
     found = {"fields": set(), "bulk": set(), "unread": [], "seen": set()} if found is None else found
     if (module, function, name) in found["seen"]:
@@ -685,8 +618,7 @@ def row_writes(modules, imports, module, function, name, found=None):
         found["unread"].append("%s.%s line %d: %s" % (module, function, node.lineno, what))
 
     def changed_in_place(value):
-        """Is this value of the row changed where it stands, however deep in it:
-        row["x"]["k"] = ..., del row["x"][0], row["x"]["k"].append(...)?"""
+        """Is this value of the row changed where it stands, however deep in it: row["x"]["k"].append(...)?"""
         over = parent[value]
         while isinstance(over, ast.Subscript) and over.value is value and isinstance(over.ctx, ast.Load):
             value, over = over, parent[over]
@@ -696,7 +628,7 @@ def row_writes(modules, imports, module, function, name, found=None):
             and isinstance(parent[over], ast.Call) and parent[over].func is over
 
     def handed_on(call, parameter):
-        """The row is an argument of this call: follow it into the function called."""
+        """Follow the row into the function called."""
         called = function_called(imports, module, call)
         if called is None:
             return unread(call, "the row is handed to a call that is not a function of the engine")
@@ -764,9 +696,6 @@ def row_writes(modules, imports, module, function, name, found=None):
 
 
 class DescriptionsPointAtWhatIsThere(unittest.TestCase):
-    """C434: a description that sends its reader to a function by name is only of use while
-    the function is there. quizflow._save_files sent the reader to `_owed_files`, which no
-    module has."""
 
     NAME = re.compile(r"(?<![\w.\"'/\-{<])_[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b(?!\.)")
 
@@ -806,12 +735,7 @@ class DescriptionsPointAtWhatIsThere(unittest.TestCase):
 
 
 class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
-    """C381: each daily rule keeps a small memory of its own on a concept's row, and a
-    correction puts them back from two lists (quizflow.SCHEDULE_FIELDS and TRACKING_FIELDS).
-    The lists are not kept by hand: both are read from the one table of a row's fields,
-    shape.ROW, by the mark each field carries (shape.SCHEDULE, shape.TRACKING), so a field
-    gets on one by being marked there. A field that is written and carries neither mark is
-    caught here."""
+    """A field that a quiz writes on a row must be put back by a correction or be listed above with its own rule."""
 
     @classmethod
     def setUpClass(cls):
@@ -831,10 +755,8 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
         return found
 
     def schedule_fields(self):
-        """The fields quizflow._schedule_update hands back for _update_concept to put on the
-        row in one piece (row.update(fields)), which the source does not spell out: both
-        schedule rules, asked about a new row and a held one, a pass and a miss, mastery
-        under the gate and over it."""
+        """The fields quizflow._schedule_update hands back for row.update(fields), which the source does not spell out,
+        found by trying both schedule rules on a new row and a held one."""
         day = datetime.date(2027, 1, 4)
         new = store.row({}, "alg_001")
         held = dict(new, attempts=3, streak=2, interval=10, due="2027-01-10", last_attempt="2026-12-31",
@@ -963,8 +885,6 @@ class ACorrectionAccountsForWhatAQuizWrites(unittest.TestCase):
                          "what a test-out that was only sat writes on the row, and "
                          "LEFT_BY_A_TEST_OUT_THAT_WAS_SAT, must name the same fields: a correction takes "
                          "back the mistakes (quizflow._restore_mistakes)")
-        # C413: and the sitting itself, when the correction leaves the test-out too short to
-        # count, by the fields _note_testout_sat writes and no fewer.
         self.assertEqual(sorted(also["fields"] ^ set(quizflow.TESTOUT_SAT_FIELDS)), [],
                          "quizflow.TESTOUT_SAT_FIELDS must name what _note_testout_sat writes on the "
                          "row: _restore_testout_sat puts those fields back")
@@ -985,9 +905,6 @@ class TestsFindTheSkillOneWay(unittest.TestCase):
         self.assertEqual([name for name in names if name not in through], [])
 
     def test_no_test_file_carries_on_when_the_engine_cannot_be_imported(self):
-        # C387: guards left from the time the engine was being written turned tests into skips
-        # when gamify.py or store.py could not be imported. An engine module that cannot be
-        # imported has to fail the tests that need it.
         here = os.path.dirname(os.path.abspath(__file__))
         guarded = []
         for name in sorted(os.listdir(here)):
@@ -1084,7 +1001,6 @@ class SkillFolderIsReadOnly(unittest.TestCase):
 
 
 class EngineNotesMatchTheConstants(unittest.TestCase):
-    """references/engine.md explains the engine's numbers; constants.py is their single source."""
 
     @staticmethod
     def constant_values():
@@ -1121,8 +1037,7 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
         self.assertEqual(wrong, [], "numbers in engine.md that constants.py does not hold")
 
     def test_the_teaching_numbers_kept_beside_their_code_are_the_constants(self):
-        # C349: a number that decides what is taught or asked is defined once, in constants.py;
-        # the module that uses it keeps its old name for the same object.
+        # Each module keeps its own name for the same object.
         from ettalib import brief, mastery, quizflow, session, store
         for module, names in ((brief, ("QUIZ_MIX", "WARM_START_TESTOUT_SHARE", "HARD_EASE",
                                        "RECENT_TRANSFER_QUIZZES")),
@@ -1135,7 +1050,6 @@ class EngineNotesMatchTheConstants(unittest.TestCase):
                 self.assertIs(getattr(module, name), getattr(C, name), name)
 
     def test_the_freshness_window_in_quizzes_md_is_the_constant(self):
-        # C349: "its last six quizzes" in the instructions is QUIZ_IDS_KEPT.
         from ettalib import session
         path = os.path.join(_paths.SKILL_DIR, "references", "quizzes.md")
         with open(path, encoding="utf-8") as handle:

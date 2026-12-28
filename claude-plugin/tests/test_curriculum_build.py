@@ -1,8 +1,4 @@
-"""Tests for tools/build_curriculum.py and the data it ships: the conversion and its
-failures on a synthetic source, the placement table rules (closure, capstones,
-"except") on a small graph, and the shipped data (a fresh build gives the same
-bytes, every id ever shipped is still there with its subject, every placement
-outcome is closed under prerequisites)."""
+"""tools/build_curriculum.py on a synthetic source, the placement table's rules, and the shipped data."""
 
 import contextlib
 import copy
@@ -46,8 +42,6 @@ def placement_table(table):
 
 
 def concept(cid, title, prerequisites=(), kind=None):
-    # C315: the build now holds a concept to the authoring conventions, so a concept made
-    # here has three objectives and three named mistakes (it had one of each).
     record = {"id": cid, "title": title, "prerequisites": list(prerequisites),
               "learning_objectives": [verb + " " + title for verb in ("Explain", "Apply", "Check")],
               "error_patterns": [slip + "_" + cid for slip in ("mixes_up", "forgets", "misreads")],
@@ -57,7 +51,6 @@ def concept(cid, title, prerequisites=(), kind=None):
     return record
 
 
-# A placement table that fits the synthetic source below (one probe per subject).
 SYNTHETIC_PLACEMENT = {"ladder": [{"probe": "d00_001", "seed_modules": ["d00_m01"]}],
                        "side": [{"probe": "d0%d_001" % n, "min_rung": 1} for n in range(1, 6)]}
 
@@ -79,9 +72,7 @@ class TempDirCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     def source_dir(self, change=None):
-        """A 12-subject source in the plugin's format: one chain of concepts, each
-        subject building on the one before; algebra ends with a capstone module and
-        trigonometry has a bridge. Source-only fields ("notes") must not reach the data."""
+        """A 12-subject source, each subject building on the one before, with "notes" that must not reach the data."""
         src = tempfile.mkdtemp(prefix="src-", dir=self.tmp)
         previous = None
         for n, name in enumerate(constants.DOMAIN_ORDER):
@@ -178,9 +169,6 @@ class Build(TempDirCase):
         self.assertEqual(all_files(first), all_files(second))
 
     def test_fields_the_format_does_not_carry_are_left_out_and_noted(self):
-        # C315: this test's source once carried a second such field, "extra", which was left
-        # out and noted like "notes". Only the declared source-only names are left out now;
-        # any other unknown name stops the build (BuildFailures, a misspelled field name).
         notes = []
         self.build(self.source_dir(), notes=notes)
         text = json.dumps(all_files(os.path.join(self.tmp, "data"))
@@ -272,11 +260,7 @@ class BuildFailures(TempDirCase):
                 data["modules"][0]["concepts"][0]["prerequisites"].append("d00_002")
         self.assert_build_fails(change, "d01_001: prerequisite d00_002 is a capstone")
 
-    # C315: the build accepted a concept with a misspelled optional field, one meaningless
-    # objective, repeated entries or a title another concept of the subject already has.
-
     def test_a_misspelled_field_name(self):
-        # "kynd" was left out with a note nobody saw, and the capstone became an ordinary concept
         def change(name, data):
             if name == "algebra":
                 capstone = data["modules"][1]["concepts"][0]
@@ -341,10 +325,9 @@ class BuildFailures(TempDirCase):
         self.build(self.source_dir(change))
 
     def test_a_subject_whose_concepts_build_on_a_subject_it_does_not_list(self):
-        # The subject map, outline and "needs another subject first" read the declared list.
         def change(name, data):
             if name == "precalculus":
-                data["prerequisites"] = []          # but its concept builds on trigonometry
+                data["prerequisites"] = []
         self.assert_build_fails(change, 'precalculus: its concepts build on trigonometry, which its '
                                         '"prerequisites" (none) do not reach')
 
@@ -385,7 +368,6 @@ class BuildFailures(TempDirCase):
         self.assertEqual(code, 0)
         self.assertIn("14 concepts (1 bridges, 1 capstones), 12 projects, 12 domains",
                       report.getvalue())
-        # C315: "extra" is no longer left out with a note; "notes" is the declared name
         self.assertIn("note: the format does not carry field 'notes'", report.getvalue())
 
 
@@ -395,7 +377,7 @@ def placement_files():
     """A small graph; "a -> b" means b rests on a, and brackets list other prerequisites.
        algebra   alg_m01: alg_001 -> alg_002
                  alg_m02: alg_003 (alg_002) -> alg_004
-                 alg_m03: alg_005 (alg_004), alg_006 (alg_001, added later), alg_010 (alg_006)
+                 alg_m03: alg_005 (alg_004), alg_006 (alg_001), alg_010 (alg_006)
                  alg_m04: alg_007 (alg_005) -> alg_008
                  alg_m05: alg_009 capstone (alg_008, alg_006)
        trig      trig_m01: trig_001 (alg_003) -> trig_002
@@ -638,18 +620,13 @@ class ShippedData(TempDirCase):
         for pid, subject in legacy["projects"].items():
             self.assertIn(pid, projects, "project %s was shipped before and is missing" % pid)
             self.assertEqual(projects[pid]["d"], subject, pid)
-        # C310: the list must hold every id of the curriculum, or an id added after the list
-        # was made could be renamed or removed with no test failing.
+        # An id missing from the list could be renamed or removed with no test failing.
         advice = ("a new id: add it to tests/fixtures/legacy_ids.json in the same change; "
                   "never remove or edit a line that is already there")
         self.assertEqual(sorted(set(self.cur.ids()) - set(legacy["concepts"])), [], advice)
         self.assertEqual(sorted(set(projects) - set(legacy["projects"])), [], advice)
 
     def test_the_curriculum_version_goes_up_when_the_course_changes(self):
-        # C314: the course was revised twice after it was first published (33 concepts
-        # reworded, four with a new prerequisite) and the version stayed at 4, so no record
-        # ever got its "the course changed" line. The hash of each version's course is kept
-        # in a fixture, and a change under a version that is already listed fails here.
         with open(_paths.CURRICULUM_RELEASE, encoding="utf-8") as handle:
             versions = json.load(handle)["versions"]
         current = constants.CURRICULUM_VERSION
@@ -671,8 +648,7 @@ class ShippedData(TempDirCase):
                          "version is raised only when the course changes")
 
     def test_the_course_hash_is_of_the_subject_files_and_the_placement_table(self):
-        # index.json carries the version number and is worked out from the subject files, so
-        # the hash must not move with it; it must move with any subject file and the table.
+        # index.json is worked out from the subject files and carries the version, so the hash leaves it out.
         out = os.path.join(self.tmp, "data", "curriculum")
         shutil.copytree(SHIPPED_CURRICULUM, out)
         shutil.copy(os.path.join(_paths.DATA_DIR, "placement.json"), os.path.join(self.tmp, "data"))
@@ -708,7 +684,6 @@ class ShippedData(TempDirCase):
                     order = constants.DOMAIN_ORDER
                     if order.index(other) < order.index(name):     # a later subject cannot be listed
                         self.assertIn(other, reach, "%s builds on %s (%s)" % (cid, pre, other))
-        # Links to a later subject are deliberate and named in the build's notes.
         for note in TOOL.subject_notes(self.index):
             self.assertIn("a later subject", note)
 
@@ -723,8 +698,7 @@ class ShippedData(TempDirCase):
         self.assertIn("alg_m12", side["precalc_001"]["seed_modules"])
 
     def seeds(self, rung, sides):
-        """What placement seeds for a learner who passed `rung` ladder steps and
-        the side probes in `sides`, worked out here from the curriculum API."""
+        """What placement seeds for a learner who passed `rung` ladder steps and the side probes in `sides`."""
         def own(step):
             found = set()
             for module_id in step.get("seed_modules") or []:
@@ -756,8 +730,7 @@ class ShippedData(TempDirCase):
                                           % (rung, [s["probe"] for s in sides], cid, pre))
 
     def test_except_lists_hold_only_concepts_nothing_placed_depends_on(self):
-        # Where a step applies (its rung, or its min_rung for a side probe), an excepted
-        # concept is not placed and nothing placed rests on it; a later step may place it.
+        # A later step may still place an excepted concept, so each step is checked where it starts to apply.
         ladder = self.placement["ladder"]
         applies = [(n, [], step) for n, step in enumerate(ladder, 1)]
         applies += [(step["min_rung"], [step], step) for step in self.placement["side"]]
@@ -770,9 +743,7 @@ class ShippedData(TempDirCase):
                     self.assertNotIn(dependent, seeded, "%s needs excepted %s" % (dependent, cid))
 
     def test_the_probes_are_the_ones_part_one_asked(self):
-        # Their ids never change meaning (fixtures/legacy_ids.json), so the placement quiz
-        # still tests what it did: linear equations, systems, rational equations, quadratics,
-        # then piecewise functions and special angles on the side.
+        # Linear equations, systems, rational equations and quadratics, then piecewise functions and special angles.
         ladder = [step["probe"] for step in self.placement["ladder"]]
         side = [step["probe"] for step in self.placement["side"]]
         self.assertEqual((ladder, side), (["alg_010", "alg_025", "alg_042", "alg_051"],

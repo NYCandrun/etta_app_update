@@ -1,48 +1,11 @@
 """Records written by a published version of Etta, and what the present engine does with them.
 
-Each published version that changed what the engine writes has a pair here: a learner's
-folder exactly as that version's engine wrote it over a week and a half of study
-(fixtures/record_<version>.json; its "about" says what the learner did and how the pair was
-made), and the export that folder's last command wrote (fixtures/record_<version>_export.zip).
-The other tests build their records with the present engine, so they cannot notice what a
-change does to a record an earlier one wrote. These do.
+Each version here has a pair: a learner's folder as its engine wrote it (fixtures/record_<version>.json; its "about"
+says what the learner did) and that folder's export (fixtures/record_<version>_export.zip). 1.14.0 wrote data format 1,
+which the engine refuses. 1.15.0 wrote format 2, which it reads.
 
-Version 1.14.0 wrote data format 1 (record_1_14). From version 1.15 the engine writes format
-2 and reads nothing older (C375: these tests once opened the folder, went on studying in it
-and imported the export). So what is checked for that pair is the refusal:
-
-  - every command that opens the stored folder is refused with E_OLDER_SCHEMA, whose "say"
-    tells the learner in plain words, and the folder is left exactly as it was, byte for
-    byte and time for time;
-  - nothing can be recorded, imported or started in that folder, and a new record in a new
-    folder works beside it;
-  - the stored export is refused the same way in the dry run of an import and when it is
-    applied, and neither the export nor the new folder is changed.
-
-Version 1.15.0 wrote data format 2 (record_1_15), which the present engine reads, so that
-pair is the record a learner holds today, and what is checked is that it stays theirs
-(C435). Its folder holds every kind of quiz but a milestone, a quiz corrected three ways
-(the key was wrong; a question left out of the count; a label put right), a project reviewed
-twice, and a quiz begun and never handed in:
-
-  - what it holds fits what the present engine declares a record, an event and a quiz to
-    hold (ettalib/shape.py, ettalib/typed.py), and every event carries the origin a replay
-    knows it by;
-  - the folder opens, every command that reads it answers from it and writes nothing,
-    doctor says healthy and a rebuild from the history finds no difference; the record the
-    engine loads is the stored one, section for section and row for row;
-  - only the two progress pages and a new export are written, each by the command that asks
-    for it, and everything else stays as it was, byte for byte and time for time;
-  - the learner goes on: the quiz in progress is finished with the answers the earlier
-    engine saved, a lesson is taught, an earlier quiz is corrected, and the history only
-    grows, each new event numbered and given its origin as the stored ones were;
-  - the stored export passes the dry run of an import and is applied into a new folder,
-    where the record is the stored one row for row and its files byte for byte, the quiz in
-    progress with them, and from where it is exported again, complete;
-  - no test changes either stored file.
-
-Never edit the stored files. When a release changes what the engine writes, add a pair
-made by that release and a test class for it here; the older pair stays.
+Never edit the stored files. When a release changes what the engine writes, add a pair made by that release and a test
+class for it; the older pair stays.
 """
 
 import json
@@ -105,7 +68,7 @@ class StoredCase(unittest.TestCase):
         return path
 
     def call(self, *args, home=None, code=0):
-        """One command, a minute after the last, through the function the script's main calls."""
+        """Run one command, a minute after the last one. Returns its reply."""
         self.clock += timedelta(minutes=1)
         argv = ([] if home is False else ["--home", home or self.home]) \
             + ["--now", self.clock.strftime("%Y-%m-%dT%H:%M:%SZ")] + [str(arg) for arg in args]
@@ -118,7 +81,7 @@ class StoredCase(unittest.TestCase):
             return handle.read()
 
     def folder_files(self, home=None):
-        """{relative path: (bytes, modification time)} of every file in the folder."""
+        """{relative path: (bytes, modification time)}"""
         files = {}
         home = home or self.home
         for folder, _dirs, names in os.walk(home):
@@ -146,8 +109,7 @@ class AFolderWrittenByVersion114(StoredCase):
         self.assertFalse([name for name in self.fixture["files"] if name.startswith("exports/")])
 
     def refused(self, *args, home=None):
-        """One command refused because the record is in a data format this engine does not
-        read. Returns the reply."""
+        """Run a command that must be refused with E_OLDER_SCHEMA. Returns the reply."""
         reply = self.call(*args, home=home, code=2)
         self.assertEqual(list(reply), ["ok", "code", "message", "fix", "say"], reply)
         self.assertEqual(reply["code"], "E_OLDER_SCHEMA", reply)
@@ -159,8 +121,6 @@ class AFolderWrittenByVersion114(StoredCase):
         return reply
 
     def test_the_folder_is_refused_and_left_as_it_is(self):
-        # C375: this test once required the folder to open, healthy, and to read back the
-        # same. A record of data format 1 is now refused whole, with one plain message.
         self.assertEqual(json.loads(self.fixture["files"]["state.json"])["schema_version"], 1)
         before = self.folder_files()
         opened = self.refused("open", "--root", self.root, home=False)
@@ -179,8 +139,6 @@ class AFolderWrittenByVersion114(StoredCase):
         self.assertEqual(self.folder_files(), before, "a refusal changed the folder")
 
     def test_nothing_is_recorded_in_it_and_a_new_record_starts_beside_it(self):
-        # C375: this test once had the learner go on in the folder (a correction, a lesson, a
-        # quiz, an export). None of that is taken now, and none of it leaves a trace.
         before = self.folder_files()
         concept = self.fixture["lessons"][-1]
         wrong = self.fixture["last_quiz_wrong"]
@@ -194,13 +152,11 @@ class AFolderWrittenByVersion114(StoredCase):
                 ("quiz", "amend", self.fixture["last_quiz"],
                  "--file", self.write({wrong: {"verdict": "correct", "basis": "key_error"}})),
                 ("import", EXPORT), ("import", EXPORT, "--apply"),
-                # Commands that never load the state are refused too: nothing is read from
-                # the folder in part, and no file is written into it.
+                # Commands that never load the state are refused too.
                 ("chart", "--file", self.write({"type": "function", "expr": "x^2", "x": [-2, 2]}), "--name", "later"),
                 ("init",), ("sync", "status")):
             self.refused(*command)
         self.assertEqual(self.folder_files(), before, "a refused command changed the folder")
-        # The way on: a new record in a new folder, beside the one that is kept.
         fresh = os.path.join(self.root, "Etta 2")
         self.call("init", "--goal-minutes", 15, home=fresh)
         self.assertEqual(self.call("status", home=fresh)["gamification"]["xp"], 0)
@@ -209,7 +165,6 @@ class AFolderWrittenByVersion114(StoredCase):
         first = next(item["id"] for item in self.call("session", home=fresh)["queue"])
         self.call("lesson", "start", first, home=fresh)
         self.call("lesson", "done", first, home=fresh)
-        # C325: the warning this quiz draws is accepted.
         self.call("quiz", "new", "--accept-warnings", first, "--kind", "standard", "--file", self.write(quiz),
                   home=fresh)
         self.call("quiz", "submit", "--file", self.write(answers_for(quiz)), home=fresh)
@@ -220,7 +175,6 @@ class AFolderWrittenByVersion114(StoredCase):
         self.assertEqual(self.folder_files(), before)
 
     def test_the_stored_export_is_refused_in_the_dry_run(self):
-        # C375: this test once imported the export into a new folder, row for row.
         with open(EXPORT, "rb") as handle:
             export_before = (handle.read(), os.stat(EXPORT).st_mtime_ns)
         laptop = os.path.join(self.tmp, "laptop", "Etta")
@@ -234,16 +188,13 @@ class AFolderWrittenByVersion114(StoredCase):
         self.assertEqual(self.folder_files(laptop), before, "a refused import changed the new folder")
         with open(EXPORT, "rb") as handle:
             self.assertEqual((handle.read(), os.stat(EXPORT).st_mtime_ns), export_before)
-        # The new folder is still new, and still the learner's to use.
         status = self.call("status", home=laptop)
         self.assertEqual(status["gamification"]["xp"], 0)
         self.assertIs(self.call("doctor", home=laptop)["healthy"], True)
 
 
 class AFolderWrittenByVersion115(StoredCase):
-    """C435: the pair version 1.15.0 wrote, in data format 2, which the present engine reads.
-    A test here that fails says that a change took something from a record learners hold,
-    or that the engine's own account of what a record holds leaves something of it out."""
+    """A failure here means a change took something from a record learners hold, or left part of it undeclared."""
 
     folder = FOLDER_115
 
@@ -252,7 +203,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.kept = self.stored_files()
 
     def tearDown(self):
-        # Whatever a test did, the two stored files end as they began.
         self.assertEqual(self.stored_files(), self.kept, "a test changed a stored file")
 
     @staticmethod
@@ -270,7 +220,6 @@ class AFolderWrittenByVersion115(StoredCase):
         return json.loads(self.fixture["files"]["state.json"])
 
     def stored_events(self):
-        """The events of the stored history, oldest first."""
         files = self.fixture["files"]
         return [json.loads(line) for name in sorted(files) if name.startswith("history/")
                 for line in files[name].splitlines()]
@@ -280,20 +229,16 @@ class AFolderWrittenByVersion115(StoredCase):
 
     @staticmethod
     def quiz_file(quiz_id):
-        """The record file of a quiz: its id holds the day it was written."""
         return "quizzes/%s-%s/%s.json" % (quiz_id[2:6], quiz_id[6:8], quiz_id)
 
     def rest_of_the_record(self):
-        """{relative path: text} of the stored files that are the record itself, apart from
-        the state: the history, the quizzes with their figures, the quiz in progress, the
-        lesson pages, the charts and the projects. Not among them are the state and its
-        safety copies, which every save writes again, and the two progress pages, which are
-        made from the record."""
+        """{relative path: text} of the stored files, without those a save writes again: the state, its safety copies
+        and the progress pages."""
         return {name: text for name, text in self.fixture["files"].items()
                 if name.split("/")[0] in ("history", "quizzes", "pending", "lessons", "charts", "projects")}
 
     def words(self, text):
-        """A file of the learner's or the tutor's own words: plain text, not JSON."""
+        """Write a plain text file, not JSON. Returns its path."""
         self.files += 1
         path = os.path.join(self.tmp, "f%03d.md" % self.files)
         with open(path, "w", encoding="utf-8", newline="") as handle:
@@ -303,11 +248,9 @@ class AFolderWrittenByVersion115(StoredCase):
     # --- what a folder holds now ---
 
     def loaded(self, home=None):
-        """The record as the present engine loads it, without its working keys."""
         return {key: value for key, value in store.load(home or self.home).items() if not key.startswith("_")}
 
     def events(self, home=None):
-        """The events of a folder's history as it is now, oldest first."""
         out = []
         for folder, _dirs, names in sorted(os.walk(os.path.join(home or self.home, "history"))):
             for name in sorted(names):
@@ -316,9 +259,7 @@ class AFolderWrittenByVersion115(StoredCase):
         return out
 
     def assertSameRecord(self, loaded, apart_from=()):
-        """`loaded` is the stored state, section by section and row by row. The checksum is
-        the snapshot's own, not part of what is loaded; `apart_from` names the sections a
-        command was meant to change."""
+        """`loaded` is the stored state, row by row. `apart_from` names the sections a command was meant to change."""
         state = self.stored_state()
         self.assertEqual(sorted(set(loaded) | {"checksum"}), sorted(set(state) | set(apart_from)))
         for section in sorted(set(state) - {"checksum", "concepts"} - set(apart_from)):
@@ -328,8 +269,8 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(loaded["concepts"][cid], row, cid)
 
     def assertCourseChange(self, event):
-        """`event` is the line the first save under a newer course adds to the history, and nothing
-        else: the stored folder was last saved with course 5, which is no longer the newest."""
+        """`event` is the one line the first save under a newer course adds: the stored folder was last saved with
+        course 5."""
         state = self.stored_state()
         self.assertEqual((event["type"], event["seq"]), ("curriculum_upgrade", state["seq"] + 1))
         self.assertEqual({key: event["payload"][key] for key in ("from", "to", "concepts_kept")},
@@ -337,8 +278,8 @@ class AFolderWrittenByVersion115(StoredCase):
                           "to": {"id": constants.CURRICULUM_ID, "version": constants.CURRICULUM_VERSION}})
 
     def finish_the_quiz_in_progress(self, home=None):
-        """Answer what the earlier engine left unanswered, hand the quiz in and record it.
-        The answers it saved are not sent again. Returns the reply of quiz record."""
+        """Answer what was left unanswered, hand the quiz in and record it. The answers already saved are not sent
+        again. Returns the reply of quiz record."""
         fixture = self.fixture
         status = self.call("quiz", "status", home=home)
         self.assertIs(status["pending"], True)
@@ -346,8 +287,7 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(status["phase"], "awaiting_answers")
         self.assertEqual(status["answered"], fixture["pending_saved"])
         self.assertEqual(len(status["questions"]), 10)
-        # The quiz is standard_quiz's ten questions, so its builders write the answers and
-        # the judgment the written answer needs.
+        # The quiz is standard_quiz's ten questions, so its helpers write the answers and the judgment.
         quiz = standard_quiz("Q4")
         answers = answers_for(quiz)["answers"]
         self.assertEqual(sorted(answers), sorted(question["id"] for question in status["questions"]))
@@ -386,7 +326,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(json.loads(files["etta.json"])["schema_version"], 2)
         self.assertLessEqual(constants.SCHEMA_OLDEST_READ, 2, "the present engine reads data format 2")
         self.assertFalse([name for name in files if name.startswith("exports/")])
-        # The commands: one a minute, from the first look for a folder to the export.
         commands = fixture["commands"]
         self.assertEqual(commands[0]["args"][:2], ["open", "--root"])
         self.assertEqual(commands[1]["args"][0], "init")
@@ -396,7 +335,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(times, sorted(set(times)))
         self.assertEqual([command["args"][2] for command in commands if command["args"][:2] == ["quiz", "amend"]],
                          [fixture["amended_quiz"], fixture["set_aside_quiz"], fixture["amended_quiz"]])
-        # The learner.
         self.assertEqual(state["xp"]["total"], fixture["xp"])
         self.assertEqual(state["settings"]["daily_goal_minutes"], 45)
         self.assertEqual(len(state["learner"]["notes"]), 1)
@@ -409,7 +347,7 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(state["projects"][fixture["project"]]["status"], "passed")
         self.assertEqual(state["projects"][fixture["project"]]["attempts"], 2)
         self.assertEqual(state["onboarding"]["placement"]["correct"], 4)
-        # Every kind of quiz but a milestone, each with its record and its report.
+        # Every kind of quiz but a milestone.
         kinds = {"placement_quiz": "placement", "check_quiz": "check", "first_quiz": "standard",
                  "amended_quiz": "standard", "retry_quiz": "retry", "set_aside_quiz": "standard",
                  "testout_quiz": "testout", "review_quiz": "review", "last_review": "review", "mixed_quiz": "mixed"}
@@ -417,14 +355,13 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(self.stored_record(fixture[name])["kind"], kind, name)
             self.assertIn(self.quiz_file(fixture[name])[:-len("json")] + "md", files)
         self.assertEqual(len([name for name in files if name.startswith("quizzes/")]), 2 * len(kinds))
-        # A written answer scored by a judgment, and answers saved before they were handed in.
         first = self.stored_record(fixture["first_quiz"])
         self.assertEqual(first["log"][0]["judgments"], {"q8": {"score": 1.0}})
         self.assertEqual(first["felt"], "ok")
         events = self.stored_events()
         self.assertEqual([event["payload"]["quiz_id"] for event in events if event["type"] == "quiz_save"],
                          [fixture["first_quiz"], fixture["amended_quiz"], fixture["pending_quiz"]])
-        # The quiz corrected for a wrong key, and later given a truer label.
+        # Corrected for a wrong key, and later relabeled.
         amended = self.stored_record(fixture["amended_quiz"])
         self.assertEqual(amended["amended"]["q3"]["basis"], "key_error")
         self.assertEqual(amended["amended"]["q3"]["was"], {"score": 0.0, "verdict": "incorrect"})
@@ -433,23 +370,20 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(amended["score"]["partial_credit"], [{"counted": "wrong", "question": 8, "score": 0.5}])
         self.assertEqual(amended["answers"]["q7"], "", "one question was left blank")
         self.assertIn(amended["questions"][1]["figure"]["path"], files)
-        # The quiz with a question left out of the count: it counts neither for nor against.
+        # One question left out of the count.
         set_aside = self.stored_record(fixture["set_aside_quiz"])
         self.assertEqual(set_aside["amended"]["q2"]["basis"], "invalid")
         self.assertEqual(set_aside["results"][1]["set_aside"], "invalid")
         self.assertEqual(set_aside["score"], {"correct": 9, "percent": 100, "total": 9})
-        # The quiz discarded before any answer left an event and no record.
         self.assertEqual([event["payload"]["quiz_id"] for event in events if event["type"] == "quiz_discard"],
                          [fixture["discarded_quiz"]])
         self.assertNotIn(self.quiz_file(fixture["discarded_quiz"]), files)
-        # The test-out placed two concepts, and the mixed sheet covered four.
         self.assertIs(self.stored_record(fixture["testout_quiz"])["passed"], True)
         self.assertEqual(sorted(cid for cid, row in state["concepts"].items()
                                 if row.get("seeded_by") == fixture["testout_quiz"]), ["trig_001", "trig_002"])
         self.assertEqual(self.stored_record(fixture["mixed_quiz"])["concepts"], fixture["mixed_concepts"])
         self.assertEqual(sorted(self.stored_record(fixture["mixed_quiz"])["per_concept"]),
                          sorted(fixture["mixed_concepts"]))
-        # The quiz in progress: sealed, some answers saved, never handed in.
         pending = json.loads(files["pending/quiz.json"])
         self.assertEqual(pending["quiz_id"], fixture["pending_quiz"])
         self.assertEqual(sorted(pending["saved_answers"]), sorted(fixture["pending_saved"]))
@@ -457,7 +391,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertTrue(pending["sealed"])
         self.assertNotIn(self.quiz_file(fixture["pending_quiz"]), files)
         self.assertEqual(state["activity"]["last_event_kind"], "quiz_save")
-        # The other files a folder holds.
         for expected in ("state.json.bak", "dashboard.html", "PROGRESS.md", "charts/two-lines.svg",
                          "backups/state-2027-01-13.json",
                          "projects/%s/BRIEF.md" % fixture["project"],
@@ -483,17 +416,13 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(manifest["exported_at"], fixture["last_command_at"])
         self.assertIs(manifest["complete"], True)
         self.assertEqual([item["path"] for item in manifest["left_out"]], ["backups/"])
-        # Every file of the folder but the daily safety copies, byte for byte: the quiz in
-        # progress and the history among them.
         self.assertEqual(carried, {name: text.encode("utf-8") for name, text in files.items()
                                    if not name.startswith("backups/")})
         self.assertEqual(sorted(item["path"] for item in manifest["files"]), sorted(carried))
         self.assertEqual(json.loads(carried["state.json"].decode("utf-8"))["schema_version"], 2)
 
     def test_every_event_carries_the_origin_a_replay_knows_it_by(self):
-        # What a replay goes by (ARCHITECTURE.md, section 5): every event has an origin, made
-        # from the folder's id, the event's number and its time; and every quiz record keeps
-        # what the tutor sent, in order, so that the quiz can be taken through again.
+        # A replay knows an event by its origin: the folder's id, the event's number and its time.
         state, events = self.stored_state(), self.stored_events()
         self.assertEqual([event["seq"] for event in events], list(range(state["seq"] + 1)))
         self.assertEqual(state["folder"], "f20270104T150200Z")
@@ -501,8 +430,6 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertEqual(event["engine"], "1.15.0", event["seq"])
             self.assertEqual(event["origin"], "%s-%d-%s" % (
                 state["folder"], event["seq"], event["at"].replace("-", "").replace(":", "")))
-            # No event here was itself replayed from another sitting, and the folder was
-            # never linked to a shared record: the "about" says so.
             self.assertNotIn("replayed_from", event["payload"], event["seq"])
             self.assertNotIn("replayed_quiz", event["payload"], event["seq"])
         self.assertEqual(len({event["origin"] for event in events}), len(events))
@@ -525,8 +452,7 @@ class AFolderWrittenByVersion115(StoredCase):
         set_aside = self.stored_record(self.fixture["set_aside_quiz"])["log"]
         self.assertEqual([entry["command"] for entry in set_aside], ["record", "amend"])
         self.assertEqual(set_aside[1]["changes"]["q2"]["basis"], "invalid")
-        # The present engine goes on in the same way: the change of course and then the note take
-        # the next numbers and an origin made from the same folder id.
+        # The change of course takes the first new number, the note the second.
         self.call("note", "--file", self.words("Asked for one more example."))
         newest = self.events()[-1]
         self.assertEqual(newest["type"], "note")
@@ -537,11 +463,7 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(self.events()[:-2], events)
 
     def test_what_the_earlier_engine_wrote_fits_what_the_present_one_declares(self):
-        # The present engine declares what a record holds (ettalib/shape.py: the state and
-        # every event) and what a quiz's files and events hold (ettalib/typed.py). The other
-        # tests hold those tables to what the present engine writes; this holds them to what
-        # the published one wrote, so a field given another kind of value since then, or a
-        # field of a quiz renamed or dropped, fails here.
+        # The other tests hold these tables to what the present engine writes; this holds them to what 1.15.0 wrote.
         self.assertEqual(shape.problems(self.stored_state()), [])
         for event in self.stored_events():
             self.assertEqual(sorted(key for key in event if key != "full"),      # "full": the whole state, at init
@@ -552,12 +474,7 @@ class AFolderWrittenByVersion115(StoredCase):
                          "a quiz file or a quiz event the earlier engine wrote does not fit ettalib/typed.py")
 
     def test_the_stored_state_holds_no_field_that_shape_py_does_not_declare(self):
-        # "What the record holds is declared once" (ARCHITECTURE.md, section 5): every field
-        # of the stored state has its line in ettalib/shape.py. The stored learner has what
-        # the journeys of the other tests never save, a stated preference (`note
-        # --preference` keeps it in learner.preferences), so this is the test that notices
-        # when the table does not name that list. A field the table does not name is kept
-        # but never checked: no save, no import and no doctor looks at the kind of value in it.
+        # A field the table does not name is kept but never checked, so a wrong value in it goes unseen.
         self.assertEqual(shape.undeclared(self.stored_state()), [],
                          "the stored state holds a field that ettalib/shape.py does not declare")
 
@@ -596,7 +513,6 @@ class AFolderWrittenByVersion115(StoredCase):
         pending = self.call("quiz", "status")
         self.assertIs(pending["pending"], True)
         self.assertEqual(pending["saved_answers"], json.loads(fixture["files"]["pending/quiz.json"])["saved_answers"])
-        # The corrections read back as the earlier engine left them.
         review = {item["id"]: item for item in self.call("quiz", "review", fixture["amended_quiz"])["review"]}
         self.assertEqual(review["q3"]["verdict"], "correct")
         self.assertIn("You were right", review["q3"]["feedback"])
@@ -623,18 +539,13 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertIs(rebuilt["identical"], True)
         self.assertEqual((rebuilt["sections_that_differ"], rebuilt["concepts_that_differ"], rebuilt["applied"]),
                          ([], 0, False))
-        # None of those commands wrote, touched or removed a file.
         self.assertEqual(self.folder_files(), before, "a command that only reads changed the folder")
-        # And what the engine loads is the stored record, whole.
         self.assertSameRecord(self.loaded(), apart_from=("curriculum", "seq", "updated_at"))
         self.assertCourseChange(self.events()[-1])
         self.assertEqual(self.events()[:-1], self.stored_events())
         self.assertEqual(self.folder_files(), before)
 
     def test_only_the_progress_pages_and_an_export_are_written_by_the_commands_that_ask_for_them(self):
-        # The files a command may write in a folder it has only opened: `dashboard` writes
-        # the two progress pages again, and `export` adds its file under exports/. Nothing
-        # else is written, and no other file is touched.
         before = self.folder_files()
         pages = self.call("dashboard")
         self.assertEqual(sorted(pages["dirty"]), ["PROGRESS.md", "dashboard.html"])
@@ -656,21 +567,18 @@ class AFolderWrittenByVersion115(StoredCase):
     def test_the_learner_goes_on_where_the_folder_left_off(self):
         fixture, state = self.fixture, self.stored_state()
         history_before = {name: text for name, text in fixture["files"].items() if name.startswith("history/")}
-        # The quiz in progress is finished.
         recorded = self.finish_the_quiz_in_progress()
         concept = fixture["lessons"][-1]
         self.assertEqual(recorded["concept"]["id"], concept)
         self.assertIs(recorded["gate"]["newly"], True)
         earned = sum(grant["amount"] for grant in recorded["xp"])
         self.assertGreater(earned, 0)
-        # A lesson is taught.
         new = next(item["id"] for item in self.call("session")["queue"] if item["kind"] == "new")
         self.assertNotIn(new, state["concepts"])
         self.call("lesson", "start", new)
         taught = self.call("lesson", "done", new, "--notes-file", self.words("# Notes\n\nA first look.\n"))
         earned += sum(grant["amount"] for grant in taught["xp"])
         self.assertTrue(self.read(taught["notes_path"]).endswith("\n---\n\nA first look.\n"))
-        # An earlier quiz is corrected: the last quiz on its concept, one answer marked wrong.
         wrong = fixture["last_review_wrong"]
         before = self.stored_record(fixture["last_review"])
         self.assertEqual(before["results"][int(wrong[1:]) - 1]["verdict"], "incorrect")
@@ -683,7 +591,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(after["amended"][wrong]["basis"], "key_error")
         self.assertEqual([entry["command"] for entry in after["log"]], ["record", "amend"])
         self.assertEqual(after["log"][0], before["log"][0], "what the earlier engine logged is kept as it was")
-        # The record: only the three concepts worked on have changed rows.
         loaded = self.loaded()
         reviewed = after["concept"]
         changed = [cid for cid, row in loaded["concepts"].items() if row != state["concepts"].get(cid)]
@@ -694,8 +601,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(loaded["projects"], state["projects"])
         self.assertEqual(loaded["learner"], state["learner"])
         self.assertEqual(loaded["schema_version"], state["schema_version"])
-        # The history only grew: the stored day files are as they were, and each new event
-        # took the next number and an origin of this folder.
         for name, text in history_before.items():
             self.assertEqual(self.read(name), text, name)
         events = self.events()
@@ -709,7 +614,6 @@ class AFolderWrittenByVersion115(StoredCase):
             self.assertTrue(event["origin"].startswith(state["folder"] + "-%d-" % event["seq"]), event["origin"])
             self.assertEqual(event["engine"], constants.SKILL_VERSION)
         self.assertEqual(loaded["seq"], added[-1]["seq"])
-        # A new export says complete, and the folder is healthy and rebuilds to itself.
         exported = self.call("export")
         self.assertIs(exported["complete"], True)
         self.assertEqual(exported["carried"]["quiz_records"], 11)
@@ -719,8 +623,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertIs(self.call("rebuild")["identical"], True)
 
     def test_the_quiz_in_progress_expires_as_long_after_it_was_written_as_a_new_one(self):
-        # The quiz in progress keeps the time the earlier engine wrote it, and the present
-        # engine counts the hours it allows from then: the saved answers were never graded.
         self.clock += timedelta(hours=constants.PENDING_QUIZ_TTL_HOURS)
         status = self.call("status")
         self.assertIsNone(status["pending_quiz"])
@@ -740,7 +642,6 @@ class AFolderWrittenByVersion115(StoredCase):
         laptop = os.path.join(self.tmp, "laptop", "Etta")
         self.call("init", "--goal-minutes", 15, home=laptop)
         before = self.folder_files(laptop)
-        # The dry run says what would come in, and changes nothing.
         dry = self.call("import", EXPORT_115, home=laptop)
         self.assertIs(dry["applied"], False)
         self.assertIs(dry["can_apply"], True)
@@ -757,9 +658,8 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertIs(applied["applied"], True)
         self.assertEqual(applied["imported"], dry["would_import"])
         self.assertEqual(applied["carried"], dry["carried"])
-        # The record is the stored one: every concept row, the XP, the streak, the projects,
-        # the learner and the settings. The import adds its own line ("imports"), gives the
-        # new folder an id of its own, and is the newest event, after the change of course.
+        # The import adds its own line ("imports"), gives the new folder an id of its own, and is the newest event,
+        # after the change of course.
         loaded = self.loaded(laptop)
         self.assertSameRecord(loaded, apart_from=("activity", "curriculum", "folder", "imports", "seq",
                                                   "updated_at"))
@@ -767,8 +667,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(loaded["seq"], state["seq"] + 2)
         self.assertNotEqual(loaded["folder"], state["folder"])
         self.assertEqual(len(loaded["imports"]), 1)
-        # Its files are the stored ones, byte for byte: the history, the quizzes, the lesson
-        # pages, the charts, the projects, and the quiz in progress.
         for name, text in self.rest_of_the_record().items():
             self.assertEqual(self.read(name, laptop), text, name)
         events = self.events(laptop)
@@ -776,7 +674,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertCourseChange(events[-2])
         self.assertEqual((events[-1]["type"], events[-1]["seq"]), ("import", state["seq"] + 2))
         self.assertTrue(events[-1]["origin"].startswith(loaded["folder"] + "-"))
-        # The quiz in progress came with it, as it stood.
         here, there = self.call("quiz", "status"), self.call("quiz", "status", home=laptop)
         for key in ("pending", "quiz_id", "kind", "concept", "title", "phase", "questions", "answered",
                     "saved_answers"):
@@ -791,7 +688,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(review["q3"]["verdict"], "correct")
         self.assertIs(self.call("doctor", home=laptop)["healthy"], True)
         self.assertIs(self.call("rebuild", home=laptop)["identical"], True)
-        # It is exported again, complete, and the learner finishes the quiz there.
         again = self.call("export", home=laptop)
         self.assertIs(again["complete"], True)
         self.assertEqual({key: again["carried"][key] for key in ("quiz_records", "quiz_reports", "quiz_figures",
@@ -805,8 +701,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.finish_the_quiz_in_progress(home=laptop)
         self.assertIs(self.call("export", home=laptop)["complete"], True)
         self.assertIs(self.call("doctor", home=laptop)["healthy"], True)
-        # The stored export was only read, and the stored folder's copy was not touched by
-        # anything done in the new one.
         with open(EXPORT_115, "rb") as handle:
             self.assertEqual((handle.read(), os.stat(EXPORT_115).st_mtime_ns), export_before)
         self.assertSameRecord(self.loaded())

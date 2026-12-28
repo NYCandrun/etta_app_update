@@ -1,50 +1,15 @@
-"""SPEC-2 2.3: the session rule's five promises, simulated on the real curriculum.
+"""Five promises of the daily plan, simulated on the real curriculum.
 
-For goals of 15, 30, 45 and 60 minutes, studying every day or four days a week,
-two learners do everything in each day's plan for at least MIN_DAYS days
-(SparseWeeks: also once and twice a week, for MIN_DAYS days):
-
-  always right   every answer correct; runs on until the whole curriculum is done
-  80% right      each answer correct with probability 0.8 (a fixed seed per run)
-
-Each quiz is recorded the way quizflow records it: the answers go into the
-window, mastery is recomputed, one SM-2 update, and the quiz is added to
-`recent` (a mixed sheet's share with the "passed" mark quizflow writes on it,
-since a share may pass with one slip). A review in the plan's mixed sheet is
-MIXED_QUESTIONS_PER_CONCEPT plain questions; any other review is a review quiz
-with one transfer question; a new concept is a lesson and then a standard quiz
-with two transfer questions. The learner never takes the monthly milestone
-(the plan prices it, and counts it only when it fits beside everything else, so
-not taking it leaves every plan's queue as it is).
-
-The promises, checked at every sitting:
-  (a) no due review waits more than two sittings (three for the 80% learner):
-      a review is counted from the first sitting at which it is due, so a
-      wait of 1 means it was served at that sitting
+An always-right learner and one right 80% of the time do everything in each day's plan, at several goals and weeks.
+PlacedLearner and ForgettingLearners add two more kinds of learner. The monthly milestone is never taken, which leaves
+every plan's queue as it is. At every sitting:
+  (a) no due review waits more than WAIT_LIMIT sittings (1: served at the first sitting at which it is due)
   (b) a sitting with anything due serves at least one review
   (c) the always-right learner finishes the whole curriculum
   (d) estimated minutes never exceed goal + NEW_MINUTES
   (e) nothing the learner has started ever shows as locked
 
-Only properties are asserted: the curriculum's size and content may change.
-
-The same runs check session.SIMULATED_PACE, the figures pace() quotes to the learner
-(years the always-right learner needs for the whole course, concepts the 80% learner
-completes in MIN_DAYS days): each must stay within PACE_TOLERANCE of a fresh run, so the
-figures cannot drift when the plan's rules change.
-
-Two more kinds of learner, added with the audit of 1.14:
-
-  placed (PlacedLearner, C345): the same two learners after a passed test-out on the algebra
-      capstone, which places all of algebra. Only a learner with placed concepts ever needs a
-      check, so only these runs reach the plan's rules about checks (the check before a new
-      concept, the check that comes alone, the next candidate that takes the free slot, the
-      reviews that fill the goal when the new concept waits). The promises are checked for
-      them too, and PLACED_LESSONS pins how many lessons each takes in MIN_DAYS days.
-  forgetting (ForgettingLearners, C353): the two learners above answer as well after a month
-      as after a day. A forgetting learner's chance of a right answer falls with the time
-      since the concept was last quizzed (`chance`; the model and its three numbers are
-      ASSUMED, not measured on real learners).
+The same runs check session.SIMULATED_PACE, the figures pace() quotes to the learner.
 """
 
 import collections
@@ -78,8 +43,7 @@ CHECK_QUIZ = (C.QUIZ_KINDS["check"][0], C.CHECK_TRANSFER_MAX)
 TESTOUT_QUIZ = (C.QUIZ_KINDS["testout"][0], 2)
 PLACED_SUBJECT = "algebra"            # the placed learner passed a test-out on this subject's capstone
 
-# A learner who forgets. ASSUMED, not measured: what is known fades by the same share over
-# each scheduled interval, down to the chance of a right answer on something wholly forgotten.
+# A learner who forgets. The model and its numbers are assumed, not measured.
 #   chance = FORGET_FLOOR + (fresh - FORGET_FLOOR) * FORGET_HOLD ** (days since the last quiz / interval)
 Forgetting = collections.namedtuple("Forgetting", "fresh")     # fresh: the chance on the day of a quiz
 FORGET_FLOOR = 0.3                    # the chance of a right answer on something wholly forgotten
@@ -110,8 +74,7 @@ def answers(rng, p_right, shape):
 
 
 def chance(learner, state, cid, today):
-    """This learner's chance of a right answer on `cid` today: the number itself for a learner
-    who never forgets, and for a Forgetting one the model above."""
+    """The chance of a right answer on `cid` today; `learner` is that chance itself, or a Forgetting."""
     if not isinstance(learner, Forgetting):
         return learner
     row = state["concepts"].get(cid) or {}
@@ -123,8 +86,7 @@ def chance(learner, state, cid, today):
 
 
 def place(state, cur, rng):
-    """The placed learner's start: a passed test-out on PLACED_SUBJECT's capstone, which places
-    every concept of the subject (placement.credit_subject), recorded on the first day."""
+    """Start with a passed test-out on PLACED_SUBJECT's capstone, which places every concept of the subject."""
     capstone = [cid for cid in cur.ids()
                 if cur.domain(cid) == PLACED_SUBJECT and cur.kind(cid) == "capstone"][0]
     placement.credit_subject(state, cur, capstone, START)
@@ -160,8 +122,7 @@ def started(state):
 
 
 def run(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
-    """simulate(), remembered for the whole module: the promise tests and the pace table
-    read the same runs, so each schedule is simulated once."""
+    """simulate(), with each schedule run once for the whole module."""
     key = (goal, tuple(weekdays), p_right, seed, max_days, placed)
     if key not in _RUNS:
         _RUNS[key] = simulate(cur, goal, weekdays, p_right, seed, max_days, placed)
@@ -169,8 +130,7 @@ def run(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
 
 
 def simulate(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
-    """One learner, day by day. `p_right` is the chance of a right answer, or a Forgetting
-    learner; `placed` starts the learner with a whole subject placed (see `place`)."""
+    """One learner, day by day. `p_right` is the chance of a right answer, or a Forgetting."""
     rng = random.Random(seed)
     state = make_state(goal=goal, new_per_session=C.NEW_PER_SESSION_DEFAULT,
                        days_per_week=len(weekdays))
@@ -253,7 +213,6 @@ def simulate(cur, goal, weekdays, p_right, seed, max_days=None, placed=False):
 
 
 class Properties(unittest.TestCase):
-    """One test per learner, goal and week; each simulates one learner end to end."""
 
     def check(self, goal, weekdays, p_right):
         cur = real_curriculum()
@@ -280,8 +239,6 @@ class Properties(unittest.TestCase):
 
 
 class SimulatedPaceTable(unittest.TestCase):
-    """Every figure in session.SIMULATED_PACE is within PACE_TOLERANCE of a fresh run of the
-    same schedule (the runs the promise tests above use)."""
 
     def test_the_table_covers_every_schedule(self):
         self.assertEqual(sorted(session.SIMULATED_PACE), list(GOALS))
@@ -308,11 +265,8 @@ class SimulatedPaceTable(unittest.TestCase):
 
 
 class SparseWeeks(unittest.TestCase):
-    """Once or twice a week (days_per_week 1 and 2, accepted settings): the same promises
-    (a), (b), (d), (e) over MIN_DAYS, and a learner keeping that rhythm is not treated as
-    returning from a break: the always-right learner starts new material at least every
-    other sitting, and from 30 minutes up is never in catch-up and starts something new
-    every sitting. (c) is not asserted: the whole curriculum takes years."""
+    """Once or twice a week: the promises except (c), since the whole curriculum would take years, and a learner who
+    keeps that rhythm is not treated as returning from a break."""
 
     def check(self, goal, weekdays, p_right):
         cur = real_curriculum()
@@ -328,8 +282,7 @@ class SparseWeeks(unittest.TestCase):
         self.assertEqual(log["locked"], [], label + ": (e) started concepts shown as locked")
         self.assertEqual(log["bad_count"], [], label + ": plan counts disagree with the due list")
         if p_right >= 1.0:
-            # at 15 minutes two reviews are a real backlog; from 30 minutes up, a week's
-            # reviews never are for this learner
+            # Two reviews are a backlog at 15 minutes; a week's reviews never are from 30 minutes up.
             self.assertGreaterEqual(log["new"], log["sittings"] // 2, label + ": too little new material")
             if goal >= 30:
                 self.assertEqual(log["catch_up"], 0, label + ": catch-up while keeping the chosen rhythm")
@@ -339,31 +292,23 @@ class SparseWeeks(unittest.TestCase):
         return log
 
 
-# Lessons the placed learner takes in MIN_DAYS days, by goal and week: (always right, 80% right),
-# from this file's own runs. A change to a rule of the plan that moves one of them by more than
-# PACE_TOLERANCE fails PlacedLearner, as SIMULATED_PACE does for the learner who starts from nothing.
+# Lessons the placed learner takes in MIN_DAYS days, by goal and week: (always right, 80% right).
+# From this file's own runs; each must stay within PACE_TOLERANCE.
 PLACED_LESSONS = {
     15: {"every_day": (163, 82), "four_days": (93, 46)},
     30: {"every_day": (282, 143), "four_days": (155, 75)},
     45: {"every_day": (302, 217), "four_days": (183, 118)},
     60: {"every_day": (471, 241), "four_days": (251, 141)},
 }
-# What the plan's rules about checks leave in a plan, and the rules a struggling learner meets:
-# each must show in at least one of the placed learner's runs (the keys are simulate's counts).
+# Counts in simulate's log that must be above zero in at least one of the placed learner's runs.
 RULES_REACHED = ("checks", "checks_alone", "stand_ins", "reviews_fill", "consolidate", "weekly_new",
                  "catch_up")
 
 
 class PlacedLearner(unittest.TestCase):
-    """C345: the same promises for a learner who starts with a subject placed, the only kind of
-    learner the plan's rules about checks apply to, and the lessons such a learner takes.
+    """Only a learner with placed concepts ever gets a check.
 
-    Promise (d) is checked as far as it holds. These runs found that it does not always hold:
-    a plan that holds a check can be longer than goal + NEW_MINUTES (docs/design/PLAN.md,
-    "Where the rules contradict each other"; tests/test_engine_session.py pins the smallest
-    case). The owner has not decided which rule gives way, so nothing was changed, and this
-    test holds such a plan to one check's minutes over the limit.
-    """
+    Promise (d) does not always hold for them: a plan with a check may run over by that check's minutes."""
 
     def log(self, goal, week, p_right):
         weekdays = PACE_WEEKS[week]
@@ -400,23 +345,18 @@ class PlacedLearner(unittest.TestCase):
                          "rules of the plan that no placed learner's run reached")
 
     def test_a_learner_with_nothing_placed_never_meets_a_check(self):
-        # Why the placed learner is needed: without one, the rules about checks are never run.
         log = run(real_curriculum(), 30, FOUR_DAYS_A_WEEK, PASSING, 304)
         self.assertEqual((log["checks"], log["checks_alone"], log["stand_ins"], log["reviews_fill"]),
                          (0, 0, 0, 0))
 
 
 class ForgettingLearners(unittest.TestCase):
-    """C353: pace() says that learners who forget between sittings complete fewer concepts, and the
-    scheduling promises hold for them too."""
 
     def logs(self, learner):
         return [run(real_curriculum(), FORGET_GOAL, FORGET_WEEK, learner, seed, max_days=MIN_DAYS)
                 for seed in FORGET_SEEDS]
 
     def test_forgetting_costs_concepts(self):
-        # The model does something: the struggling learner completes fewer concepts than the
-        # learner who is right four times in five and never forgets, in every run.
         never_forgets = run(real_curriculum(), FORGET_GOAL, FORGET_WEEK, PASSING,
                             FORGET_GOAL * 10 + len(FORGET_WEEK))["completed"]
         for log in self.logs(STRUGGLING):

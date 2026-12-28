@@ -1,24 +1,4 @@
-"""The quiz flow after the outside audit: test-out bookkeeping, and taking a pass back.
-
-Each class holds the tests for one finding, and each test fails on the code as it stood
-before the fix:
-
-- A passed test-out on a capstone that is left for later (thermodynamics: it rests on
-  quantum mechanics) keeps the sitting on the capstone's row, so the daily limit and the
-  fresh-questions check see it.
-- A leftover copy of a submitted test-out that is already in the record cannot be recorded
-  a second time, whether it failed or passed on a capstone left for later.
-- Only the newest test-out on a concept can be amended: an older failed one is closed once
-  another has been sat.
-- A single concept's test-out places only prerequisites the learner has not started; a
-  lesson begun stays in progress, in the quiz flow and in the brief alike.
-- A passed test-out that an amendment turns into a fail takes back the concepts it placed,
-  says so, and leaves a quiz record that reads as a failed test-out.
-
-A command that is refused leaves every file as it was (`tree` compares the whole folder).
-The small curriculum of test_quizflow_support is used wherever it can be; only the capstone
-left for later needs the shipped curriculum, which is the one place that has such a capstone.
-"""
+"""Test-out bookkeeping in the quiz flow, and taking a pass back."""
 
 import copy
 import json
@@ -40,7 +20,7 @@ PREREQUISITES = ["alg_001", "alg_002", "alg_003", "alg_005", "alg_006", "alg_007
 
 
 def tree(home):
-    """Every file under the learner's folder with its bytes: what a refused command must not change."""
+    """{path: bytes} of every file under the learner's folder."""
     found = {}
     for folder, _dirs, names in os.walk(home):
         for name in names:
@@ -69,7 +49,6 @@ class AuditCase(QuizCase):
         return quizflow.amend(self.home, self.state, self.cur, quiz_id, changes, now or later(minutes=30))
 
     def sit_testout(self, cid, tag, wrong=(), n=10, now=START):
-        """A test-out of `n` multiple-choice questions, two of them transfer questions."""
         return self.sit(cid=cid, kind="testout", quiz=choice_quiz(tag, n, 2), wrong=wrong, now=now)
 
     def put_leftover_back(self, leftover):
@@ -86,23 +65,21 @@ class AuditCase(QuizCase):
         return error
 
     def assertHealthy(self):
-        """doctor is healthy, and rebuild finds the history and the saved state identical: every
-        change the command made is in the history, none only in the snapshot."""
+        """`doctor` is healthy, and `rebuild` gives the saved state."""
         for command, key in (("doctor", "healthy"), ("rebuild", "identical")):
             code, out = etta.run(["--home", self.home, "--now", replay_support.iso(later(hours=3)), command])
             self.assertEqual(code, 0, out)
             self.assertTrue(out[key], out)
 
     def placed_ids(self):
-        """The ids of the concepts marked as placed."""
         return sorted(cid for cid in self.state.get("concepts") or {} if self.row(cid)["seeded"])
 
 
 # --- a passed test-out on a capstone left for later keeps the sitting ----------------------
 
 class CapstoneLeftForLater(AuditCase):
-    """The shipped curriculum: the thermodynamics capstone rests on quantum mechanics, so a
-    pass on its test-out credits neither it nor the topics that wait with it."""
+    """The shipped curriculum's thermodynamics capstone rests on quantum mechanics, so a pass on its test-out
+    credits neither it nor the topics that wait with it."""
 
     cur = curriculum.default()
 
@@ -121,11 +98,9 @@ class CapstoneLeftForLater(AuditCase):
         self.assertIs(reply["passed"], True)
         self.assertGreater(reply["credited"]["n"], 0)
         row = self.row(self.capstone)
-        # Still not credited, not quizzed and not scheduled, as the documents promise ...
         self.assertEqual((row["attempts"], row["seeded"], row["mastery"], row["due"], row["window"]),
                          (0, False, 0.0, None, []))
         self.assertIsNone(row.get("last_quiz"))
-        # ... but the test-out itself is kept.
         self.assertEqual(row["testouts"], {"date": TODAY, "n": 1})
         self.assertEqual(row["last_testout"], reply["quiz_id"])
         self.assertEqual(row["quiz_ids"], [reply["quiz_id"]])
@@ -165,7 +140,7 @@ class CapstoneLeftForLater(AuditCase):
         self.assertIn("quiz discard", error.fix)
         self.assertEqual(len(self.events("quiz_record")), 1)
         self.assertEqual(self.row(self.capstone)["testouts"], {"date": TODAY, "n": 1})
-        quizflow.discard(self.home, self.state, later(minutes=5))      # the way out the error names
+        quizflow.discard(self.home, self.state, later(minutes=5))
         self.assertFalse(self.exists("pending/quiz.json"))
 
     def test_the_pass_can_be_amended_after_an_earlier_failed_test_out(self):
@@ -232,9 +207,7 @@ class LeftoverTestOut(AuditCase):
         self.assertFalse(self.exists("pending/quiz.json"))
 
     def test_a_leftover_copy_of_a_recorded_quiz_is_named_as_one_and_keeps_its_figure(self):
-        # C070: the quiz is recorded and its copy in progress was never removed (the process
-        # ended just after the save). The status used to ask for a second judging, and the
-        # discard it led to deleted the figure the recorded quiz's report shows.
+        # The quiz is recorded, but its copy in progress was never removed: the process ended just after the save.
         quiz = standard_quiz("F")
         quiz[0] = dict(mc("What is the slope of the line shown?"),
                        chart={"title": "A line", "funcs": [{"expr": "2*x + 1", "label": "f"}], "domain": [-3, 3]})
@@ -265,7 +238,6 @@ class LeftoverTestOut(AuditCase):
         self.assertEqual(quizflow.status(self.home, self.state, later(minutes=7)), {"pending": False})
 
     def test_a_first_recording_is_never_taken_for_a_second(self):
-        # A new test-out the next day has an id of its own, so the row's last test-out does not stop it.
         self.sit_testout(TESTOUT_TARGET, "T", wrong=("q1", "q2", "q3"))
         second = self.sit_testout(TESTOUT_TARGET, "T again 44", wrong=("q1", "q2", "q3"), now=later(days=1))
         self.assertEqual(self.row(TESTOUT_TARGET)["last_testout"], second["quiz_id"])
@@ -363,8 +335,7 @@ class BegunLessonIsNotPlaced(AuditCase):
 # --- a passed test-out amended into a fail takes its placements back -------------------------
 
 class PassAmendedIntoAFail(AuditCase):
-    """Ten questions with eight right is a bare pass; one right answer set aside as a repeat
-    leaves seven of nine, which is under the passing score."""
+    """Eight of ten is a bare pass; with one right answer set aside as a repeat, seven of nine is under it."""
 
     def setUp(self):
         super().setUp()
@@ -446,9 +417,7 @@ class PassAmendedIntoAFail(AuditCase):
         kept = self.row("alg_008")
         reply = self.lower()
         self.assertEqual(reply["taken_back"], {"n": 6, "kept": 1})
-        # Its own result stays as it was. The row no longer names the test-out that placed it,
-        # which has failed: should the check be taken off the row later, the placement under
-        # it is known to be gone.
+        # The row no longer names the test-out that placed it, which has now failed.
         self.assertEqual(kept.pop("seeded_by"), self.quiz_id)
         self.assertEqual(self.row("alg_008"), kept)
         self.assertEqual(self.placed_ids(), ["alg_008"])
@@ -456,7 +425,6 @@ class PassAmendedIntoAFail(AuditCase):
                       "since keeps its own result.", reply["say"])
 
     def test_concepts_placed_by_something_else_stay_placed(self):
-        # trig_001 was placed by a placement check, not by this test-out.
         row = self.row("trig_001")
         row.update({"seeded": True, "seeded_by": placement.BY_PLACEMENT, "mastery": C.SEED_MASTERY,
                     "last_correct": TODAY, "due": day(C.SEED_REVIEW_DAYS)})
@@ -498,7 +466,6 @@ class PassAmendedIntoAFail(AuditCase):
 
 
 class PassAmendedIntoAFailBeforePlacement(AuditCase):
-    """The test-out that finished onboarding: onboarding stays finished, with nothing placed."""
 
     placed = False      # QuizCase: onboarding is not finished when the test starts
 
@@ -514,7 +481,6 @@ class PassAmendedIntoAFailBeforePlacement(AuditCase):
         self.assertFalse(placement.placed(self.state), "a placement check can still be taken")
         self.assertEqual(self.placed_ids(), [])
         self.assertHealthy()
-        # A later correction that makes it a pass again counts what it places once more.
         self.amend(passed["quiz_id"], {"q9": KEY_ERROR}, now=later(hours=1))
         self.assertEqual(self.saved()["onboarding"]["placement"]["seeded"], 7)
         self.assertEqual(self.placed_ids(), PREREQUISITES)
@@ -527,7 +493,6 @@ class PassAmendedIntoAFailBeforePlacement(AuditCase):
 
 
 class SubjectPassAmendedIntoAFail(AuditCase):
-    """The case with the most at stake: a capstone's test-out places a whole subject."""
 
     def setUp(self):
         super().setUp()
@@ -548,7 +513,7 @@ class SubjectPassAmendedIntoAFail(AuditCase):
                       "placed are no longer placed.", reply["say"])
         placed = [cid for cid in self.state["concepts"] if self.row(cid)["seeded"]]
         self.assertEqual(placed, [])
-        # Only the capstone's own row and the mistakes its tagged questions showed are left.
+        # Left: the capstone's own row and the mistakes its tagged questions showed.
         self.assertEqual(sorted(self.state["concepts"]), sorted([CAPSTONE] + tagged))
         for cid in tagged:
             row = self.row(cid)
@@ -614,7 +579,6 @@ class ThroughTheCommandLine(cli_support.CliCase):
         self.assertIn("tomorrow", again["fix"])
         self.assertIs(self.etta("doctor", now=cli_support.at(50))["healthy"], True)
         self.assertIs(self.etta("rebuild", now=cli_support.at(51))["identical"], True)
-        # The plan starts the learner from the top again.
         first = self.etta("session", now=cli_support.at(52))["queue"][0]
         self.assertEqual((first["kind"], first["id"]), ("new", cli_support.FIRST))
 
@@ -622,7 +586,6 @@ class ThroughTheCommandLine(cli_support.CliCase):
         self.placed()
         quiz = choice_quiz("T", 10, 2)
         wrong = ("q1", "q2", "q3")
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_010", "--kind", "testout", "--file", self.write("quiz.json", quiz))
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, wrong)),
@@ -636,12 +599,10 @@ class ThroughTheCommandLine(cli_support.CliCase):
         before = tree(self.home)
         self.fails("E_ALREADY_RECORDED", "quiz", "record", "--file", judgments, now=cli_support.at(9))
         self.assertEqual(tree(self.home), before, "a refused command leaves every file as it was")
-        # C070: the sitting is not told to judge the quiz again, nor to pick it up.
         status = self.etta("status", now=cli_support.at(9))
         self.assertIs(status["pending_quiz"]["already_recorded"], True)
         self.assertIn("quiz discard", status["pending_quiz"]["next_step"])
         self.assertNotEqual((status["resume"] or {}).get("quiz_id"), first["quiz_id"])
-        # Nor do the learner's own pages say that the quiz still needs grading.
         self.etta("dashboard", now=cli_support.at(9))
         for page in ("dashboard.html", "PROGRESS.md"):
             self.assertNotIn("still needs grading", self.read(page), page)
@@ -650,8 +611,6 @@ class ThroughTheCommandLine(cli_support.CliCase):
 
 
 class AnEarlierCopyOfARecordedQuiz(cli_support.CliCase):
-    """A synced folder brought back the file of a quiz in progress after the quiz was recorded. It was offered
-    to be finished, and once every question was answered again, `quiz record` refused it."""
 
     def test_it_is_not_offered_again(self):
         self.placed()
@@ -672,10 +631,8 @@ class AnEarlierCopyOfARecordedQuiz(cli_support.CliCase):
 # --- replay on another device gives the same result -----------------------------------------
 
 class ReplayOfATakenBackPass(replay_support.ReplayCase):
-    """A sitting set aside on one device holds a passed test-out and the amendment that made
-    it a fail. Replayed onto the newer record, the placements are taken back there too,
-    whether the set-aside quiz record was written by this engine or by the one before the fix
-    (which left what the pass credited in the record)."""
+    """A sitting set aside on one device holds a passed test-out and the correction that made it a fail; it is
+    replayed onto the newer record. An older engine left what the pass credited in the quiz record."""
 
     def run_case(self, as_before_the_fix):
         at = replay_support.at

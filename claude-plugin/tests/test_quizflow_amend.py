@@ -1,11 +1,4 @@
-"""quizflow: amending a recorded quiz after the learner (rightly) disputes a result, after
-the tutor sees that a right answer should count for less, or to relabel a mistake.
-Amending a mixed or milestone sheet is tested in test_quizflow_part2.py.
-
-A quiz written fresh after another on the same concept carries a number of its own in
-its tag ("B 102"): the support fixture gives every multiple-choice question the same
-options and answer, so without it the fresh-questions check would see a reworded copy.
-"""
+"""Amending a recorded quiz: a disputed result, a right answer that should count for less, a mistake relabeled."""
 
 import unittest
 from unittest import mock
@@ -27,8 +20,7 @@ class AmendCase(QuizCase):
 
 
 class KeyError_(AmendCase):
-    """Eight of ten, one of the misses a transfer question (0.725, under the gate); then the
-    key turns out to be wrong."""
+    """Eight of ten, one of the misses a transfer question: 0.725, under the gate."""
 
     def setUp(self):
         super().setUp()
@@ -55,7 +47,6 @@ class KeyError_(AmendCase):
         self.assertDirtyExists(reply)
 
     def test_a_correction_made_days_later_says_the_review_is_due_today(self):
-        # It used to say that the topic "comes back for a short review yesterday".
         for days in (2, 4):
             with self.subTest(days=days):
                 QuizCase.setUp(self)
@@ -192,7 +183,6 @@ class AmendRules(AmendCase):
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": "learner_insisted"}})
         self.assertUnchangedAfter("E_BAD_AMEND", {"q1": "correct"})
-        # A basis of the wrong kind is refused like any other that is not known (it stopped the engine).
         for basis in (["key_error"], {"key_error": True}, 5, None):
             error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": {"verdict": "correct", "basis": basis}})
             self.assertIn("q1 needs a basis", error.message)
@@ -203,8 +193,6 @@ class AmendRules(AmendCase):
         self.assertRaisesCode("E_UNKNOWN_QUIZ", self.amend, "q-20200101-000000-alg_001", {"q1": KEY_ERROR})
 
     def test_a_number_that_is_not_finite_anywhere_in_the_changes_is_refused(self):
-        # C040: such a number (1e999 or NaN in the file) was saved to the history, could
-        # not be written to the quiz's record, and blocked every later change to the quiz.
         relabel = {"basis": "relabel", "error_pattern": "misreads_the_question", "reason": "the work shows it"}
         for value in (float("inf"), float("-inf"), float("nan")):
             for changes in ({"q1": dict(KEY_ERROR, score=value)},
@@ -223,8 +211,6 @@ class AmendRules(AmendCase):
         self.assertEqual(quizflow.records_behind(self.home), [])
 
     def test_a_key_that_is_not_read_is_refused_by_name(self):
-        # C031: a misspelled "feedback" or "note" was dropped without a word, and a question
-        # is corrected or relabeled only once, so the words were lost for good.
         relabel = {"basis": "relabel", "error_pattern": "misreads_the_question", "reason": "the work shows it"}
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, feedbak="You were right."),
                                                           "q2": dict(KEY_ERROR, override="correct")})
@@ -233,39 +219,32 @@ class AmendRules(AmendCase):
         self.assertEqual(error.fix, "A correction holds only: basis, verdict, score, feedback. A relabel holds "
                                     "only: basis, error_pattern, note, reason. Correct the names and send the "
                                     "changes again. Nothing was changed.")
-        # Each kind of change has its own keys: a relabel takes no feedback, a correction no note.
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q2": dict(relabel, notes="read + as x", feedback="x")})
         self.assertEqual(error.message, 'These changes hold keys that are not read: q2 "notes" (write "note"), '
                                         'q2 "feedback".')
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, note="a slip", reason="r")})
         self.assertIn('q1 "note", q1 "reason"', error.message)
         self.assertEqual(self.events("quiz_relabel"), [])
-        # Every key that is read is still taken.
         self.assertEqual(self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.75, "verdict": "correct",
                                                           "feedback": "The reasoning is there."}})["amended"], ["q8"])
         self.assertEqual(self.amend(self.quiz_id, {"q2": dict(relabel, note="read + as x")})["relabeled"], ["q2"])
 
     def test_a_change_brought_in_from_another_copy_of_the_record_keeps_its_keys(self):
-        # C031: the check is for a change that is new. One an engine already accepted is replayed as it is.
         with store.replay_origin("2026-12-20T15:00:00Z"):
             self.assertEqual(self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, feedbak="x")})["amended"], ["q1"])
 
-    # --- C421: a change that says something `quiz amend` does not do ------------------------
+    # --- a change that says something `quiz amend` does not do ------------------------------
 
     def test_feedback_that_is_not_text_is_refused_not_dropped(self):
-        # It was dropped, and the feedback of the first grading was taken out with it: a
-        # question is corrected once, so the words could not be sent again.
         for value, shown in ((["You were right."], '["You were right."]'), (7, "7"), ({"en": "x"}, '{"en": "x"}')):
             error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, feedback=value)})
             self.assertEqual(error.message, 'q1: "feedback" takes only text, not %s.' % shown)
             self.assertIn("Nothing was changed", error.fix)
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q4": {"basis": "repeat", "feedback": ["x"]}})
         self.assertEqual(error.message, 'q4: "feedback" takes only text, not ["x"].')
-        # null is no feedback, as leaving it out is.
         self.assertEqual(self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, feedback=None)})["amended"], ["q1"])
 
     def test_a_score_on_an_answer_that_is_not_written_is_refused_when_it_says_otherwise(self):
-        # The score was ignored: {"verdict": "correct", "score": 0.5} made a wrong choice right.
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, score=0.5)})
         self.assertEqual(error.message, 'q1: its change says two things: "verdict": "correct", and "score": 0.5, '
                                         "which counts as incorrect (a written answer counts as right from 0.7).")
@@ -273,7 +252,6 @@ class AmendRules(AmendCase):
                                     "out, or send no change for it if the answer is wrong. Nothing was changed.")
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q1": dict(KEY_ERROR, score="high")})
         self.assertEqual(error.message, 'q1: "score" takes only a number from 0 to 1, not "high".')
-        # A score that says what the verdict says changes nothing and is let through, as before.
         reply = self.amend(self.quiz_id, {"q1": dict(KEY_ERROR, score=1)})
         self.assertEqual((reply["amended"], reply["score"]["correct"]), (["q1"], 7))
 
@@ -290,7 +268,6 @@ class AmendRules(AmendCase):
         row = self.row()
         self.assertEqual((row["attempts"], row["streak"], row["last_correct"]), (1, 1, TODAY))
         self.assertEqual([m["q"] for m in row["mistakes"]], ["A choose 3", "A explain 8"])
-        # A third question of the same quiz can still be amended later.
         again = self.amend(self.quiz_id, {"q3": KEY_ERROR})
         self.assertEqual(again["score"]["correct"], 9)
         self.assertEqual(self.row()["attempts"], 1)
@@ -320,21 +297,16 @@ class AmendRules(AmendCase):
         self.assertIn("contradicts", error.message)
 
     def test_a_refused_score_under_the_bar_is_never_named_as_the_bar(self):
-        # C422: the refusal printed the score to two decimal places, so a 0.699 sent with
-        # "verdict": "correct" read "a score of 0.70 is incorrect (0.70 is needed)". A score
-        # that two places cannot hold is named in full, as it was sent.
         for score, named in ((0.699, "0.699"), (16 / 23.0, "0.6956521739130435"), (0.6951, "0.6951"),
                              (0.7 * 3 / 3, "0.6999999999999998"), (0.6, "0.60"), (0.69, "0.69")):
             error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": score,
                                                                      "verdict": "correct"}})
-            # C443: this once required the verdict as Python writes it ('correct').
             self.assertEqual(error.message, 'q8: a score of %s is incorrect (0.70 is needed), which contradicts '
                                             '"verdict": "correct".' % named)
-        # The other way round is said the same way, and the bar itself is a pass.
         error = self.assertUnchangedAfter("E_BAD_AMEND", {"q8": {"basis": "regrade", "score": 0.7049,
                                                                  "verdict": "incorrect"}})
         self.assertEqual(error.message, 'q8: a score of 0.7049 is correct (0.70 is needed), which contradicts '
-                                        '"verdict": "incorrect".')         # C443: once 'incorrect'
+                                        '"verdict": "incorrect".')
         reply = self.amend(self.quiz_id, {"q8": {"basis": "regrade", "score": 0.7, "verdict": "correct"}})
         self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.7, "counted": "right"}])
 
@@ -351,8 +323,6 @@ class AmendRules(AmendCase):
 
 
 class AmendFeedback(AmendCase):
-    """C172, C043: the feedback written at first grading explains a wrong verdict. A
-    correction that makes the answer right does not leave it beside the word "Correct"."""
 
     FIRST_WORDS = {"q1": "Not quite: (b) is right because of the sign.",
                    "q8": "Incorrect: you did not say it is a ratio of integers."}
@@ -368,8 +338,7 @@ class AmendFeedback(AmendCase):
         self.quiz_id = self.first["quiz_id"]
 
     def views(self, reply, number):
-        """What the correction's reply, `quiz review`, the record and the report hold for
-        one question: (the two review entries, the stored result, the report's section)."""
+        """One question's two review entries, its stored result and its section of the report."""
         report = self.read("quizzes/2026-12/%s.md" % self.quiz_id)
         section = report.split("## Question %d - " % number)[1].split("## Question")[0]
         return ([reply["review"][number - 1], quizflow.review(self.home, self.quiz_id)["review"][number - 1]],
@@ -425,9 +394,6 @@ class AmendFeedback(AmendCase):
 
 
 class ReportOfAWrongKey(AmendCase):
-    """C036: a question's explanation was written with its key. When the answer is credited
-    because that key was wrong, at first grading or by a correction, the report does not
-    print the explanation beside "Correct"; a line says the key was wrong or unclear."""
 
     KEY_LINE = ("**Answer key:** the key for this question was wrong or unclear, so its explanation is left "
                 "out; your answer was counted as right.")
@@ -481,9 +447,6 @@ class ReportOfAWrongKey(AmendCase):
             self.assertNotIn("**Answer key:**", section)
 
     def test_a_record_without_its_log_is_not_corrected_or_relabeled(self):
-        # C165: such a record was once corrected by rules that worked the commands out from
-        # what it held, and its report kept the explanation of an override whose basis was
-        # unknown. Every record now has its log; one that lost it is refused whole.
         quiz_id = self.sat({"q6": {"override": "correct", "basis": "key_error"},
                             "q7": {"error_pattern": "sign_slip"}})
         record = store.load_quiz_record(self.home, quiz_id)
@@ -527,8 +490,6 @@ class AmendWrittenAnswers(AmendCase):
 
 
     def test_a_score_that_stands_under_the_bar_is_never_named_as_the_bar(self):
-        # C422: "an amendment can only raise a result (it stands at incorrect, score 0.70)" was
-        # said of a written answer that stood at 0.699, which is why it was incorrect.
         quiz = standard_quiz("A")
         self.new(quiz=quiz)
         self.submit(answers_for(quiz))
@@ -541,7 +502,6 @@ class AmendWrittenAnswers(AmendCase):
                                             "score 0.699).")
         report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
         self.assertIn("Partial credit: question 8 earned just under 0.7 of its credit (counted as wrong).", report)
-        # A regrade that stays under the bar is still shown under it, and one at the bar as the bar.
         reply = self.amend(first["quiz_id"], {"q8": {"basis": "regrade", "score": 0.6999}})
         self.assertEqual(reply["score"]["partial_credit"], [{"question": 8, "score": 0.6999, "counted": "wrong"}])
         report = self.read("quizzes/2026-12/%s.md" % first["quiz_id"])
@@ -549,9 +509,6 @@ class AmendWrittenAnswers(AmendCase):
 
 
 class AmendLowering(AmendCase):
-    """An answer the tutor sees was counted wrongly: a right answer repeated an earlier
-    question (right answers only), or a question did not really use the idea in a new
-    setting (whatever its answer was, C042)."""
 
     def test_a_repeat_is_left_out_and_mastery_is_worked_out_again(self):
         first = self.sit(wrong=("q1", "q10"))                              # 0.725
@@ -575,8 +532,6 @@ class AmendLowering(AmendCase):
         self.assertEqual(self.saved(), before)
 
     def test_a_wrong_key_that_credited_a_wrong_answer_is_left_out_afterward(self):
-        # C037: the false credit could not be taken back after the quiz either. Basis
-        # "invalid" leaves the question out, counting neither way, and says why truly.
         first = self.sit(wrong=("q1", "q10"))                              # 0.725
         before_xp = self.xp()
         reply = self.amend(first["quiz_id"], {"q3": {"basis": "invalid",
@@ -613,7 +568,6 @@ class AmendLowering(AmendCase):
         self.assertRaisesCode("E_ALREADY_AMENDED", self.amend, first["quiz_id"], {"q3": {"basis": "repeat"}})
 
     def test_invalid_leaves_out_a_faulty_question_the_learner_missed(self):
-        """Nobody could answer it. It used to stay a miss, and one left blank could not even be credited."""
         first = self.sit(wrong=("q1", "q2"))
         self.assertEqual(len(self.row()["mistakes"]), 1)            # both have one pattern
         reply = self.amend(first["quiz_id"], {qid: {"basis": "invalid", "feedback": "No such triangle exists."}
@@ -628,8 +582,6 @@ class AmendLowering(AmendCase):
         self.assertIn("**Feedback:** No such triangle exists.", section)
 
     def test_invalid_never_lowers_a_verdict(self):
-        # C037 (the owner's decision): a neutral removal only. A keyed-correct answer is
-        # never turned into a wrong one.
         first = self.sit(wrong=("q1", "q10"))
         before = self.saved()
         for change in ({"verdict": "incorrect", "basis": "key_error"}, {"verdict": "incorrect", "basis": "regrade"},
@@ -645,7 +597,6 @@ class AmendLowering(AmendCase):
         self.assertEqual(reply["score"]["total"], 9)
 
     def test_a_question_already_left_out_is_not_left_out_twice(self):
-        # C037: one reason per question, whichever it was.
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz))
@@ -657,8 +608,6 @@ class AmendLowering(AmendCase):
             self.assertEqual(error.message, "%s is already left out." % qid)
 
     def test_a_written_answer_scored_too_high_is_left_out_not_scored_down(self):
-        # C039 (the owner's decision): a written-answer score is never lowered; when the
-        # question itself was at fault the answer is left out.
         first = self.sit(wrong=("q1",))
         error = self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"],
                                       {"q8": {"basis": "regrade", "score": 0.5}})
@@ -670,8 +619,6 @@ class AmendLowering(AmendCase):
         self.assertEqual((result["score"], result["set_aside"]), (1.0, "invalid"))
 
     def test_marking_every_question_a_repeat_is_refused(self):
-        # C386: a correction that would leave the quiz with nothing to score is refused
-        # whole, and the record stays as it was.
         first = self.sit()
         before = self.saved()
         changes = {"q%d" % number: {"basis": "repeat"} for number in range(1, 11)}
@@ -683,12 +630,7 @@ class AmendLowering(AmendCase):
         reply = self.amend(first["quiz_id"], changes)
         self.assertEqual(reply["score"], {"correct": 1, "total": 1, "percent": 100})
 
-    # --- C421: a basis that changes no verdict, sent with a verdict the answer does not have ---
-    # {"basis": "not_transfer", "verdict": "correct"} on a missed question replied
-    # "amended": ["q9"] and left q9 wrong: the basis corrects the label only
-    # (test_a_miss_wrongly_flagged_as_a_new_setting_becomes_an_ordinary_miss, and amending.md:
-    # these bases "need no verdict"). A question is corrected once, so the credit the tutor
-    # had meant was then refused for good (E_ALREADY_AMENDED).
+    # --- a basis that changes no verdict, sent with a verdict the answer does not have ---
 
     FIX = ('A question is corrected only once, so send the one change that is meant: a correction that raises '
            'the result (basis key_error, equivalent_answer or regrade) without this basis, or this basis '
@@ -715,7 +657,6 @@ class AmendLowering(AmendCase):
             self.assertEqual(error.fix, self.FIX)
         self.assertEqual(self.saved(), before)
         self.assertEqual(self.events("quiz_amend"), [])
-        # Refused, so nothing was used up: the credit that was meant can still be sent.
         reply = self.amend(first["quiz_id"], {"q9": KEY_ERROR})
         self.assertEqual((reply["amended"], reply["score"]["correct"]), (["q9"], 9))
 
@@ -727,7 +668,6 @@ class AmendLowering(AmendCase):
         self.assertEqual(reply["score"], {"correct": 7, "total": 9, "percent": 78})
 
     def test_such_a_change_an_older_engine_took_is_replayed_as_it_was_read_then(self):
-        # The check is for a change that is new: one in the history is applied as it was then.
         first = self.sit(wrong=("q3", "q9"))
         with store.replay_origin("2026-12-20T15:00:00Z"):
             reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer", "verdict": "correct",
@@ -738,10 +678,8 @@ class AmendLowering(AmendCase):
         self.assertEqual((result["verdict"], result["not_transfer"]), ("incorrect", True))
 
     def test_a_lowering_mark_that_raises_mastery_says_why(self):
-        # C079: 8 of 10 with one of the two new-setting answers right is 73%. Marking that
-        # right answer "not really a new setting" leaves one new-setting answer, which is
-        # too few to score on its own, so mastery follows the plain share right: 80%, and the
-        # topic completes. The formula is as documented; the result did not explain the rise.
+        # 8 of 10 with one of the two transfer answers right is 73%. Counting one of them as ordinary leaves one,
+        # too few to count apart, so mastery is the plain share right: 80%.
         first = self.sit(wrong=("q1", "q10"))
         self.assertEqual((self.row()["mastery"], first["gate"]["cleared"]), (0.725, False))
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
@@ -754,7 +692,6 @@ class AmendLowering(AmendCase):
         self.assertEqual(self.row()["window"], [0] + [1] * 8 + [2])
 
     def test_a_lowering_mark_that_lowers_mastery_keeps_the_plain_sentence(self):
-        # C079: the added clause is only for a rise.
         first = self.sit(wrong=("q1",))
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
         self.assertEqual(reply["mastery"]["why"], "With the correction, this quiz counts 10 answers (9 right), "
@@ -773,9 +710,6 @@ class AmendLowering(AmendCase):
         self.assertRaisesCode("E_BAD_AMEND", self.amend, first["quiz_id"], {"q5": {"basis": "not_transfer"}})
 
     def test_a_miss_wrongly_flagged_as_a_new_setting_becomes_an_ordinary_miss(self):
-        # C042: basis "not_transfer" was refused on a wrong answer, so a miss on a question
-        # the tutor had wrongly flagged kept the concept at 73% for good. Corrected, the same
-        # answers give 80%, the concept completes and what it opens is unlocked.
         first = self.sit(wrong=("q3", "q9"))
         self.assertEqual((self.row()["mastery"], first["gate"]["cleared"]), (0.725, False))
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
@@ -793,7 +727,6 @@ class AmendLowering(AmendCase):
                       "it counts as an ordinary question.", section)
 
     def test_a_blank_wrongly_flagged_as_a_new_setting_is_corrected_too(self):
-        # C042
         quiz = standard_quiz()
         first = self.sit(quiz=quiz, wrong=("q3",), blank=("q9",))
         reply = self.amend(first["quiz_id"], {"q9": {"basis": "not_transfer"}})
@@ -804,8 +737,6 @@ class AmendLowering(AmendCase):
 
 
 class Relabel(AmendCase):
-    """A mistake's label can be corrected on any recorded quiz still on file; nothing else
-    changes."""
 
     CHANGE = {"basis": "relabel", "error_pattern": "misreads_the_question",
               "note": "read the sum as a product", "reason": "the working shows a misreading, not a slip"}
@@ -840,8 +771,6 @@ class Relabel(AmendCase):
         self.assertIn("relabeled once", error.message)
 
     def test_the_old_label_takes_another_of_the_quizs_mistakes_as_its_example(self):
-        # C046: q1 was the example kept for the label q1 and q2 shared. Relabeled, q1 stayed
-        # the question, answer and right answer shown under the label it no longer has.
         quiz = standard_quiz()
         self.new(quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q1", "q2")))
@@ -854,22 +783,16 @@ class Relabel(AmendCase):
         self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
         self.assertEqual(by_pattern["misreads_the_question"]["q"], "A choose 1")
-        # C301: each kept mistake names the quiz answer it shows ("source"), and a relabel
-        # moves the answer by that name. The record's own copy of the row is no longer moved
-        # with it: the correction below finds the quiz's mistakes on the row by their source.
         self.assertEqual(by_pattern["misreads_the_question"]["source"], {"quiz": first["quiz_id"], "q": "q1"})
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": TODAY, "q": "A choose 2", "a": "first choice", "correct": "second choice",
                           "pattern": KEY_MISCONCEPTION, "note": "what q2 showed", "transfer": False,
                           "source": {"quiz": first["quiz_id"], "q": "q2"}})
         self.assertEqual(self.saved()["concepts"], self.state["concepts"])
-        # A correction afterward still takes each of the quiz's mistakes off once.
         self.amend(first["quiz_id"], {"q2": KEY_ERROR}, now=later(hours=2))
         self.assertEqual([mistake["pattern"] for mistake in self.row()["mistakes"]], ["misreads_the_question"])
 
     def test_with_no_other_example_in_the_quiz_the_old_label_shows_none(self):
-        # C046: the label was seen in an earlier quiz too, whose example the newer one
-        # replaced. Nothing of the relabeled question is left under it.
         first = self.sit(wrong=("q1",))
         second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
         kept = self.row()["mistakes"][0]
@@ -877,7 +800,7 @@ class Relabel(AmendCase):
         self.amend(second["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
         self.assertEqual(by_pattern["misreads_the_question"]["q"], "B 102 item 1")
-        # C301: the entry still names the earlier quiz's answer, the one it counts ("also").
+        # The entry still names the earlier quiz's answer, the one it counts.
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": day(1), "pattern": KEY_MISCONCEPTION,
                           "also": [{"quiz": first["quiz_id"], "q": "q1"}]})
@@ -888,7 +811,6 @@ class Relabel(AmendCase):
         second = self.sit(kind="retry", quiz=choice_quiz("B 102", 4, 0), wrong=("q1",), now=later(days=1))
         self.amend(first["quiz_id"], {"q1": self.CHANGE}, now=later(days=1, hours=1))
         by_pattern = {mistake["pattern"]: mistake for mistake in self.row()["mistakes"]}
-        # C301: the entry names the quiz answer it shows ("source").
         self.assertEqual(by_pattern[KEY_MISCONCEPTION],
                          {"date": day(1), "q": "B 102 item 1", "a": "first choice", "correct": "second choice",
                           "pattern": KEY_MISCONCEPTION, "transfer": False,
@@ -919,8 +841,6 @@ class Relabel(AmendCase):
 class AmendATestOut(QuizCase):
 
     def test_a_pass_that_a_correction_leaves_with_fewer_than_six_answers_is_taken_back(self):
-        # C089: setting right answers aside afterward leaves "5 of 5 right", which is too
-        # little to place anything, so the pass and its placements go back.
         quiz = choice_quiz("T", 8, 2)
         reply = self.sit(cid="alg_010", kind="testout", quiz=quiz)
         self.assertEqual((reply["passed"], reply["seeded"]), (True, 7))
@@ -938,9 +858,7 @@ class AmendATestOut(QuizCase):
 
 
     def test_a_pass_that_rested_on_a_wrongly_keyed_answer_is_taken_back_with_its_placements(self):
-        # C037: eight of ten passed the test-out and placed seven concepts, but one of the
-        # eight was credited by a wrong key. Left out, it is 7 of 9: no longer a pass, and
-        # what the pass placed goes back.
+        # 8 of 10 with the wrongly keyed answer; 7 of 9 without it, under the passing score.
         quiz = choice_quiz("T", 10, 2)
         reply = self.sit(cid="alg_010", kind="testout", quiz=quiz, wrong=("q1", "q2"))
         self.assertEqual((reply["score"]["percent"], reply["passed"], reply["seeded"]), (80, True, 7))
@@ -960,8 +878,6 @@ class AmendATestOut(QuizCase):
         self.assertEqual([cid for cid, row in saved.items() if row.get("seeded")], [])
 
     def test_wrong_keys_that_leave_fewer_than_six_answers_take_the_pass_back_too(self):
-        # C037 with C089: the pass needs six answers that count, whatever left the others
-        # out, and the sentence gives the true reason.
         quiz = choice_quiz("T", 8, 2)
         reply = self.sit(cid="alg_010", kind="testout", quiz=quiz)
         self.assertEqual((reply["passed"], reply["seeded"]), (True, 7))
@@ -1000,9 +916,7 @@ class AmendAReview(AmendCase):
 
 
     def test_a_lesson_taken_again_after_the_quiz_does_not_bring_the_review_sooner(self):
-        # C081: a review passed 3 days into a 180-day interval keeps its date. The lesson is
-        # finished again the next day, and then the quiz is corrected in the learner's favor:
-        # the lesson came after the quiz, so the date still holds (it used to move to 8 days out).
+        # A review passed 3 days into a 180-day interval keeps its date.
         self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
                                             last_correct=day(-3), lesson_done=day(-40))})
         review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
@@ -1016,7 +930,6 @@ class AmendAReview(AmendCase):
         self.assertEqual(reply["schedule"]["next_review"], day(177))
 
     def test_a_lesson_taken_again_before_the_quiz_still_brings_the_review_sooner(self):
-        # C081: the deliberate rule is untouched, on first grading and after a correction.
         self.set_rows({FIRST: completed_row(interval=180, due=day(177), last_attempt=day(-3),
                                             last_correct=day(-3), lesson_done=day(-1))})
         review = self.sit(kind="review", quiz=choice_quiz("B 102", 5), wrong=("q1",))
@@ -1027,14 +940,8 @@ class AmendAReview(AmendCase):
 
 
 class ATestOutACorrectionLeavesTooShort(AmendCase):
-    """C413: 4 of 6 on a test-out is not a pass, and the sitting counts against the day and
-    the growing wait. When a correction then leaves a right answer out for a wrong key, 3 of
-    5 are left: too few answers for a test-out to count at all (amending.md: "does not count
-    against the day: a fresh test-out can follow at once"), and the reply said so. But the
-    row kept the day's count and the quiz among those the wait counts, so the next
-    `quiz new --kind testout` was refused (E_TESTOUT_LIMIT) until tomorrow, or for three days
-    after an earlier failure. The same answer left out when the quiz was first recorded was
-    never counted. Each test here takes the next real quiz."""
+    """4 of 6 is a failure that counts toward the wait. When a correction leaves a right answer out, 3 of 5 are
+    left: too few for the test-out to count, so a fresh one can follow at once."""
 
     CID = "alg_010"
     RIGHT_AWAY = "A fresh test-out on it can be taken right away, with new questions."
@@ -1058,8 +965,7 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         return self.amend(first["quiz_id"], {"q3": {"basis": "invalid"}}, now=now + (later(minutes=20) - START))
 
     def rows_by_route(self, earlier, now):
-        """{route: (the reply, the concept's row)} of left_short by each route, each in a home
-        of its own, after an earlier failure when `earlier`."""
+        """{route: (the reply, the concept's row)} of left_short by each route, each in a home of its own."""
         out = {}
         for route in ("direct", "amend"):
             QuizCase.setUp(self)
@@ -1069,7 +975,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         return out
 
     def assertOpenAtOnce(self, reply, now):
-        """The reply promises a fresh test-out at once, and the next real one is taken."""
         self.assertEqual((reply["score"], reply["passed"]),
                          ({"correct": 3, "total": 5, "percent": 60}, False))
         self.assertTrue(reply["say"].endswith(self.RIGHT_AWAY), reply["say"])
@@ -1100,8 +1005,7 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertOpenAtOnce(amended, tomorrow)
 
     def test_a_test_out_sat_after_it_counts_as_the_second_not_the_third(self):
-        # The wait grows with each test-out that was not passed: one day, then three. The one
-        # left too short is not one of them.
+        # The wait is one day after a first failure and three after a second; the one left too short is neither.
         tomorrow = later(days=1)
         self.failed_earlier()
         self.left_short("amend", tomorrow)
@@ -1112,8 +1016,7 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertEqual(session.testout_waits(self.state, CUR, self.CID, tomorrow.date()).isoformat(), day(4))
 
     def test_a_second_correction_that_leaves_it_too_short_takes_the_count_back_as_well(self):
-        # The first correction leaves the test-out long enough: it still counts. The record's
-        # copy of the row before the quiz must outlast that correction for the second.
+        # The first correction leaves the test-out long enough to count; the second does not.
         self.failed_earlier()
         tomorrow = later(days=1)
         quiz = choice_quiz("T 47", 8, 2)
@@ -1149,9 +1052,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertIn("test out tomorrow with fresh questions", error.fix)
         self.new(self.CID, "testout", choice_quiz("U 53", 6, 2), later(days=1))
 
-    # The review's second finding: a failed test-out that one correction raised to a pass and
-    # a second then cut short went back by the other branch of `amend`, which put back
-    # `quiz_ids` and left the day's count: the fresh test-out was refused until tomorrow.
     SAT = ("testouts", "quiz_ids", "last_testout", "short_testouts")
     REPEATS = {qid: {"basis": "repeat"} for qid in ("q4", "q5", "q6")}
 
@@ -1195,7 +1095,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.assertEqual([one_way.get(field) for field in self.SAT], [other_way.get(field) for field in self.SAT])
 
     def test_a_pass_cut_under_the_bar_and_then_cut_short_does_not_count_either(self):
-        # First a fail that is long enough, which counts from then on; then too short.
         quiz = choice_quiz("T 47", 10, 2)
         passed = self.sit(cid=self.CID, kind="testout", quiz=quiz, wrong=("q1", "q2"))
         self.assertTrue(passed["passed"])
@@ -1217,8 +1116,6 @@ class ATestOutACorrectionLeavesTooShort(AmendCase):
         self.new(self.CID, "testout", choice_quiz("V 59", 6, 2), later(hours=3))
 
     def test_the_promise_and_quiz_new_ask_one_function(self):
-        # Whatever the one function says, the reply names it and quiz new follows it: the
-        # sentence is never worked out from the corrected score while quiz new reads the row.
         friday, tomorrow = later(days=4).date(), later(days=1)
         self.failed_earlier()
         reply = self.left_short("direct", tomorrow)
@@ -1307,7 +1204,6 @@ class AmendPlacement(AmendCase):
         self.assertIn("testout", error.fix)
 
     def test_a_placement_check_takes_no_question_left_out_for_a_wrong_key_either(self):
-        # C037: its credit is provisional; the refusal's advice is the way to put it right.
         quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
         self.new(cid=None, kind="placement", quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q2",)))
@@ -1316,8 +1212,6 @@ class AmendPlacement(AmendCase):
         self.assertIn("teach that concept and quiz it", error.fix)
 
     def test_the_refusal_covers_credit_given_too_generously_and_a_relabel(self):
-        # C041: the refusal named only what to do about missing credit, and the
-        # instructions said a relabel works on any recorded quiz.
         quiz = [dict(mc("Probe %s" % probe["id"]), concept_id=probe["id"]) for probe in placement.probes(CUR)]
         self.new(cid=None, kind="placement", quiz=quiz)
         self.submit(answers_for(quiz, wrong=("q2",)))
@@ -1334,14 +1228,8 @@ class AmendPlacement(AmendCase):
 
 
 class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
-    """C413, the review's first finding: a test-out too short to count was remembered in the
-    row's `last_testout` alone, which the next test-out overwrites. So once another test-out
-    was sat, `quiz new` took the short one's very questions again, whose answers its review
-    had shown the learner, and a passed test-out places a chain of concepts. The correction
-    that leaves a counted test-out too short takes it out of `quiz_ids` (it no longer counts
-    toward the wait), so the same happened there, where 1.15.0 refused. Such a test-out is
-    now kept in the row's `short_testouts` as well, which the fresh-questions check reads and
-    neither the day's count nor the wait does."""
+    """A test-out too short to count is kept in the row's `short_testouts`, because the next test-out replaces
+    `last_testout`: the fresh-questions check reads it, the day's count and the wait do not."""
 
     CID = "alg_010"
     TITLE = "Solving One-Variable Linear Equations"
@@ -1369,13 +1257,12 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         row = self.row(self.CID)
         self.assertEqual((row.get("testouts"), row.get("quiz_ids"), row["last_testout"], row["short_testouts"]),
                          (None, None, short_id, [short_id]))
-        # Day 1: a fresh test-out, which is taken at once and fails. It is now the row's last.
+        # Day 1: a fresh test-out fails, and is now the row's last.
         second = self.sit(cid=self.CID, kind="testout", quiz=with_set(choice_quiz("U 53", 8, 2), 200),
                           wrong=("q1", "q2", "q3"), now=later(days=1))
         row = self.row(self.CID)
         self.assertEqual((row["testouts"], row["quiz_ids"], row["last_testout"], row["short_testouts"]),
                          ({"date": day(1), "n": 1}, [second["quiz_id"]], second["quiz_id"], [short_id]))
-        # The short one counts toward neither the day nor the wait: one failure, one day.
         self.assertTrue(second["say"].endswith("Another test-out on it opens tomorrow, with new questions."),
                         second["say"])
         self.assertIsNone(session.testout_waits(self.state, CUR, self.CID, later(days=2).date()))
@@ -1394,7 +1281,6 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         self.assertItsQuestionsStayOut(self.short_by_a_correction)
 
     def test_one_too_short_when_it_was_recorded_stays_out_after_the_next_test_out(self):
-        # The same gap, older than C413: nothing but `last_testout` ever named this sitting.
         self.assertItsQuestionsStayOut(self.short_when_recorded)
 
     def test_a_correction_sent_again_keeps_it_once(self):
@@ -1415,7 +1301,6 @@ class AShortTestOutsQuestionsAreNotAskedAgain(AmendCase):
         self.assertEqual(self.row(self.CID)["short_testouts"], ids[::-1][:C.QUIZ_IDS_KEPT])
 
     def test_a_row_of_1_15_which_has_no_such_list_works_as_it_did(self):
-        # A row an earlier engine wrote names a short test-out in `last_testout` only.
         first = with_set(choice_quiz("T 47", 8, 2), 100)
         short_id = self.short_when_recorded(first)
         row = self.row(self.CID)

@@ -1,39 +1,4 @@
-"""Faults that the review of the audit fixes confirmed, each with a test that fails on the
-code as it stood before its repair (a test that only guards a repair says so).
-
-The learner's folder (ettalib/store.py, transfer.py, projects.py):
-- a folder that lets files be made but not removed no longer refuses every save for the first
-  minute after the lock file is made, and its leftover temporary files stay few and empty;
-- a quiz command that finds the folder's lock held is refused before it writes the quiz in
-  progress, and a project review before it writes its two files;
-- the event that records the import of an incomplete export carries the whole state, so the
-  imported folder's history can still rebuild its record.
-
-Projects, charts and the mixed sheet (projects.py, chart.py, the references):
-- the `project brief` reply names the given data made in an earlier sitting, and the tutor is
-  told to use them as they are;
-- project feedback that is cut to fit is named in the reply's warnings, and the limits are stated;
-- an axis whose neighboring ticks share a label is named in a warning;
-- the reference says a planned mixed sheet may hold one concept more or one fewer than offered.
-
-Two devices (replay.py, syncstate.py, synccmds.py):
-- a regrade both devices made differently is named as not carried;
-- a setting changed twice in one sitting ends at its last value;
-- `sync status` lists a file whose name cannot be carried, with its reason;
-- the reference says what a replay carries of a relabel (all of it, since the quiz log).
-
-Quizzes (mathq.py, quizschema.py, quizflow.py):
-- two whole numbers too large for a float to tell apart are compared exactly;
-- two questions that differ only in the letter case of a symbol are two questions;
-- a relabeled mistake is counted once at the quiz's next correction (C301: by the quiz and
-  question each kept mistake names; the engine no longer catches up a relabel that an earlier
-  engine made, since no record of that engine is read).
-
-And two paths that only library tests covered, through the command line: an import over a quiz
-in progress, and `sync unlink --keep folder` with set-aside work that cannot be written.
-
-Standard library only.
-"""
+"""The folder's lock, imports, projects, charts, replays, answer checking and relabels."""
 
 import json
 import os
@@ -88,7 +53,6 @@ runpy.run_path(script, run_name="__main__")
 
 
 class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
-    """Each command is a process of its own, as the tutor runs it."""
 
     def refusing(self, refused, *args, now):
         wrapper = self.write("refusing.py", REFUSING)
@@ -99,7 +63,6 @@ class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
         return json.loads(done.stdout.decode("utf-8"))
 
     def test_the_commands_of_a_first_sitting_are_all_saved(self):
-        # What onboarding runs one after the other, well inside the lock's first minute.
         started = time.monotonic()
         replies = [self.refusing("remove", "init", "--goal-minutes", "30", "--utc-offset", "0",
                                  now="2026-12-21T15:00:00Z"),
@@ -124,7 +87,7 @@ class AFolderThatRemovesNothingOnTheCommandLine(CliCase):
             counts.append(len(temporary_files(self.home)))
         self.assertEqual(counts[2:], [counts[2]] * 6, "the same few leftovers after three saves and after eight")
         files = tree(self.home)
-        # (The folder probe that `init` makes leaves its own few bytes, as it always did.)
+        # The probe of the folder that `init` makes leaves its own few bytes.
         self.assertEqual([path for path in temporary_files(self.home)
                           if files[path] and not path.startswith(".etta-probe")], [],
                          "no leftover holds a copy of the learner's record")
@@ -174,7 +137,6 @@ class AFolderThatRemovesNothing(HomeCase):
         self.assertNotIn(store.LOCK_FILE, tree(self.home))
 
     def test_only_a_lock_that_was_refused_removal_is_dated_as_abandoned(self):
-        """Guards the repair: another command's lock, and one this save removed, stay as they are."""
         lock = write_lock(self.home)
         state = store.load(self.home)
         with mock.patch.object(store, "LOCK_WAIT_SECONDS", 0.1):
@@ -182,7 +144,6 @@ class AFolderThatRemovesNothing(HomeCase):
         self.assertLess(abs(time.time() - os.path.getmtime(lock)), store.LOCK_ABANDONED_SECONDS)
 
     def test_a_leftover_temporary_file_is_cleared_and_a_folder_of_that_name_is_no_obstacle(self):
-        """Guards the repair: only a file that cannot be removed is written through again."""
         target = self.path("pending", "quiz.json")
         os.makedirs(os.path.dirname(target))
         with open(target + ".tmp", "wb") as handle:
@@ -227,7 +188,6 @@ class ProjectCase(CliCase):
 
 
 class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
-    """The lock is one another command's save left (or holds): E_BUSY says "nothing was saved"."""
 
     def refused_with_the_lock_held(self, *args, **kwargs):
         home = kwargs.get("home") or self.home
@@ -242,12 +202,9 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
     def test_quiz_new_save_and_submit(self):
         self.placed()
         quiz = standard_quiz("A")
-        # C325: the warning this quiz draws is accepted.
         self.refused_with_the_lock_held("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                                         "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
         self.assertIs(self.etta("quiz", "status", now="2026-12-21T15:11:00Z")["pending"], False)
-        # Repeating the step, as the error says to, works: no quiz was left in progress.
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                   "--file", self.write("quiz.json", quiz), now="2026-12-21T15:12:00Z")
         self.refused_with_the_lock_held("quiz", "save", "--file", self.write("some.json", {"q1": "a"}),
@@ -282,7 +239,6 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
 
 
     def test_a_finished_lessons_page_is_not_replaced(self):
-        """C071: the new page used to replace the old one before the save was refused."""
         self.placed()
         concept = test_cli.FIRST
         self.etta("lesson", "start", concept, now="2026-12-21T15:10:00Z")
@@ -299,10 +255,8 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
         self.assertIn("SECOND PAGE.", self.read(page))
 
     def test_quiz_record_leaves_no_record_and_no_report(self):
-        """C024: `quiz record` wrote the quiz's record and report before its save, with no check."""
         self.placed()
         quiz = standard_quiz("A")
-        # C325: the warning this quiz draws is accepted.
         started = self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                             "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q2",))),
@@ -315,8 +269,6 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
         self.assertEqual((recorded["quiz_id"], recorded["score"]["correct"]), (started["quiz_id"], 9))
 
     def test_an_import_keeps_the_quiz_in_progress_and_replaces_nothing(self):
-        """C060: an import refused for the lock had already deleted the fresh folder's quiz in
-        progress, replaced the record's files and left the mark of an import cut short."""
         self.placed()
         self.sit("alg_001", "standard", standard_quiz("A"), 0)
         bundle = os.path.join(self.home, self.etta("export", now=minute_at(20))["path"])
@@ -324,7 +276,6 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
         self.init(home=fresh)
         probes = self.etta("placement", "probes", home=fresh, now=minute_at(22))["probes"]
         quiz = [dict(test_cli.mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         started = self.etta("quiz", "new", "--accept-warnings", "--kind", "placement",
                             "--file", self.write("placement.json", quiz), home=fresh, now=minute_at(23))
         self.etta("quiz", "save", "--file", self.write("part.json", {"answers": {"q1": "b"}}), home=fresh,
@@ -333,21 +284,14 @@ class ACommandRefusedForTheLockTouchesNothing(ProjectCase):
         self.assertFalse(os.path.exists(os.path.join(fresh, store.IMPORT_MARK_FILE)))
         status = self.etta("status", home=fresh, now=minute_at(26))
         self.assertEqual(status["pending_quiz"]["quiz_id"], started["quiz_id"])
-        # Repeating the step works, and the reply still names the quiz it discards.
         applied = self.etta("import", bundle, "--apply", home=fresh, now=minute_at(27))
         self.assertEqual(applied["discarded_quiz"], {"quiz_id": started["quiz_id"], "kind": "placement"})
         self.assertEqual(self.state(fresh)["concepts"], self.state()["concepts"])
 
 
 class TwoCommandsAtTheSameMoment(ProjectCase):
-    """C067 and the faults it explains (C024, C025, C125): two commands that overlapped could
-    both read the record, and the one whose save was then refused had already written a file of
-    its own, sometimes over the file of the command that was saved.
-
-    Each test runs one command in this process and, at the moment that command has read the
-    record and written nothing yet, a second command as a real process, to its end. The first
-    holds the folder's lock from before it read, so the second waits and is refused: it has
-    written nothing, and the first's files are the ones the record names."""
+    """Each test runs one command in this process and, once it has read the record and before it writes, a second one
+    as a real process, to its end. The first holds the folder's lock, so the second is refused."""
 
     def setUp(self):
         super().setUp()
@@ -355,7 +299,7 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.addCleanup(HomeCase._restore_now, previous)
 
     def during(self, first, second, now="2026-12-21T16:00:00Z"):
-        """Returns (the first command's exit code and reply, the second's reply)."""
+        """Returns (the first command's reply, the second's reply)."""
         seen = {}
         real_load = store.load
 
@@ -399,14 +343,12 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.assertIs(self.etta("doctor", now="2026-12-21T16:05:00Z")["healthy"], True)
 
     def submitted(self, quiz):
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                   "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
         self.etta("quiz", "submit", "--file", self.write("answers.json", answers_for(quiz, ("q2",))),
                   now="2026-12-21T15:15:00Z")
 
     def test_two_judgments_of_one_quiz(self):
-        """C024: the refused judgment had replaced the saved one's quiz record and report."""
         self.placed()
         quiz = standard_quiz("A")
         self.submitted(quiz)
@@ -420,7 +362,6 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.assertEqual(review["score"]["correct"], 9, "the quiz's file is the one the record names")
         report = next(path for path in recorded["dirty"] if path.startswith("quizzes/") and path.endswith(".md"))
         self.assertIn("9 of 10", self.read(report))
-        # Sent again afterward, the other judgment is refused as a quiz already recorded.
         before = tree(self.home)
         again = self.etta("quiz", "record", "--file", strict_one, now="2026-12-21T16:06:00Z", code=2)
         self.assertIn(again["code"], ("E_NO_PENDING_QUIZ", "E_ALREADY_RECORDED"))
@@ -428,10 +369,7 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.assertIs(self.etta("doctor", now="2026-12-21T16:07:00Z")["healthy"], True)
 
     def test_two_saves_of_a_quiz_in_progress(self):
-        """C025: the refused save had rewritten the quiz in progress, dropping the answer that
-        the other command had reported as saved."""
         self.placed()
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                   "--file", self.write("quiz.json", standard_quiz("A")), now="2026-12-21T15:10:00Z")
         self.during(("quiz", "save", "--file", self.write("b.json", {"answers": {"q1": "b"}})),
@@ -440,10 +378,8 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.assertEqual(len(self.events("quiz_save")), 1)
 
     def test_two_submissions_of_one_quiz(self):
-        """C025: a refused submit had left its answers in the quiz in progress, with no event."""
         self.placed()
         quiz = standard_quiz("A")
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings", "alg_001", "--kind", "standard",
                   "--file", self.write("quiz.json", quiz), now="2026-12-21T15:10:00Z")
         first = self.write("first.json", answers_for(quiz, ("q2",)))
@@ -453,7 +389,6 @@ class TwoCommandsAtTheSameMoment(ProjectCase):
         self.assertEqual(len(self.events("quiz_submit")), 1)
 
     def test_two_reviews_of_one_project(self):
-        """C125: the refused review had replaced the saved review's feedback and evaluation."""
         pid = "alg_proj_03"
         self.open_project(pid)
         good = self.write("good.json", {"score": 91, "summary": "Review A scored 91.", "strengths": ["clear"],
@@ -495,7 +430,6 @@ class AReviewWhoseSaveIsRefusedLeavesNoFiles(ProjectCase):
 class TheEarlyCheckWaitsAsTheSaveDoes(HomeCase):
 
     def test_a_lock_that_goes_while_the_check_waits_does_not_refuse_the_command(self):
-        """Guards the repair: the early check waits for a save in progress, as the save itself does."""
         lock = write_lock(self.home)
         state = store.load(self.home)
         real_sleep = time.sleep
@@ -510,7 +444,6 @@ class TheEarlyCheckWaitsAsTheSaveDoes(HomeCase):
         self.assertFalse(os.path.exists(lock))
 
     def test_an_abandoned_lock_and_no_lock_let_the_command_go_on(self):
-        """Guards the repair: only a lock a command may still hold makes the check wait."""
         state = store.load(self.home)
         store.refuse_if_stale(self.home, state)
         lock = write_lock(self.home, store.LOCK_ABANDONED_SECONDS + 30)
@@ -574,7 +507,7 @@ class AnImportAcrossAHoleInTheHistory(CliCase):
         self.assertIs(rebuilt["identical"], True, rebuilt)
         self.etta("set", "days_per_week", "3", home=fresh, now="2026-12-21T17:08:00Z")
         self.assertIs(self.etta("rebuild", home=fresh, now="2026-12-21T17:09:00Z")["identical"], True)
-        # With every snapshot lost on the new device, the history gives the same record back.
+        # With every snapshot lost, the history alone gives the same record.
         kept = self.state(fresh)
         for name in ("state.json", "state.json.bak"):
             os.remove(os.path.join(fresh, name))
@@ -585,7 +518,6 @@ class AnImportAcrossAHoleInTheHistory(CliCase):
             self.assertEqual(again[section], kept[section], section)
 
     def test_a_complete_export_is_imported_with_an_ordinary_event(self):
-        """Guards the repair: only an export that was not complete costs a whole-state event."""
         self.placed()
         self.sit("alg_001", "standard", standard_quiz("A"), 0)
         exported = self.etta("export", now="2026-12-21T17:01:00Z")
@@ -673,13 +605,12 @@ class ARegradeBothDevicesMade(ReplayCase):
         self.assertHealthy()
 
     def test_the_same_score_is_already_there_and_nothing_is_said(self):
-        """Guards the repair: the very same correction on both devices is still settled quietly."""
         _quiz_id, reply = self.both_regrade(mine=0.5, other=0.5)
         self.assertEqual((reply["carried"], reply["not_carried"]), ([], []), reply["say"])
         self.assertEqual(reply["already"], 1)
 
     def test_a_question_corrected_before_the_devices_parted_does_not_count_as_different(self):
-        """Guards the repair: a later correction's event lists the earlier question too."""
+        """A later correction's event lists the earlier question too."""
         quiz_id = self.other.quiz(replay_at(31), SHARED_QUIZ_ON, standard_quiz("RV"), wrong=("q1", "q8"))
         self.other.amend(replay_at(35), quiz_id, {"q8": {"score": 0.5, "basis": "regrade"}})
         shutil.rmtree(self.mine.home)
@@ -700,7 +631,7 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
     def test_the_last_change_stands_when_it_returns_to_the_other_devices_value(self):
         self.other.set(replay_at(31), "daily_goal_minutes", 45)
         self.mine.set(replay_at(40), "daily_goal_minutes", 15)
-        self.mine.set(replay_at(90), "daily_goal_minutes", 45)      # the latest change of all
+        self.mine.set(replay_at(90), "daily_goal_minutes", 45)
         self.assertEqual((self.goal(), self.goal(self.other)), (45, 45))
         reply = self.replay(self.set_aside())
         self.assertEqual(self.goal(), 45, reply["say"])
@@ -710,7 +641,7 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
         self.assertHealthy()
 
     def test_a_replay_stopped_between_the_two_changes_still_ends_at_the_last(self):
-        """Guards the repair: planned afresh, the change already replayed is found by its time."""
+        """Planned afresh, the change already replayed is found by its time."""
         self.other.set(replay_at(31), "daily_goal_minutes", 45)
         self.mine.set(replay_at(40), "daily_goal_minutes", 15)
         self.mine.set(replay_at(90), "daily_goal_minutes", 45)
@@ -724,7 +655,6 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
         self.assertEqual([event["payload"]["value"] for event in self.replayed()], [15, 45])
 
     def test_one_change_to_the_other_devices_value_is_still_already_there(self):
-        """Guards the repair: with no earlier change in the sitting, the value alone settles it."""
         self.other.set(replay_at(31), "daily_goal_minutes", 45)
         self.mine.set(replay_at(40), "daily_goal_minutes", 45)
         reply = self.replay(self.set_aside())
@@ -732,7 +662,6 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
         self.assertEqual(self.goal(), 45)
 
     def test_two_changes_both_older_than_the_other_devices_are_named_and_not_applied(self):
-        """Guards the repair: an earlier change that loses by time does not unsettle the later one."""
         self.mine.set(replay_at(31), "daily_goal_minutes", 15)
         self.mine.set(replay_at(32), "daily_goal_minutes", 45)
         self.other.set(replay_at(40), "daily_goal_minutes", 45)
@@ -748,8 +677,6 @@ class ASettingChangedTwiceInOneSitting(ReplayCase):
 
 @unittest.skipIf(os.name == "nt", "a file name cannot hold a backslash on Windows")
 class AFileWhoseNameCannotBeCarried(LinkedTest):
-    """Every command a separate program, against the tests' stand-in store."""
-
     in_process = False
 
     def test_sync_status_names_it_once_with_its_reason(self):
@@ -769,18 +696,15 @@ class AFileWhoseNameCannotBeCarried(LinkedTest):
         again = self.computer.command(["sync", "status"], self.at(12))
         self.assertEqual([item["path"] for item in again["kept_here"]], ["notes/my\\work.txt"])
         self.assertEqual(again["kept_here_not_told"], [], "the learner is told once")
-        # The other device gets the file with a plain name, and not this one.
         phone = self.phone()
         self.assertEqual(phone.start(slug=self.fake.slug, root=self.sandbox)["step"], "ready")
         self.assertEqual(os.listdir(os.path.join(phone.home, "notes")), ["plain.txt"])
-        # Renamed, it is carried, and no longer listed.
         os.rename(os.path.join(self.home, "notes", "my\\work.txt"), os.path.join(self.home, "notes", "my-work.txt"))
         renamed = self.computer.command(["sync", "status"], self.at(13))
         self.assertEqual(renamed["kept_here"], [])
         self.assertIs(renamed["unsaved"], True)
 
     def test_a_file_held_back_for_its_size_is_listed_beside_it(self):
-        """Guards the repair: the two reasons share the list, each entry with its own."""
         with open(os.path.join(self.home, "odd\\name.txt"), "w", encoding="utf-8") as handle:
             handle.write("x\n")
         with open(os.path.join(self.home, "big-photo.raw"), "wb") as handle:
@@ -830,15 +754,13 @@ class WholeNumbersAtTheEdgeOfAFloat(CliCase):
         self.assertEqual(failed, [])
 
     def test_whole_numbers_that_really_differ_are_still_wrong(self):
-        """Guards the repair: the gap of 1 is far above float rounding at these sizes."""
         for answer, key in (("1000000008", "1000000007"), ("1000000001", "1000000000"), ("3628801", "3628800"),
                             ("123456789013", "123456789012"), ("10^12+1", "10^12"),
                             ("100000000000001", "100000000000000"), ("8200000000000100", "8.2*10^15")):
             self.assertEqual(compare(answer, key), "incorrect", (answer, key))
 
     def test_the_allowance_for_rounding_is_neither_nothing_nor_wide(self):
-        """A square root has no exact value here, so the floats decide. No test met the allowance: it
-        could be set to nothing, or a thousand times wider, and every test still passed."""
+        """A square root has no exact value here, so the floats decide."""
         self.assertEqual(compare("sqrt(4)*4.1*10^15", "8200000000000000"), "correct")
         self.assertEqual(compare("sqrt(4)*4100000000000004", "8200000000000000"), "incorrect")
 
@@ -847,7 +769,6 @@ class WholeNumbersAtTheEdgeOfAFloat(CliCase):
         quiz = standard_quiz("WN")
         quiz[5] = fill("WN: how many meters is 8.2 petameters?", "82*10^14")
         quiz[6] = fill("WN: how many meters is 8.7 petameters?", "8700000000000000")
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         answers = answers_for(quiz)
@@ -864,7 +785,6 @@ def choices(prompt, right):
 
 
 class QuestionsThatDifferInTheCaseOfASymbol(CliCase):
-    """f and F, g and G, v and V name different things: such questions are not a repeat."""
 
     def new(self, quiz, code=0):
         return self.etta("quiz", "new", "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz),
@@ -882,8 +802,6 @@ class QuestionsThatDifferInTheCaseOfASymbol(CliCase):
         self.assertEqual(self.new(quiz)["n"], 10)
 
     def test_a_true_repeat_is_still_refused(self):
-        """Guards the repair (and the decision that a word-for-word repeat is refused): the same
-        question again, with other spacing, or with its options in another order."""
         self.placed()
         for change in ("same", "spacing", "shuffled"):
             with self.subTest(change=change):
@@ -997,7 +915,6 @@ class RepeatedTickLabels(CliCase):
         self.assertNotIn("warnings", self.chart(bars))
 
     def test_axes_that_read_true_carry_no_warning(self):
-        """Guards the repair: ordinary charts, and the large axes the earlier fix made distinct."""
         self.placed()
         for spec in (line_chart([[0, 0], [1, 4.9], [2, 9.8], [3, 14.7]]),
                      line_chart([[2019, 251000], [2020, 256200], [2021, 262900], [2022, 268400]]),
@@ -1016,7 +933,6 @@ class RepeatedTickLabels(CliCase):
         quiz = standard_quiz("TL")
         quiz[0] = dict(quiz[0], prompt="TL: which trial of the figure gave the largest reading?",
                        chart=line_chart([[1, 100000.0], [2, 100000.5], [3, 100001.2], [4, 100002.0]]))
-        # C325: the warning this quiz draws is accepted.
         reply = self.etta("quiz", "new", "--accept-warnings",
                           "alg_001", "--kind", "standard", "--file", self.write("quiz.json", quiz))
         self.assertEqual(reply["n"], 10)
@@ -1034,7 +950,6 @@ class RepeatedTickLabels(CliCase):
 class TheMixedSheetThatIsPlanned(CliCase):
     """`quiz plan` sizes the sheet for the daily goal, whatever time `session` was given."""
 
-    # The learner with plain reviews due today that the existing mixed sheet tests build.
     roots = test_audit_progress.MixedOfferThroughTheCommandLine.roots
     learner = test_audit_progress.MixedOfferThroughTheCommandLine.learner
 
@@ -1049,13 +964,12 @@ class TheMixedSheetThatIsPlanned(CliCase):
         offered, planned = self.offered_and_planned(goal=30, due=4, minutes=60)
         self.assertEqual((len(offered), len(planned)), (4, 3))
         self.assertEqual(planned, offered[:3], "the concept left off stays due as a review of its own")
-        sentence = instructions(REFERENCES, "quiz-kinds.md")    # the sheets moved there (C102)
+        sentence = instructions(REFERENCES, "quiz-kinds.md")
         self.assertIn("one concept more or one fewer than the offer named", sentence)
         self.assertNotIn("may hold one concept more than the offer named", sentence)
         self.assertIn("a concept left off stays due as a review of its own", sentence)
 
     def test_the_plan_can_hold_one_concept_more(self):
-        """Guards the documents: the other direction, which they already named."""
         offered, planned = self.offered_and_planned(goal=15, due=4, minutes=30)
         self.assertEqual((len(offered), len(planned)), (3, 4))
         self.assertEqual(planned[:3], offered)
@@ -1071,16 +985,8 @@ def seen(mistakes):
 
 
 class ARelabelThenCorrections(CliCase):
-    """C301: this class pinned the repair for a relabel that the earlier engine made. That
-    engine moved a relabeled mistake on the concept's row and left the quiz record's own copy
-    of the mistakes under the first label; a correction subtracted that copy from the row, so
-    the engine marked each relabel it had moved in the copy ("in_record") and caught up the
-    others before a correction.
-
-    None of that is left. Every kept mistake names the quiz and the question it comes from,
-    and a correction takes exactly those off the row. A relabel moves the mistake on the row
-    only: the record's copy stays under the first label, as the earlier engine left it, and
-    the same scenarios must end with every mistake counted once."""
+    """A relabel moves the mistake on the concept's row only: the quiz record's copy keeps the first label. Each kept
+    mistake names its quiz and question, so a correction takes exactly those off the row."""
 
     CONCEPT = "alg_001"
 
@@ -1088,7 +994,6 @@ class ARelabelThenCorrections(CliCase):
         """A standard quiz with the questions in `labels` answered wrongly. Returns its id."""
         self.placed()
         quiz = choice_quiz("UT", 10, transfers=2)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   self.CONCEPT, "--kind", "standard", "--file", self.write("quiz.json", quiz),
                   now=minute_at(0))
@@ -1110,8 +1015,7 @@ class ARelabelThenCorrections(CliCase):
             json.dump(record, handle, ensure_ascii=False, indent=1)
 
     def relabel_leaving_the_records_copy(self, quiz_id, qid, minute, concept=None):
-        """Relabel, and see that the record's copy of the row is left under the first label
-        with no mark on the log entry, while the row names the answer under the new one."""
+        """Relabel, and check that the record's copy of the row keeps the first label while the row has the new one."""
         def part(record):
             return record["per_concept"][concept] if concept else record
         before = self.record(quiz_id)
@@ -1138,7 +1042,6 @@ class ARelabelThenCorrections(CliCase):
         self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.assertEqual(self.kept(), [("corrected_error", 1), ("first_error", 1), ("third_error", 1)])
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
-        # Failed before the fix: corrected_error came out seen twice.
         self.assertEqual(self.kept(), [("corrected_error", 1), ("first_error", 1)])
         record = self.record(quiz_id)
         self.assertEqual(seen(record["after"]["mistakes"]), self.kept(), "each grading writes the copy again")
@@ -1152,7 +1055,6 @@ class ARelabelThenCorrections(CliCase):
         quiz_id = self.sat({"q8": "first_error", "q9": "second_error", "q10": "third_error"})
         self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.amend(quiz_id, {"q9": KEY_ERROR}, 30)
-        # Failed before the fix: corrected_error stayed although q9 was now right.
         self.assertEqual(self.kept(), [("first_error", 1), ("third_error", 1)])
         self.assertHealthy()
 
@@ -1161,16 +1063,12 @@ class ARelabelThenCorrections(CliCase):
         self.relabel_leaving_the_records_copy(quiz_id, "q9", 20)
         self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 2)])
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
-        # Failed before the fix: corrected_error 2 and same_error 1.
         self.assertEqual(self.kept(), [("corrected_error", 1), ("same_error", 1)])
         self.assertHealthy()
 
     def test_the_quizs_mistakes_are_found_on_the_row_whatever_the_records_copy_says_of_them(self):
-        """C301: this was test_a_correction_saved_since_the_relabel_already_wrote_the_copy_again,
-        which took the "in_record" mark off a relabel's entry by hand. There is no mark now.
-        Here the record's copy of the row is put back by hand to how the first grading left
-        it, with all four mistakes under one label: the two corrections still take each of
-        the quiz's own answers off the row once, because the row names them."""
+        """The record's copy is put back by hand as the first grading left it, with all four mistakes under one label.
+        The corrections still find the quiz's answers, because the row names them."""
         quiz_id = self.sat({"q7": "same_error", "q8": "same_error", "q9": "same_error", "q10": "same_error"})
         first = self.record(quiz_id)["after"]["mistakes"]
         self.assertEqual(seen(first), [("same_error", 4)])
@@ -1187,7 +1085,6 @@ class ARelabelThenCorrections(CliCase):
         self.assertHealthy()
 
     def test_a_relabel_made_now_needs_no_catching_up(self):
-        """Guards the repair: the present engine's own relabel, then two corrections."""
         quiz_id = self.sat({"q8": "same_error", "q9": "same_error", "q10": "third_error"})
         self.amend(quiz_id, {"q9": RELABEL}, 20)
         self.amend(quiz_id, {"q10": KEY_ERROR}, 30)
@@ -1197,14 +1094,12 @@ class ARelabelThenCorrections(CliCase):
         self.assertHealthy()
 
     def test_on_a_mixed_sheet_the_concepts_own_part_is_counted_once(self):
-        # C301: was test_on_a_mixed_sheet_the_concepts_own_part_is_caught_up; nothing is caught up.
         self.placed()
         roots = test_cli.Part2Commands.opening(constants.MIXED_MAX_CONCEPTS)
         test_cli.Part2Commands.completed_rows(self, roots)
         chosen = [item["id"] for item in self.etta("quiz", "plan", "--kind", "mixed")["concepts"]]
         each = constants.MIXED_QUESTIONS_PER_CONCEPT
         quiz = sheet("UT", chosen, each)
-        # C325: the warning this quiz draws is accepted.
         self.etta("quiz", "new", "--accept-warnings",
                   "--kind", "mixed", "--file", self.write("mixed.json", quiz), now=minute_at(1))
         first, second = chosen[0], chosen[1]
@@ -1216,7 +1111,6 @@ class ARelabelThenCorrections(CliCase):
                             now=minute_at(11))["quiz_id"]
         self.relabel_leaving_the_records_copy(quiz_id, "q1", 20, concept=first)
         self.amend(quiz_id, {"q2": KEY_ERROR}, 30)
-        # Failed before the fix: corrected_error came out seen twice on the first concept.
         self.assertEqual(self.kept(first), [("corrected_error", 1)])
         self.assertEqual(self.kept(second), [("same_error", 1)], "another concept's part is left alone")
         self.assertHealthy()
@@ -1224,8 +1118,6 @@ class ARelabelThenCorrections(CliCase):
 # --- two paths the tutor walks that only library tests covered ----------------------------------
 
 class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
-    """The decided behavior (the import discards the fresh folder's quiz, and says so), as the
-    tutor meets it: in the printed replies of `import` and `import --apply`."""
 
     def test_the_dry_run_announces_it_and_the_apply_reports_it(self):
         self.placed()
@@ -1236,7 +1128,6 @@ class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
         self.assertNotIn("would_discard_quiz", self.etta("import", bundle, home=fresh, now=minute_at(21)))
         probes = self.etta("placement", "probes", home=fresh, now=minute_at(22))["probes"]
         quiz = [dict(test_cli.mc("Probe: " + probe["title"]), concept_id=probe["id"]) for probe in probes]
-        # C325: the warning this quiz draws is accepted.
         started = self.etta("quiz", "new", "--accept-warnings", "--kind", "placement",
                             "--file", self.write("placement.json", quiz), home=fresh, now=minute_at(23))
         self.etta("quiz", "save", "--file", self.write("part.json", {"answers": {"q1": "b"}}), home=fresh,
@@ -1261,10 +1152,8 @@ class AnImportOverAQuizInProgressThroughTheCommandLine(CliCase):
 
 
 class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
-    """`sync unlink --keep folder` with a set-aside sitting that can be neither replayed nor
-    written as a sitting file: the printed reply says where the work was kept."""
+    """The set-aside sitting can be neither replayed nor written as a sitting file."""
 
-    # The linked folder with one sitting set aside that the library tests of this path build.
     NOTE = test_audit_sync.UnlinkKeepsSetAsideWorkTest.NOTE
     setUp = test_audit_sync.UnlinkKeepsSetAsideWorkTest.setUp
     at = staticmethod(test_audit_sync.UnlinkKeepsSetAsideWorkTest.at)
@@ -1294,7 +1183,6 @@ class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(test_audit_sync.snapshot(os.path.join(self.home, *self.kept.split("/"))), before,
                          "moved as it was")
         self.assertTrue(self.holds_the_note(self.kept + "/" + replayaside.EVENTS_FILE))
-        # The folder goes on as an ordinary one.
         self.assertIs(self.command("doctor")["healthy"], True)
         self.assertIs(self.command("status")["ok"], True)
 
@@ -1314,9 +1202,7 @@ class UnlinkKeepsDamagedSetAsideWorkThroughTheCommandLine(unittest.TestCase):
 class WhatAReplayCarriesOfARelabel(unittest.TestCase):
 
     def test_the_tutor_is_told_that_a_relabel_is_added_as_a_step_of_its_own(self):
-        # Since the quiz log, a replay sends the relabel again (tests/test_review_corrections.py
-        # shows what it leaves), so the reference no longer warns that it is not carried.
-        sync = instructions(REFERENCES, "sync-problems.md")    # the table of problems moved there (C102)
+        sync = instructions(REFERENCES, "sync-problems.md")
         self.assertIn("A correction or a relabel made in the sitting is added as a step of its own, to a quiz "
                       "from before the sitting as well", sync)
         self.assertIn("corrected or relabeled in another way keeps that device's change", sync)
