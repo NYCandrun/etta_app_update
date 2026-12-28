@@ -759,14 +759,10 @@ class BuildOrdering(unittest.TestCase):
             self.assertEqual(found, session.go_on(state, self.JUMP, TODAY))
             return found
         ahead = {"astr_003": studied("astr_003", 1)}
-        self.assertEqual(go_on(ahead), {
-            "subject": "astrophysics", "id": "astr_004", "title": "Title of astr_004",
-            "say": "That is the course order. To go on in Astrophysics instead, Title of astr_004 is next there."})
-        self.assertEqual(go_on(dict(ahead, astr_001=studied("astr_001", 3), astr_002=studied("astr_002", 0)))["say"],
-                         "That is the course order. To go on in Astrophysics instead, Title of astr_004 is next "
-                         "there.", "from the lesson begun last, past those already studied")
-        self.assertIn("astr_002 is next there; it rests on", go_on({"astr_001": {
-            "attempts": 1, "mastery": 0.4, "lesson_started": days_ago(1), "due": days_ago(-1)}})["say"])
+        self.assertEqual(go_on(ahead), {"subject": "astrophysics", "id": "astr_004", "title": "Title of astr_004",
+                                        "say": "Or go on in Astrophysics: Title of astr_004 is next there."})
+        self.assertEqual(go_on(dict(ahead, astr_001=studied("astr_001", 3), astr_002=studied("astr_002", 0)))["id"],
+                         "astr_004", "from the lesson begun last, past those already studied")
         self.assertIsNone(go_on({}), "nothing begun")
         self.assertIsNone(go_on({"alg_001": studied("alg_001", 1)}), "in course order")
         self.assertIsNone(go_on(dict(ahead, alg_001=studied("alg_001", 0))), "back in course order since")

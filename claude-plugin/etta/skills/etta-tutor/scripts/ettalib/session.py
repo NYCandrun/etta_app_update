@@ -1917,8 +1917,7 @@ def _go_on(view):
         return None
     title = _title(cur, left[0])
     return {"subject": subject, "id": left[0], "title": title,
-            "say": "That is the course order. To go on in %s instead, %s is next there%s."
-                   % (_domain_label(subject), title, _rests_on(view, left[0]))}
+            "say": "Or go on in %s: %s is next there." % (_domain_label(subject), title)}
 
 
 def _new_item(view, cid):

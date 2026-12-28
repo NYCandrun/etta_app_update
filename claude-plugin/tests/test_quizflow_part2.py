@@ -466,9 +466,9 @@ class Check(QuizCase):
         self.assertEqual(reply["say"].split(" Badge earned:")[0],
                          "4 of 6 right - Variables and Expressions needs some work: placement counted it as "
                          "known, but this check says otherwise. You'll want Variables and Expressions first, "
-                         "because Properties of Operations and Combining Like Terms build on it, so those wait "
-                         "until it is learned. If we stop here, Variables and Expressions comes back as a "
-                         "lesson next time.")
+                         "because Properties of Operations and Combining Like Terms build on it, though you "
+                         "can go straight on if you'd rather. If we stop here, Variables and Expressions comes "
+                         "back as a lesson next time.")
         self.assertNotIn("retry", reply["say"])
         self.assertEqual(reply["xp"], [], "no review XP for a check that was not passed")
         self.assertEqual(session.status(self.state, CUR, "alg_004", START.date())["status"], "locked")

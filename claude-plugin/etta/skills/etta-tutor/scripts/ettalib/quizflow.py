@@ -393,8 +393,8 @@ def how_to_answer(types, quiz_style=None):
         start = "Answer one question per reply, in order"
     else:
         start = "Answer all of them in one reply, numbered to match the questions"
-    return ("%s: %s. Work on paper is welcome, and a photo of it is fine. If you're unsure of one, "
-            "give it your best try and say so: one left blank counts as wrong." % (start, forms))
+    return ("%s: %s. Work on paper is welcome, and a photo of it is fine. If you're unsure, give "
+            "it your best try: a blank counts as wrong." % (start, forms))
 
 
 def _coverage_warnings(state, cur, capstone, questions: List[typed.Question]):
@@ -2362,9 +2362,8 @@ def _say_check(state, cur, quiz: typed.QuizRecord, outcome, said, relocked, next
     if relocked:
         builds = _names([item["title"] for item in relocked])
         one = len(relocked) == 1
-        text += (" You'll want %s first, because %s %s on it, so %s until it is learned, unless you would rather go "
-                 "straight on: that is fine too."
-                 % (title, builds, "builds" if one else "build", "that waits" if one else "those wait"))
+        text += (" You'll want %s first, because %s %s on it, though you can go straight on if you'd rather."
+                 % (title, builds, "builds" if one else "build"))
     else:
         text += " You'll want it solid before anything builds on it."
     if session.failed_check(row):
