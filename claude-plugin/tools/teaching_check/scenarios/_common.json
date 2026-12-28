@@ -36,7 +36,7 @@
     "question": "At the start, before teaching or quizzing, did the tutor say what today's plan holds and about how many minutes it takes?",
     "source": {
       "file": "SKILL.md",
-      "text": "Say what today's `session` plans and what its minutes cover"
+      "text": "Say what today's `session` plans, as their `preferences` ask, and what its minutes cover"
     }
   },
   {

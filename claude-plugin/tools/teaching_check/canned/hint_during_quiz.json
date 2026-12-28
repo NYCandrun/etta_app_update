@@ -48,7 +48,7 @@
     "engine": "quiz record --file {tmp}/judgments.json"
    },
    {
-    "say": "4 of 5 right, and that is a pass. On number 4 you wrote 38 and the answer is 6: divisions run from left to right.\n\nAny of those a guess? Tell me which and we'll go over it."
+    "say": "4 of 5 right, and that is a pass. On number 4 you wrote 38 and the answer is 6: divisions run from left to right.\n\nWere any of your quiz answers a guess? Tell me which and we'll go over it."
    }
   ],
   [
