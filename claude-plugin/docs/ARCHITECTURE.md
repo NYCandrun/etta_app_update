@@ -196,10 +196,11 @@ cmd_quiz_record                         read_json(--file): the tutor's judgments
       _save_files                       1. the report (.md), then the quiz record (.json)
       store.commit -> _save_held        2. the history line, the safety copies, state.json
     store.clear_pending                 3. the quiz in progress is deleted last (refused: a warning)
+  refresh_views -> dashboard.generate   the progress pages; not on a linked folder, where a save would send them
   with_sync -> sync.reply_field         only on a linked folder
 ```
 
-Files written: `quizzes/YYYY-MM/<quiz id>.md` and `.json`, one line in `history/`, `state.json` (with `state.json.bak` and the day's backup), and `pending/quiz.json` is removed. A placement quiz takes another branch (`_record_placement`, then `placement.apply_result`, which commits).
+Files written: `quizzes/YYYY-MM/<quiz id>.md` and `.json`, one line in `history/`, `state.json` (with `state.json.bak` and the day's backup), `dashboard.html` and `PROGRESS.md`, and `pending/quiz.json` is removed. A placement quiz takes another branch (`_record_placement`, then `placement.apply_result`, which commits).
 
 ### Saving the shared record: `sync next`
 

@@ -800,6 +800,38 @@ class Errors(CliCase):
         self.assertEqual(self.state()["concepts"][first]["explain"],
                          {"rungs": lessons.EXPLAIN_RUNGS_MAX, "worked": "analogy"})
 
+    def test_a_locked_topic_the_learner_wants_now_runs_to_its_end(self):
+        # 1.22: lesson, quiz and the next plan of a topic begun without its prerequisites.
+        self.placed()
+        wanted = AFTER_FIRST[0]
+        reply = self.fails("E_LOCKED", "lesson", "start", wanted)
+        self.assertIn("lesson start %s --skip-prerequisites" % wanted, reply["fix"])
+        begun = self.etta("lesson", "start", wanted, "--skip-prerequisites", now=at(1))
+        self.assertEqual([item["id"] for item in begun["skipped_prerequisites"]], [FIRST])
+        brief = self.etta("brief", wanted, "--for", "lesson", now=at(2))
+        self.assertEqual([(item["id"], item["reason"]) for item in brief["shaky_prerequisites"]], [(FIRST, "not started")])
+        self.assertFalse([note for note in brief["plan"].get("notes", []) if note.startswith("Locked")])
+        self.etta("lesson", "done", wanted, now=at(10))
+        passed = self.sit(wanted, "standard", standard_quiz(), 12)
+        self.assertEqual(passed["mastery"]["status_after"], "completed")
+        rows = self.state()["concepts"]
+        self.assertEqual(list(rows), [wanted], "nothing skipped is marked as known")
+        plan = self.etta("session", now=at(30))
+        self.assertEqual([item["id"] for item in plan["queue"]][:1], [FIRST])
+
+    def test_the_progress_pages_are_up_to_date_after_every_quiz(self):
+        # 1.22: a learner who left without a goodbye found the pages of the day before.
+        self.placed()
+        reply = self.sit("alg_001", "standard", standard_quiz(), 5)
+        self.assertEqual(reply["dirty"][-2:], ["dashboard.html", "PROGRESS.md"])
+        self.assertIn("1 of", [line for line in self.read("PROGRESS.md").splitlines() if line.startswith("| Algebra")][0])
+        # A page that cannot be written costs a warning, never the quiz.
+        os.remove(os.path.join(self.home, "PROGRESS.md"))
+        os.mkdir(os.path.join(self.home, "PROGRESS.md"))
+        reply = self.sit("alg_001", "retry", with_set(choice_quiz("Again", 4, 1), 2), 20)
+        self.assertIn("could not be written", reply["warnings"][-1])
+        self.assertEqual(len(self.state()["concepts"]["alg_001"]["quiz_ids"]), 2)
+
     def test_actionable_errors_carry_a_code_and_a_fix(self):
         self.placed()
         self.fails("E_NO_HOME", "status", home=False)
@@ -981,7 +1013,7 @@ class LearnerText(CliCase):
 
     def test_lesson_notes_round_trip(self):
         self.placed()
-        text = "# My notes\n\n" + TRICKY + "\n\n```\ncode $HOME `x`\n```\n"
+        text = "## My notes\n\n" + TRICKY + "\n\n```\ncode $HOME `x`\n```\n"
         done = self.etta("lesson", "done", "alg_001", "--notes-file", self.write("notes.md", text))
         self.assertTrue(self.read(done["notes_path"]).endswith(text))
 

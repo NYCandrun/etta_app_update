@@ -725,7 +725,8 @@
           "prerequisites": [
             "astro_032",
             "em_022",
-            "mech_025"
+            "mech_025",
+            "em_038"
           ],
           "learning_objectives": [
             "Describe gravitational waves as ripples in spacetime propagating at the speed of light",

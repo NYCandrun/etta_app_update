@@ -593,6 +593,11 @@ def testout_offer(state, cur, cid, today):
                testout_way_in(state, cur, cid, outside[0], today)))
 
 
+def start_anyway(cid):
+    """The last sentence of an E_LOCKED fix: the way past the lock, which is the learner's to choose."""
+    return " If the learner wants it now all the same: lesson start %s --skip-prerequisites." % cid
+
+
 def testout_way_in(state, cur, cid, domain, today):
     """What to do first about the subject `domain`, which a test-out on `cid` rests on and cannot vouch for:
     the topics of it that are missing, and its own test-out while that is open. That one alone when many are
@@ -1720,7 +1725,12 @@ def pace(state, cur):
                 parts.append("all %d of %s" % (entry["total"], name))
             else:
                 parts.append("%d of %s %d" % (entry["included"], _possessive(name), entry["total"]))
-        listed = parts[0] if len(parts) == 1 else "%s, then %s" % (names_of(parts[:-1]), parts[-1])
+        if len(parts) == 1:
+            listed = parts[0]
+        elif route == "direct":
+            listed = "%s, with %s coming in as they open" % (names_of(parts[:-1]), parts[-1])
+        else:
+            listed = "%s, then %s" % (names_of(parts[:-1]), parts[-1])
         first = "The %s route to %s is %d concepts: %s" % (
             "direct" if route == "direct" else "full", names(target), len(included), listed)
         first += "; the rest of the course comes afterward." if len(included) < len(cur.ids()) else "."
@@ -1815,12 +1825,16 @@ def _years_text(years):
 
 
 def _new_candidates(view, domain):
+    """The new material open now, in the order it is offered: begun lessons first (a finished one before one that
+    is not), then course order. On the direct route the target subject's own topics come before that, as soon
+    as they are open, then the other topics on the way to it."""
     cur = view.cur
-    on_path, _ = _route_targets(view)
+    on_path, target = _route_targets(view)
     candidates = [cid for cid in cur.ids()
                   if (domain is None or cur.domain(cid) == domain) and view.is_new_candidate(cid)]
     candidates.sort(key=lambda cid: (not _lesson_begun(view, cid), not view.row(cid)["lesson_done"],
-                                     0 if on_path is None or cid in on_path else 1,
+                                     on_path is not None and cur.domain(cid) != target,
+                                     on_path is not None and cid not in on_path,
                                      cur.domain_rank(cur.domain(cid)), view.position(cid)))
     return candidates
 

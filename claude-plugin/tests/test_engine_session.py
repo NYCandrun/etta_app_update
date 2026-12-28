@@ -701,6 +701,21 @@ class BuildOrdering(unittest.TestCase):
         self.assertEqual(plan["queue"][0]["id"], "trig_001")
         self.assertEqual(plan["queue"][0]["why"], "next in Trigonometry")
 
+    def test_the_direct_route_serves_the_target_subject_as_soon_as_a_topic_of_it_is_open(self):
+        # 1.22 (the owner's decision): a learner who had reached quantum mechanics and came for it was given
+        # the leftovers of calculus first, for they come earlier in the course.
+        cur = FakeCurriculum([
+            ("alg_001", "algebra", []), ("trig_001", "trigonometry", []), ("trig_002", "trigonometry", []),
+            ("astr_001", "astrophysics", []), ("astr_002", "astrophysics", ["trig_001"]),
+        ])
+        def order(route, rows=None):
+            state = make_state(rows or {}, goal=60, target="astrophysics", route=route, new_per_session=5)
+            return [item["id"] for item in session.build(state, cur, TODAY)["queue"]]
+        self.assertEqual(order("direct"), ["astr_001", "trig_001", "alg_001"])     # then what the target rests on
+        self.assertEqual(order("full"), ["alg_001", "trig_001", "trig_002"])
+        begun = {"alg_001": {"lesson_started": days_ago(1)}}
+        self.assertEqual(order("direct", begun)[:2], ["alg_001", "astr_001"])       # a begun lesson still leads
+
     def test_a_target_that_is_not_a_domain_is_ignored(self):
         cur = FakeCurriculum([("alg_001", "algebra", []), ("trig_001", "trigonometry", [])])
         for target in (None, "", "become an astronaut"):
@@ -2769,8 +2784,11 @@ class Pace(unittest.TestCase):
         self.assertLess(direct["to_target"], full["to_target"])
         self.assertTrue(direct["say"].startswith("The direct route to Single-Variable Calculus is %d concepts: "
                                                  % direct["to_target"]))
-        self.assertIn("then all %d of Single-Variable Calculus; the rest of the course comes afterward."
-                      % len(cur.domain_concepts(calculus)), direct["say"])
+        # the direct route teaches the target's own topics as soon as they are open, not after the rest
+        everything = "all %d of Single-Variable Calculus" % len(cur.domain_concepts(calculus))
+        self.assertIn(", with %s coming in as they open; the rest of the course comes afterward." % everything,
+                      direct["say"])
+        self.assertIn(", then %s; the rest of the course comes afterward." % everything, full["say"])
 
     def test_by_subject_is_in_course_order_and_within_each_total(self):
         for route, target in (("full", "single_variable_calculus"), ("direct", "single_variable_calculus"),

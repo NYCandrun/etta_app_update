@@ -5,7 +5,8 @@ owns the record of lessons (`lesson_started`, `lesson_done`, `explain` and `note
 notes page a lesson may leave (lessons/<domain>/<id>-<title>.md), and the learner's notes and preferences.
 
 What must always hold:
-  - a lesson on a locked concept is refused (E_LOCKED) before anything is changed;
+  - a lesson on a locked concept is refused (E_LOCKED) before anything is changed, unless the learner chose to
+    begin it without its prerequisites (start's `skip_prerequisites`): once begun it is open, like any other;
   - lesson XP is granted once per concept, and never for one already quizzed and completed;
   - the notes page is written before the commit: if the save then fails, a stray page is
     harmless, while a record naming a page that was never written would not be.
@@ -28,12 +29,17 @@ STRATEGY_MAX_CHARS = 40
 ELLIPSIS = "\u2026"
 
 
-def start(home, state, cur, cid, now):
+def start(home, state, cur, cid, now, skip_prerequisites=False):
     """Mark a lesson as begun. "first_lesson" is true while no concept has a finished lesson, so the tutor knows
-    to explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list."""
+    to explain how a lesson runs. A request for this lesson (`next`) is met, so it leaves the list.
+
+    `skip_prerequisites` begins a locked concept because the learner asked for it now. The reply and the event
+    then name the prerequisites not held ("skipped_prerequisites"); none of them is marked as known."""
     today = clock.today(state.get("settings"), now)
     meta = cur.meta(cid)
-    _refuse_if_locked(state, cur, meta, today)
+    skipped = _missing(state, cur, cid, today)
+    if skipped and not skip_prerequisites:
+        _refuse_if_locked(state, cur, meta, today)
     first = not any(isinstance(row, dict) and row.get("lesson_done")
                     for row in (state.get("concepts") or {}).values())
     row = store.row(state, cid)
@@ -41,8 +47,13 @@ def start(home, state, cur, cid, now):
         row["lesson_started"] = today.isoformat()
         store.set_row(state, cid, row)
     requestlist.drop(state, cid, "lesson")
-    saved = store.commit(home, state, "lesson_start", {"concept": cid}, now)
+    payload = {"concept": cid}
+    if skipped:
+        payload["skipped_prerequisites"] = skipped
+    saved = store.commit(home, state, "lesson_start", payload, now)
     out = {"concept": {"id": cid, "title": meta["title"]}, "dirty": saved["dirty"]}
+    if skipped:
+        out["skipped_prerequisites"] = [{"id": pid, "title": cur.meta(pid)["title"]} for pid in skipped]
     if first:
         out["first_lesson"] = True
     return out
@@ -221,8 +232,16 @@ def _write_notes(home, cur, meta, cid, today_text, notes_text, corrected=None):
     if not _has_text(notes_text):
         return None
     said = "*Corrected %s.*\n\n" % corrected if corrected else ""
-    text = _notes_header(cur, cid, today_text) + said + notes_text.strip() + "\n"
+    text = _notes_header(cur, cid, today_text) + said + _without_title(notes_text.strip()) + "\n"
     return store.write_text(home, _notes_place(meta, cid), text)
+
+
+def _without_title(notes_text):
+    """The tutor's notes without a title of their own, since the header has the title: a "# ..." first line that
+    is the only one. Where there are more, they are sections and stay."""
+    first, _, rest = notes_text.partition("\n")
+    titled = first.startswith("# ") and rest.strip() and "\n# " not in "\n" + rest
+    return rest.strip() if titled else notes_text
 
 
 def _has_text(notes_text):
@@ -292,16 +311,22 @@ def _xp_total(state):
     return (state.get("xp") or {}).get("total") or 0
 
 
+def _missing(state, cur, cid, today):
+    """The prerequisites that keep this concept locked; none when it is open."""
+    info = session.status(state, cur, cid, today)
+    return info["blocked_by"] if info["status"] == "locked" else []
+
+
 def _refuse_if_locked(state, cur, meta, today):
-    info = session.status(state, cur, meta["id"], today)
-    if info["status"] != "locked":
+    missing = _missing(state, cur, meta["id"], today)
+    if not missing:
         return
-    needs = ", ".join(cur.meta(pid)["title"] for pid in info["blocked_by"])
+    needs = ", ".join(cur.meta(pid)["title"] for pid in missing)
     raise EttaError(
         "E_LOCKED",
         "%s is locked: the learner does not yet hold %s." % (meta["title"], needs),
         "Teach or review the prerequisite first (session shows what is next)"
-        + session.testout_offer(state, cur, meta["id"], today))
+        + session.testout_offer(state, cur, meta["id"], today) + session.start_anyway(meta["id"]))
 
 
 def _notes_header(cur, cid, today_text):

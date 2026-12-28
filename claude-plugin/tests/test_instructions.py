@@ -272,6 +272,66 @@ class FrontMatter(unittest.TestCase):
         self.assertLess(text.count("\n"), 500)
 
 
+class WhatALearnerAsksFor(unittest.TestCase):
+    """What the tutor does when a learner wants something the plan did not offer, each in the file that is
+    open when it is asked."""
+
+    def row(self, opening):
+        found = [line for line in read(os.path.join(SKILL_DIR, "SKILL.md")).splitlines()
+                 if line.startswith('| "' + opening)]
+        self.assertEqual(len(found), 1, opening)
+        return found[0]
+
+    def test_a_goal_and_a_wish_for_today_are_two_things(self):
+        # A goal kept as a note never reached the planner, so the plan went back to course order.
+        row = self.row("I'm aiming for X")
+        self.assertIn('"I want X now"', row)
+        for command in ("`ETTA set target <subject>`", "`set route direct`", "`session --domain <subject>`",
+                        "`ETTA lesson start <id> --skip-prerequisites`"):
+            self.assertIn(command, row)
+        self.assertIn("a test-out of it", row)
+        asked = skill_section("## Things learners ask for")
+        self.assertNotIn("an agreed plan", asked)
+        self.assertIn("A goal is `set target` and what comes next is `ETTA next`, not a note", asked)
+        self.assertIn('"I want X now" in SKILL.md',
+                      reference_section("onboarding.md", "## 5. Where to start"))
+
+    def test_a_learner_who_wants_no_quiz_still_gets_the_rest(self):
+        self.assertIn("give the refresher, lesson or go-over all the same", self.row("No quiz today"))
+
+    def test_a_yes_or_no_question_about_progress_is_answered_first(self):
+        self.assertIn('("Am I behind?") gets yes or no first', self.row("How am I doing?"))
+
+    def test_homework_is_coached_by_the_row_that_is_always_in_view(self):
+        self.assertIn("| A homework or exam problem | Coach it, without giving the answer: ask what they have tried",
+                      read(os.path.join(SKILL_DIR, "SKILL.md")))
+
+    def test_what_a_skipped_check_does_is_said_as_it_is(self):
+        # The lesson goes ahead. The text said that the check came back before it did.
+        checks = reference_section("quiz-kinds.md", "## Checks")
+        self.assertIn("with fewer we learn this topic first", checks)
+        self.assertIn("the topic stays unchecked and the lesson goes ahead", checks)
+        self.assertIn("A skip covers this check only", checks)
+        self.assertNotIn("before the lesson that builds on it goes ahead", checks)
+
+
+class EvenMarks(unittest.TestCase):
+    def test_a_rubric_point_is_earned_whole_and_the_unit_asked_for_counts(self):
+        judging = reference_section("judging.md", "## Verifying and judging")
+        self.assertIn("Each point is earned whole or not at all", judging)
+        self.assertIn("another unit or a precision the answer does not reach", judging)
+
+    def test_no_likely_wrong_method_gives_the_key(self):
+        self.assertIn("no likely wrong method gives the key, rounding included",
+                      reference_section("quizzes.md", "## Authoring rules"))
+
+    def test_a_wrong_last_answer_is_put_right_before_the_sheet(self):
+        self.assertIn("If it was wrong, put that right in a message of its own, before the sheet",
+                      reference_section("quizzes.md", "## Presenting the sheet"))
+        self.assertIn("Work it yourself before you judge their answer",
+                      reference_section("teaching.md", "## Lesson structure"))
+
+
 class EngineNotes(unittest.TestCase):
     """engine.md states the rules the engine gained after review, with constants.py's values
     (test_hardening checks that every number in it is a constant)."""
@@ -604,14 +664,14 @@ class RulesAddedAfterTheTeachingTest(unittest.TestCase):
         self.assertIn("say there only that their last answer was right", presenting)
 
     def test_every_quiz_review_asks_which_answers_were_guesses(self):
-        self.assertIn("Any of those a guess?", skill_section("### The quiz protocol"))
+        self.assertIn("Were any of your quiz answers a guess?", skill_section("### The quiz protocol"))
 
     def test_a_stated_guess_is_gone_over_keeps_its_credit_and_leaves_a_note_when_it_shows_a_gap(self):
         # C038 (the owner's decision): a right answer the learner says was a guess keeps full
         # credit; when going over it shows they cannot do it, a note is saved, on any quiz.
         text = read(os.path.join(SKILL_DIR, "references", "judging.md"))     # moved from quizzes.md (C102)
         reviewing = " ".join(text.split("\n## Reviewing results\n")[1].split("\n## ")[0].split())
-        self.assertIn("Any of those a guess?", reviewing)
+        self.assertIn("Were any of your quiz answers a guess?", reviewing)
         self.assertIn("keeps its credit", reviewing)
         self.assertIn("never lower or amend an answer because it was a guess", reviewing)
         self.assertIn("If going over it shows they cannot do it, save a `note`", reviewing)
@@ -1195,7 +1255,7 @@ class OneHomePerRule(unittest.TestCase):
 
     # (a pattern, the files that hold it, why it is in each)
     REPEATED = (
-        (r"Any of those a guess\?", ("SKILL.md", JUDGING),
+        (r"Were any of your quiz answers a guess\?", ("SKILL.md", JUDGING),
          "the one line that ends every review: SKILL.md is in view at the tenth quiz of a sitting as at the first"),
         (r"(?i)say nothing (about saving )?when (saving|it) works", ("SKILL.md", "references/sync.md"),
          "saving comes before the result on every recorded change, so the rule is in view all sitting"),

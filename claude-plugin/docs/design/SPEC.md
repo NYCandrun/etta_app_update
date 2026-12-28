@@ -333,9 +333,9 @@ def summary(state, today) -> dict                 # {"xp","level":{...},"streak"
 ```
 lessons.py:
 ```python
-def start(home, state, cur, cid, now) -> dict     # E_LOCKED if locked; sets lesson_started (first time only); event "lesson_start"; returns {"concept":{"id","title"},"dirty"}
+def start(home, state, cur, cid, now, skip_prerequisites=False) -> dict     # E_LOCKED if locked, unless skip_prerequisites (from 1.22: the learner wants the topic now; the reply and the event name what was skipped under "skipped_prerequisites"); sets lesson_started (first time only); event "lesson_start"; returns {"concept":{"id","title"},"dirty"}
 def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None) -> dict
-    # sets lesson_done; stores explain {"rungs","worked"} when rungs > 0; LESSON_XP once (flag l); touch_streak; if notes_text: writes lessons/<domain>/<id>-<slug>.md with a small header (title, date, objectives) followed by the text; event "lesson_done"; returns {"xp":[...],"notes_path","dirty"}
+    # sets lesson_done; stores explain {"rungs","worked"} when rungs > 0; LESSON_XP once (flag l); touch_streak; if notes_text: writes lessons/<domain>/<id>-<slug>.md with a small header (title, date, objectives) followed by the text, less a title of its own; event "lesson_done"; returns {"xp":[...],"notes_path","dirty"}
 def add_note(home, state, text, now) -> dict      # learner.notes newest first, NOTES_KEPT, NOTE_MAX_CHARS; event "note"
 ```
 

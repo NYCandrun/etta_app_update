@@ -27,8 +27,10 @@ payloads are read here by names that nothing but this list holds, so a change to
 to be checked against it:
   - any event: "replayed_from" (the original time of a replayed action), "replayed_quiz" (the id a
     replayed quiz had in its sitting);
-  - lesson_start, lesson_done: "concept"; on lesson_done also "rungs", "worked" and "notes", the page the
-    lesson wrote or "" for none (an event of 1.15.0 has no "notes", also when the lesson wrote a page);
+  - lesson_start, lesson_done: "concept"; on lesson_start also "skipped_prerequisites", the ids of those a
+    lesson was begun without because the learner chose to; on lesson_done also "rungs", "worked" and "notes",
+    the page the lesson wrote or "" for none (an event of 1.15.0 has no "notes", also when the lesson wrote a
+    page);
   - lesson_notes: "concept", and "was" and "now", the SHA-256 of the page's bytes before and after the
     correction ("was" is null when there was no page);
   - note, preference: "text"; setting: "key", "value"; request: "id" (the concept), "kind";
@@ -362,6 +364,8 @@ class _Replay(object):
             return step
         if kind in ("lesson_start", "lesson_done"):
             step.update(action=kind, concept=payload.get("concept"))
+            if kind == "lesson_start" and payload.get("skipped_prerequisites"):
+                step["skipped_prerequisites"] = payload["skipped_prerequisites"]
             if kind == "lesson_done":
                 step.update(rungs=payload.get("rungs"), worked=payload.get("worked"))
                 if payload.get("notes") == "":
@@ -1140,7 +1144,8 @@ class _Replay(object):
 
     def _do_lesson_start(self, step, state, stamp):
         cid = self._concept(step)
-        out = lessons.start(self.home, state, self.cur, cid, stamp)
+        out = lessons.start(self.home, state, self.cur, cid, stamp,
+                            skip_prerequisites=bool(step.get("skipped_prerequisites")))
         self._note_files(out)
         return CARRIED, self._lesson_item(step, cid, started=True)
 

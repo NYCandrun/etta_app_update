@@ -565,6 +565,7 @@ READ_BY_HAND = {
     "replayed_quiz": "any event: the same, for the events a replay of a quiz wrote",
     "replayed_from": "any event: the original time of a replayed action",
     "concept": "lesson_start, lesson_done, lesson_notes",
+    "skipped_prerequisites": "lesson_start",
     "rungs": "lesson_start, lesson_done",
     "worked": "lesson_start, lesson_done",
     "notes": "lesson_done (set aside: whether it says it wrote no page; this record's own: whether it names one)",

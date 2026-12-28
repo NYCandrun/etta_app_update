@@ -6,7 +6,7 @@ These quizzes follow `quizzes.md` and `judging.md` like any other, with the rule
 
 | Kind | When | Questions | Notes |
 |---|---|---|---|
-| `testout` | The learner says they already know a concept never quizzed | 8 (6 to 10); a capstone 10 | Pass at 80% with at least 6 counted answers; one a day per concept, and a longer wait after each fail; a fail changes no mastery or schedule |
+| `testout` | The learner says they already know a concept never quizzed | 10 (6 to 10) | Pass at 80% with at least 6 counted answers; a pass with one wrong at most completes the concept, one with more may need a short retry; one a day per concept, and a longer wait after each fail; a fail changes no mastery or schedule |
 | `check` | A placed concept, before something that builds on it | exactly 6 | At most 1 transfer question; ask without teaching |
 | `mixed` | Three or more reviews due | 3 per concept (2 to 4) | Sheet: needs `quiz plan` first |
 | `milestone` | Monthly look back, when `session` shows it due | 2 per concept (1 to 3) | Sheet: needs `quiz plan` first |
@@ -29,7 +29,8 @@ A capstone's test-out is described above; its key is checked twice too (below).
 
 A check measures whether a placed concept is really known, just before a lesson that builds on it. `brief <placed concept> --for check --before <the concept that builds on it>` gives the plan: 6 questions at the concept's own level, at most 1 transfer question.
 
-- Say what it is in one line ("placement (or a test-out) counted this as known; six quick questions to confirm before we build on it"). The learner may skip it: the concept stays placed, and the check is offered again before the lesson that builds on it goes ahead.
+- Say what it is, and what it can change, in one line ("placement (or a test-out) counted this as known; six quick questions to confirm before we build on it: 5 right confirms it, and with fewer we learn this topic first").
+- The learner may skip it. Say what that does: the topic stays unchecked and the lesson goes ahead, so a gap in it would show up there. The plan offers the check again until that lesson's quiz, and after that only if another new topic builds directly on it. A skip covers this check only; if they want none at all, save that with `note --preference`. The record keeps no list of skips: `ETTA outline <subject>` shows which topics are unchecked.
 - Which placed concept the plan checks, and on which day, is in "Placed concepts and checks" in `engine.md`; promise no check the plan has not queued.
 - Ask without teaching first; it is a measurement. Teach afterward from what the answers show.
 - `quiz new <placed concept> --kind check --file <quiz.json>`, then the usual protocol. Write new questions: the placement check's own question on this concept counts as already asked (`E_STALE_QUIZ`), since its review showed the answer.

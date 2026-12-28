@@ -1021,6 +1021,24 @@ class ShippedCurriculum(unittest.TestCase):
             self.assertIn(cid, route, target)
             self.assertIn(needed, route, target)
 
+    def test_a_concept_does_not_lean_on_the_order_of_the_course(self):
+        # The direct route teaches the topics of the target subject as soon as they are open, so
+        # what an objective uses has to be a prerequisite and not only an earlier subject or an
+        # earlier page: the oscillator in phase space, a dipole's radiated power without the energy
+        # a wave carries, work and potential energy in the electric potential.
+        for cid, needed in (
+                ("linalg_007", "trig_026"),
+                ("mech_027", "mech_048"),
+                ("mech_029", "mech_019"),
+                ("mech_033", "mech_019"),
+                ("mech_034", "mech_048"),
+                ("mech_043", "mech_019"),
+                ("em_004", "mech_010"),
+                ("em_029", "em_024"),
+                ("em_041", "em_022"),
+                ("astro_033", "em_038")):
+            self.assertIn(needed, self.cur.prereqs(cid), cid)
+
     def test_no_named_mistake_is_the_right_answer(self):
         # The dashboard prints a label to the learner as the mistake they made, and the tutor builds
         # wrong options from it. These named the right answer or a right step: L/R is the time

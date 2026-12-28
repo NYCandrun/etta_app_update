@@ -771,6 +771,8 @@ class LinkedReplies(LinkedTest):
     def test_a_recorded_change_carries_its_save_and_a_step_toward_one_carries_later(self):
         recorded = self.quiz(self.computer, 10)
         self.assertSaved()
+        # 1.22: the progress pages follow every quiz, but here that would send them to the page each time.
+        self.assertNotIn("dashboard.html", recorded["dirty"])
         minute = 20
         drifted = self.files.write({"q10": {"verdict": "correct", "basis": "key_error"}}, "changes")
         for argv, expected in (

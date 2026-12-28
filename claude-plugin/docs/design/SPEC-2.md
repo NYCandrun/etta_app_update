@@ -166,6 +166,9 @@ exactly `GATE`, one slip of two on a monthly milestone takes one away about 4 ti
 These figures are from before the rule for the second pass was added. That rule came from playing the first
 topic with the new-setting question missed each time: twelve passed reviews in twelve days, and still "not
 complete yet", with nothing else open. What it did to the pace is in 2.3.
+(version 1.22) A test-out asks 10 questions (6 to 10), and one passed with `TESTOUT_SLIPS` (1) wrong at most
+completes its concept, whichever question it was (`quizflow._strong_testout`; the owner's decision). It
+asked 8, so a pass with one new-setting question missed left the concept at 78%.
 Sitting-level consistency is still visible to the tutor: each row keeps `recent`, the last
 `RECENT_QUIZZES_KEPT` quizzes as `{"date","kind","percent"}`, newest first.
 
@@ -332,7 +335,11 @@ complete fewer.
 New candidates: "continue" items first, then order by (path rank, domain rank, canonical position).
 Path rank is 0 for every concept when `settings.route == "full"` (the default: the whole curriculum in
 order, as both apps did), and when `route == "direct"` it is 0 for concepts in `closure(target)` and 1
-for the rest (shortest route to the target first, everything else afterward).
+for the rest (shortest route to the target first, everything else afterward). (version 1.22) On the direct
+route the target subject's own open concepts come before the others, so a learner meets the subject they
+came for as soon as something in it is open; before, course order put a later subject's topics after
+every earlier subject's. An objective may therefore lean on nothing but its prerequisites, and ten links
+that course order had covered for were added (course version 7).
 
 `build()` result additions: `"goal_minutes"`, `"over_goal_by"` (0 when it fits), items carry
 `"kind": "review"|"relearn"|"continue"|"new"` and reviews `"refresh": bool`;
@@ -657,9 +664,9 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   (final) One check per new concept and at most one a day: checks already recorded today count
   against `CHECKS_PER_SESSION`; a new concept one of whose direct prerequisites was checked today needs
   no second check, and one resting on a different unchecked placement waits for the next day. A check
-  that does not fit with its concept comes alone (2.3). A skipped check is offered again before the
-  lesson: when the learner begins the lesson without it, the next plan puts the check immediately before
-  the `continue` item. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
+  that does not fit with its concept comes alone (2.3). A learner may skip a check: the lesson goes ahead
+  and the concept stays unchecked. While that lesson has no quiz, the next plan puts the check immediately
+  before the `continue` item; afterward it comes only when another new concept rests on the same one. A failed check (4/6 or worse) brings the concept back as a `relearn` item marked
   `after_check` (`session.failed_check`), priced at `RELEARN_MINUTES`: a first lesson from the check's
   mistakes. (final, the 1.14 audit) Two cases this rule did not cover. A check passed on its counted
   answers but left with fewer than `MIN_EVIDENCE_ROWS` of them, because a question was set

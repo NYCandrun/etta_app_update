@@ -1276,8 +1276,25 @@ class TestOut(QuizCase):
         self.assertEqual(self.new(cid=self.TARGET, kind="testout", quiz=choice_quiz("V 232", 8, 2),
                                   now=later(days=1, minutes=30))["n"], 8)
 
+    def test_one_wrong_answer_never_keeps_a_passed_test_out_from_completing_its_topic(self):
+        # 1.22 (the owner's decision): 7 of 8 with the miss in a new setting gave 78%, so what the pass was
+        # said to open stayed locked.
+        for n in (6, 8, 10):
+            with self.subTest(n=n):
+                self.setUp()
+                reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", n, 2), wrong=("q%d" % n,))
+                self.assertIs(reply["passed"], True)
+                self.assertEqual(reply["mastery"]["status_after"], "completed")
+                self.assertGreaterEqual(self.row(self.TARGET)["mastery"], C.GATE)
+                self.assertIn("alg_011", [item["id"] for item in reply["unlocked"]])
+                self.assertIn("is now complete", reply["say"])
+
+    def test_a_standard_quiz_with_one_wrong_is_scored_as_before(self):
+        reply = self.sit(quiz=choice_quiz("S", 8, 2), wrong=("q8",))
+        self.assertEqual((reply["passed"], reply["mastery"]["status_after"]), (True, "in_progress"))
+
     def test_a_pass_under_the_gate_still_seeds_and_comes_back_tomorrow(self):
-        reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q8",))
+        reply = self.sit(cid=self.TARGET, kind="testout", quiz=choice_quiz("T", 10, 2), wrong=("q1", "q10"))
         self.assertIs(reply["passed"], True)
         self.assertEqual(reply["mastery"]["status_after"], "in_progress")
         self.assertEqual(reply["schedule"]["interval_days"], 1)

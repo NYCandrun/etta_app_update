@@ -32,7 +32,7 @@ Results: `found: 1` comes with the status payload; `found: 2` or more lists `hom
 | `exports/` | Export zips (`etta-export-<date>.zip`), full copies kept before linking to a shared record (`etta-before-link-<date>.zip`), sitting files (`etta-sitting-<date>.zip`), and `etta-error-report.txt` after an `E_INTERNAL` | learner |
 | `.etta-lock`, `.etta-importing`, `.etta-import-journal` | Marks that come and go: a command is writing; an import is unfinished, and the list of the files it was putting in the folder ("Export and import") | engine only |
 | `.etta-sync/` | Only in a folder linked to a shared record: the link and where saving stands | engine only |
-| `dashboard.html`, `PROGRESS.md` | Progress views, written at setup and refreshed by `ETTA dashboard` (the tutor runs it at the end of any sitting that recorded something) | learner |
+| `dashboard.html`, `PROGRESS.md` | Progress views, written at setup and refreshed after every recorded quiz (except on a folder linked to a shared record) and by `ETTA dashboard`, which the tutor runs at the end of any sitting that recorded something | learner |
 
 Do not read or edit the engine-only files. Whatever you need is a command away, which keeps each sitting cheap however much history accumulates, and keeps the record consistent.
 

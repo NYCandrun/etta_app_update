@@ -57,6 +57,31 @@ class LessonStartTests(HomeCase):
         self.assertEqual(state["concepts"], before)
         self.assertEqual(self.reload()["seq"], seq)
 
+    def test_the_learner_may_begin_a_locked_concept_without_its_prerequisites(self):
+        # 1.22: "I want to do this now" had no answer but the prerequisites. Skipping them is the learner's
+        # choice: the topic is open from then on, and nothing skipped is marked as known.
+        state = self.new_state()
+        with self.assertRaises(EttaError) as caught:
+            lessons.start(self.home, state, self.cur, LOCKED, NOW)
+        self.assertIn("lesson start %s --skip-prerequisites" % LOCKED, caught.exception.fix)
+        out = lessons.start(self.home, state, self.cur, LOCKED, NOW, skip_prerequisites=True)
+        self.assertEqual(out["skipped_prerequisites"], [{"id": OPEN, "title": "Real Numbers"}])
+        self.assertEqual(self.events()[-1]["payload"], {"concept": LOCKED, "skipped_prerequisites": [OPEN]})
+        self.assertEqual(list(self.reload()["concepts"]), [LOCKED])
+        self.assertEqual(session.status(state, self.cur, LOCKED, TODAY)["status"], "in_progress")
+        self.assertEqual(session.status(state, self.cur, OPEN, TODAY)["status"], "available")
+        first = session.build(state, self.cur, TODAY)["queue"][0]
+        self.assertEqual((first["id"], first["why"]), (LOCKED, "lesson already started"))
+        lessons.done(self.home, state, self.cur, LOCKED, NOW)      # and it goes on to its quiz like any other
+        first = session.build(state, self.cur, TODAY)["queue"][0]
+        self.assertEqual((first["id"], first["why"]), (LOCKED, "lesson done; the quiz is next"))
+
+    def test_skipping_says_nothing_when_there_is_nothing_to_skip(self):
+        state = self.new_state()
+        out = lessons.start(self.home, state, self.cur, OPEN, NOW, skip_prerequisites=True)
+        self.assertNotIn("skipped_prerequisites", out)
+        self.assertEqual(self.events()[-1]["payload"], {"concept": OPEN})
+
     def test_concept_opens_once_its_prerequisite_is_held(self):
         state = self.new_state()
         quizzed(state, OPEN, mastery=0.9)
@@ -74,6 +99,27 @@ class LessonStartTests(HomeCase):
         with self.assertRaises(EttaError) as caught:
             lessons.start(self.home, state, self.cur, "alg_999", NOW)
         self.assertEqual(caught.exception.code, "E_UNKNOWN_CONCEPT")
+
+
+class LessonPageTitleTests(HomeCase):
+    """1.22: every saved page showed its title twice, the engine's and the one the tutor began the notes with."""
+
+    # (what the tutor wrote, what stands under the page's header)
+    CASES = (("# Real Numbers\n\n## The idea\n\nA line.", "## The idea\n\nA line."),
+             ("# Real numbers, in short\n\nA line.", "A line."),
+             ("No title.\n\nA line.", "No title.\n\nA line."),
+             ("# The idea\n\nA.\n\n# Example\n\nB.", "# The idea\n\nA.\n\n# Example\n\nB."),    # sections
+             ("# Nothing else", "# Nothing else"))
+
+    def test_a_page_has_one_title_and_loses_nothing_else(self):
+        state = self.new_state()
+        for wrote, kept in self.CASES:
+            with self.subTest(wrote=wrote):
+                page = lessons.done(self.home, state, self.cur, OPEN, NOW, notes_text=wrote)["notes_path"]
+                self.assertTrue(self.read(page).startswith("# Real Numbers\n"))
+                self.assertEqual(self.read(page).split("\n---\n\n", 1)[1], kept + "\n")
+                lessons.rewrite_notes(self.home, state, self.cur, OPEN, NOW, wrote)
+                self.assertEqual(self.read(page).split("\n---\n\n", 1)[1], "*Corrected 2026-12-21.*\n\n" + kept + "\n")
 
 
 class FirstLessonTests(HomeCase):

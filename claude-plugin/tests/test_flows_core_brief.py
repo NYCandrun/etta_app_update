@@ -610,7 +610,7 @@ class PlanTests(LearnerWithHistory):
             self.set_row(cid, mastery=0.9)
         plan = self.build("testout", cid=NEXT)["plan"]
         self.assertEqual((plan["kind"], plan["n_questions"]), ("testout", C.QUIZ_KINDS["testout"][0]))
-        self.assertEqual(plan["mix"], {"at_level": 3, "above": 2, "below": 1, "transfer": 2})
+        self.assertEqual(plan["mix"], {"at_level": 4, "above": 3, "below": 1, "transfer": 2})
         self.assertEqual(plan["difficulty"], [2, 3], "a test-out is never pitched at beginner level")
         # trig_001 is the one prerequisite never started and not placed
         self.assertIn("A pass (80% or more) also marks 1 unstarted prerequisite as placed, unverified.",
@@ -1375,6 +1375,9 @@ class CapstoneQuizTests(PlacedLearnerTests):
         self.assertEqual(single["est_minutes"], session.TESTOUT_MINUTES["concept"])
         # Completing the Square rests on alg_007 and alg_006, which is placed
         self.assertEqual(single["would_unlock"], ["Completing the Square"])
+        # 1.22: a single topic opens nothing until it is complete, and a pass with two wrong may not complete it.
+        self.assertIn("A pass would open: Completing the Square. With more than one wrong it may need one more "
+                      "passed quiz first, which can be a short retry the same day.", single["notes"])
 
     def test_a_failed_capstone_test_out_shows_in_every_brief(self):
         quiz_id = "q-20261221-090000-trig_005"
@@ -1446,7 +1449,7 @@ class ExplainRouteTests(HomeCase):
         trigonometry = self.cur.domain_concepts("trigonometry")
         self.assertEqual(route["to_learn"], len(trigonometry))
         self.assertEqual(route["by_subject"], {"Trigonometry": len(trigonometry)})
-        self.assertEqual(route["testouts"], [{"title": "Trigonometry Capstone", "places": len(trigonometry)}])
+        self.assertEqual(route["testouts"], [{"title": "Trigonometry Capstone", "lessons_saved": len(trigonometry)}])
         self.assertLess(route["after_testouts"], route["to_learn"])
         self.assertEqual(route["est_minutes"], route["after_testouts"] * C.NEW_MINUTES)
 
@@ -1457,7 +1460,7 @@ class ExplainRouteTests(HomeCase):
         blocked = {entry["title"]: entry["clear_with"] for entry in got["learner"]["blocked_by"]}
         self.assertEqual(blocked["Properties of Electromagnetic Waves"], "the Electromagnetism Capstone test-out")
         self.assertEqual(blocked["The Celestial Sphere and Coordinate Systems"], "a lesson")
-        testouts = {entry["title"]: entry["places"] for entry in got["route"]["testouts"]}
+        testouts = {entry["title"]: entry["lessons_saved"] for entry in got["route"]["testouts"]}
         # The capstone's credit also reaches concepts from earlier subjects on the way, so it
         # places at least every Electromagnetism concept still to learn.
         self.assertGreaterEqual(testouts["Electromagnetism Capstone"],

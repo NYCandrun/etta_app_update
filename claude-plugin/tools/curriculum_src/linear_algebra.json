@@ -162,7 +162,8 @@
           "id": "linalg_007",
           "title": "Geometric Interpretation of the Determinant",
           "prerequisites": [
-            "linalg_005"
+            "linalg_005",
+            "trig_026"
           ],
           "learning_objectives": [
             "Interpret the absolute value of the determinant as the scaling factor for area (2D) or volume (3D)",

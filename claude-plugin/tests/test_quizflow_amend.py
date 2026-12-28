@@ -1287,9 +1287,9 @@ class AmendSpecialKinds(AmendCase):
         self.assertRaisesCode("E_AMEND_TOO_LATE", self.amend, failed["quiz_id"], {"q1": KEY_ERROR})
 
     def test_a_passed_testout_amended_does_not_seed_again(self):
-        passed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 8, 2), wrong=("q8",))
+        passed = self.sit(cid="alg_010", kind="testout", quiz=choice_quiz("T", 10, 2), wrong=("q1", "q10"))
         self.assertEqual(passed["mastery"]["status_after"], "in_progress")
-        reply = self.amend(passed["quiz_id"], {"q8": KEY_ERROR})
+        reply = self.amend(passed["quiz_id"], {"q10": KEY_ERROR})
         self.assertNotIn("seeded", reply)
         self.assertEqual(reply["mastery"]["status_after"], "completed")
         self.assertEqual(len(store.load_quiz_record(self.home, passed["quiz_id"])["seeded"]), 7)

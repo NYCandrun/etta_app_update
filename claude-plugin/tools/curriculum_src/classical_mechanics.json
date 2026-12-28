@@ -812,7 +812,8 @@
           "prerequisites": [
             "mech_014",
             "mech_024",
-            "mech_018"
+            "mech_018",
+            "mech_019"
           ],
           "learning_objectives": [
             "Reduce the two-body problem to a one-body problem using the reduced mass μ = m₁m₂/(m₁ + m₂)",
@@ -919,7 +920,8 @@
           "id": "mech_027",
           "title": "Applications of Non-Inertial Frames",
           "prerequisites": [
-            "mech_026"
+            "mech_026",
+            "mech_048"
           ],
           "learning_objectives": [
             "Analyze the Foucault pendulum as evidence of Earth's rotation",
@@ -968,7 +970,8 @@
           "title": "Euler's Equations of Rigid Body Motion",
           "prerequisites": [
             "mech_028",
-            "mech_018"
+            "mech_018",
+            "mech_019"
           ],
           "learning_objectives": [
             "Derive Euler's equations for torque-free rotation in the body frame",
@@ -1103,7 +1106,8 @@
           "id": "mech_033",
           "title": "The Hamiltonian and Hamilton's Equations",
           "prerequisites": [
-            "mech_031"
+            "mech_031",
+            "mech_019"
           ],
           "learning_objectives": [
             "Define the Hamiltonian via the Legendre transform H = Σ pᵢq̇ᵢ − L",
@@ -1122,7 +1126,8 @@
           "id": "mech_034",
           "title": "Phase Space and Liouville's Theorem",
           "prerequisites": [
-            "mech_033"
+            "mech_033",
+            "mech_048"
           ],
           "learning_objectives": [
             "Represent the state of a system as a point in phase space (q, p)",

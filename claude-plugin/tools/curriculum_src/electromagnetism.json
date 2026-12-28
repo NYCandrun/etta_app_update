@@ -84,7 +84,8 @@
           "title": "Electric Potential",
           "prerequisites": [
             "em_003",
-            "mvc_026"
+            "mvc_026",
+            "mech_010"
           ],
           "learning_objectives": [
             "Define electric potential V as the line integral of E and compute V for point charges and continuous distributions",
@@ -819,7 +820,8 @@
           "title": "The Magnetic Vector Potential and Gauge Freedom",
           "prerequisites": [
             "em_021",
-            "mvc_040"
+            "mvc_040",
+            "em_022"
           ],
           "learning_objectives": [
             "Define the vector potential A by B = ∇ × A and compute A for simple current distributions such as a long solenoid",
@@ -860,7 +862,8 @@
           "title": "Radiation from Accelerating Charges",
           "prerequisites": [
             "em_028",
-            "em_033"
+            "em_033",
+            "em_024"
           ],
           "learning_objectives": [
             "Derive the Larmor formula for radiated power from an accelerating point charge",

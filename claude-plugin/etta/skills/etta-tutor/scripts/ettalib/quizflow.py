@@ -489,7 +489,7 @@ def _refuse_unless_allowed(state, cur, concept, kind, today):
         raise EttaError("E_LOCKED",
                         "%s is locked: the learner does not yet hold %s." % (title, needs),
                         "Teach or review the prerequisite first"
-                        + session.testout_offer(state, cur, concept, today))
+                        + session.testout_offer(state, cur, concept, today) + session.start_anyway(concept))
     if kind in ("review", "retry") and attempts == 0:
         raise EttaError("E_NOT_ATTEMPTED",
                         "A %s quiz follows an earlier quiz, and %s has none yet." % (kind, title),
@@ -1890,7 +1890,7 @@ def _update_concept(state, cur, quiz: typed.EitherQuiz, cid, quiz_day):
     for (q, result), correct in zip(mine, right):
         window = mastery.push_window(window, correct, _as_transfer(q, result))
     new_mastery = mastery.composite(window)
-    if session.one_pass_completes(row) and _passed_on(quiz, cid):
+    if _passed_on(quiz, cid) and (session.one_pass_completes(row) or _strong_testout(quiz, right)):
         # So only a quiz that was not passed takes a completed concept away, and the next pass gives it back.
         new_mastery = max(new_mastery, C.GATE)
     fields, quality = _schedule_update(row, quiz, right, quiz_day, new_mastery)
@@ -1918,6 +1918,12 @@ def _update_concept(state, cur, quiz: typed.EitherQuiz, cid, quiz_day):
         row["completed_on"] = quiz["date"]
         store.set_row(state, cid, row)
     return quality
+
+
+def _strong_testout(quiz: typed.EitherQuiz, right):
+    """Whether this is a test-out with one wrong answer at most. A pass on one completes its concept whichever
+    question was missed: a miss in a new setting would otherwise hold it a point or two under the gate."""
+    return quiz["kind"] == "testout" and right.count(False) <= C.TESTOUT_SLIPS
 
 
 def _schedule_update(row, quiz: typed.EitherQuiz, right, quiz_day, new_mastery):

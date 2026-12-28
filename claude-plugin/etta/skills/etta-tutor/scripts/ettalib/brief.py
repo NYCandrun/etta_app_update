@@ -432,8 +432,8 @@ def _profile(state):
 
 def _route(state, cur, cid, today, places):
     """For `--for explain`: how far the concept is, counted in concepts not yet held (itself included). None
-    when nothing is left. "testouts" lists each capstone test-out that would place some of them;
-    "after_testouts" is the lessons left if all of those passed."""
+    when nothing is left. "testouts" lists each capstone test-out that would place some of them, with how many
+    ("lessons_saved": what a pass places beyond this route is not counted); "after_testouts" is the lessons left if all of those passed."""
     held = {}
     for each in cur.ancestors(cid) + [cid]:
         held[each] = session.held(state, cur, each, today)
@@ -453,7 +453,7 @@ def _route(state, cur, cid, today, places):
             continue
         settled = _capstone_places(state, cur, capstone, places) & wanted
         if settled:
-            testouts.append({"title": cur.meta(capstone)["title"], "places": len(settled)})
+            testouts.append({"title": cur.meta(capstone)["title"], "lessons_saved": len(settled)})
             covered |= settled
     after = len(wanted - covered)
     return {"to_learn": len(wanted), "by_subject": by_subject, "testouts": testouts,
@@ -494,7 +494,7 @@ def _plan(state, cur, cid, purpose, band, row, info, mistakes, shaky, situation)
     notes = []
     if info["status"] == "locked" and purpose not in ("testout",):
         notes.append("Locked: teach or review the prerequisites under blocked_by first"
-                     + session.testout_offer(state, cur, cid, situation["today"]))
+                     + session.testout_offer(state, cur, cid, situation["today"]) + session.start_anyway(cid))
     missed_twice = session.missed_twice_today(row, situation["today"])
     if missed_twice:
         notes.append(MISSED_TWICE_NOTE)
@@ -711,7 +711,11 @@ def _say_what_opens(state, cur, cid, placed, today, plan, notes):
         plan["would_unlock"] = opened[:WOULD_UNLOCK_SHOWN]
         plan["would_unlock_more"] = max(0, len(opened) - WOULD_UNLOCK_SHOWN) or None
         more = "; and %d more" % (len(opened) - WOULD_UNLOCK_SHOWN) if len(opened) > WOULD_UNLOCK_SHOWN else ""
-        notes.append("A pass would open: %s%s." % ("; ".join(opened[:WOULD_UNLOCK_SHOWN]), more))
+        said = "A pass would open: %s%s." % ("; ".join(opened[:WOULD_UNLOCK_SHOWN]), more)
+        if _kind(cur, cid) != "capstone":
+            said += (" With more than %s wrong it may need one more passed quiz first, which can be a short retry the "
+                     "same day." % session.NUMBER_WORDS[C.TESTOUT_SLIPS])
+        notes.append(said)
 
 
 def _credit_note(cur, cid, credited):

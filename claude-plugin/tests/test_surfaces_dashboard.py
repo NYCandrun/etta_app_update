@@ -24,7 +24,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 
 from test_surfaces_support import HomeCase, NOW, SmallHomeCase, TODAY, contrast, day  # noqa: E402
 
-from ettalib import clock, dashboard, gamify, quizflow, session, store  # noqa: E402
+from ettalib import clock, dashboard, gamify, placement, quizflow, session, store  # noqa: E402
 from ettalib.errors import EttaError  # noqa: E402
 from ettalib import mastery as mastery_calc  # noqa: E402
 from ettalib import constants as C  # noqa: E402
@@ -778,11 +778,19 @@ class SubjectMapTest(SmallCase):
         self.assertIn("Algebra • In progress 4 of 10 completed (2 placed, not yet checked) nothing earlier", subjects)
         curriculum = section(page, "Curriculum") if "<h2>Curriculum</h2>" in page else page
         self.assertIn('<span class="builds">Builds on Algebra and Trigonometry</span>', curriculum)
-        self.assertIn("| Pre-Calculus | 🔒 Locked | 0 of 2 completed | not started | Algebra and Trigonometry |",
+        self.assertIn("| Pre-Calculus | 🔒 Locked | 0 of 2 completed | no quizzes yet | Algebra and Trigonometry |",
                       text)
         # Average mastery of the quizzed concepts (alg_003 0.9, alg_004 0.55, alg_009 0.9); placed ones are not quizzed.
         self.assertIn("| Algebra | • In progress | 4 of 10 completed (2 placed, not yet checked) | 78% | "
                       "nothing earlier: a starting point |", text)
+
+    def test_a_subject_tested_out_of_is_not_called_not_started(self):
+        # 1.22: "Completed" stood beside "not started" for a subject whose topics are all placed.
+        placement.credit_subject(self.state, self.cur, self.cur.capstone("algebra"), TODAY)
+        _, page, text = self.generate()
+        line = [line for line in text.splitlines() if line.startswith("| Algebra |")][0]
+        self.assertIn("| no quizzes yet |", line)
+        self.assertNotIn("not started", text + visible(page))
 
     def test_long_names_wrap_into_the_box(self):
         self.assertEqual(dashboard._wrap("Thermodynamics and Statistical Mechanics", 21, 2),
@@ -960,7 +968,7 @@ class ProgressSeriesTest(SmallCase):
         seen = visible(progress)
         self.assertIn("Nov 30, 2026 1 75%", seen)
         self.assertIn("Algebra 3 (+3 since Nov 23)", seen)
-        self.assertIn("Pre-Calculus 0 not started", seen)
+        self.assertIn("Pre-Calculus 0 no quizzes yet", seen)
         self.assertEqual(progress.count('class="spark"'), 2)          # algebra and trigonometry were started
         self.assertIn("Algebra, average mastery: 75% in the week of Nov 30, 2026, 90% now", progress)
         self.assertIn("## Progress over time", text)

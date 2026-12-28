@@ -4,7 +4,7 @@ A quiz is a measurement: the record it feeds decides what the learner is shown n
 
 Contents: kinds · the quiz file · authoring rules · numbers, units and tolerance · figures · presenting the sheet · collecting answers · one-at-a-time style
 
-Read this before you write the first quiz of a sitting. It takes a quiz as far as the answers being in; `judging.md` takes it from there (read it before you judge the first quiz of a sitting). A test-out, a check, a mixed or milestone sheet and any quiz on a capstone have rules of their own on top of these, in `quiz-kinds.md`; correcting a quiz after it is recorded is in `amending.md`.
+This takes a quiz as far as the answers being in; `judging.md` takes it from there. A test-out, a check, a mixed or milestone sheet and any quiz on a capstone have rules of their own on top of these, in `quiz-kinds.md`.
 
 ## Kinds
 
@@ -71,7 +71,7 @@ These protect fairness: a learner marked wrong by a badly built question loses t
 - **Test what was taught:** a quiz straight after a lesson asks only kinds of problem the lesson showed or the learner tried; if an objective was cut short, teach it first rather than testing it cold.
 - **Fresh every time:** a review shows the learner every answer, so each quiz needs new problems, not new wording: new numbers and a new setting, never a lesson's worked example or "your turn" problem. The engine refuses (`E_STALE_QUIZ`, naming the id and the earlier quiz) a question from any of the concept's last six quizzes or its last test-out, even under new wording when it keeps the earlier numbers or options and answer. A repeat you only notice when grading is set aside ("The judgments file" in `judging.md`).
 - **No answer-revealing hints** anywhere on the sheet: not in a prompt or an option (write every option in the same form, with no note that applies the lesson's test), and no question's prompt or options may give away another's answer (check whenever questions share a function, figure or setting). No unreasonable precision.
-- **Check every option, not only the key,** before you seal: work the right answer; make sure each wrong option is false (an unsimplified, rearranged or looser but still true form of the answer is right) and no two options are equal in value; and apply each named misconception to the problem to confirm it gives exactly that answer, or drop the label. A quiz that draws a warning is not sealed: `quiz new` refuses it (`E_QUIZ_WARNINGS`), lists the warnings and keeps the file. Correct each one that applies and call `quiz new` again. When those left do not fit what the questions ask, call it with `--accept-warnings`; an accepted warning comes back in `warnings`, and it is not a flaw to mention to the learner.
+- **Check every option, not only the key,** before you seal: work the right answer; make sure each wrong option is false (an unsimplified, rearranged or looser but still true form of the answer is right) and no two options are equal in value; and apply each named misconception to the problem to confirm it gives exactly that answer, or drop the label. In any question, choose numbers for which no likely wrong method gives the key, rounding included. A quiz that draws a warning is not sealed: `quiz new` refuses it (`E_QUIZ_WARNINGS`), lists the warnings and keeps the file. Correct each one that applies and call `quiz new` again. When those left do not fit what the questions ask, call it with `--accept-warnings`; an accepted warning comes back in `warnings`, and it is not a flaw to mention to the learner.
 
 ## Numbers, units and tolerance
 
@@ -97,9 +97,9 @@ A question may show a graph: put a chart spec (the format in `charts.md`) in its
 
 - Number them 1 to N; list multiple-choice options with their letters.
 - Send the whole sheet in one message, under "Part 1" and "Part 2" headings when there are more than six questions, so it is easier to read; it is still answered in one reply. A learner who wants one question at a time can have the one-at-a-time style (below).
-- (With `first_quiz` in the status, first do step 6 of `onboarding.md`.) Say how to answer using the `say` that `quiz new` returns: all answers in one reply, numbered to match the questions; work on paper welcome; a photo of it fine; a blank allowed but marked wrong. Never write an example answer with letters or numbers in it: one made up straight after writing the key tends to copy the key, and in testing it did in most sittings.
+- (With `first_quiz` in the status, first do step 6 of `onboarding.md`.) Say how to answer using the `say` that `quiz new` returns: all answers in one reply, numbered to match the questions; work on paper welcome; a photo of it fine; a blank allowed but marked wrong. Never write an example answer with letters or numbers in it: one made up straight after writing the key tends to copy the key.
 - Do not reveal which questions are stretch or transfer, and do not show difficulty.
-- From the sheet's message to the submit, say nothing that grades or reminds: no "careful with number 3", no "check your signs". A rule repeated above the sheet is a hint too: say there only that their last answer was right; more goes in a message before it. "Got it" is neutral. If the learner asks for a hint: "I'll go through everything with you as soon as you've finished. If you're stuck, leave it blank and we'll look at it together afterward."
+- From the sheet's message to the submit, say nothing that grades or reminds: no "careful with number 3", no "check your signs". A rule repeated above the sheet is a hint too: say there only that their last answer was right; more goes in a message before it. If it was wrong, put that right in a message of its own, before the sheet. "Got it" is neutral. If the learner asks for a hint: "I'll go through everything with you as soon as you've finished. If you're stuck, leave it blank and we'll look at it together afterward."
 
 ## Collecting answers
 

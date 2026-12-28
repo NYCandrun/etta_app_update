@@ -59,7 +59,7 @@ if _paths.SCRIPTS_DIR not in sys.path:
 import etta  # noqa: E402
 from ettalib import constants as C  # noqa: E402
 from ettalib import (clock, lessons, projects, quizflow, quizlog, replay, replayaside, requestlist,  # noqa: E402
-                     store, syncids)
+                     session, store, syncids)
 from ettalib.errors import EttaError  # noqa: E402
 
 from test_typed_support import ArgumentWatch  # noqa: E402
@@ -861,6 +861,20 @@ class AlreadyThereTest(ReplayCase):
         again = self.replay(aside, now=at(300))
         self.assertEqual((again["already"], again["carried"]), (2, []))
         self.assertEqual(len(self.replayed()), 2)
+
+    def test_a_topic_begun_without_its_prerequisites_is_begun_so_here_too(self):
+        # 1.22: the lesson and the quiz of a locked topic the learner asked for are carried like any other.
+        mine, wanted = self.mine, "alg_010"
+        self.assertEqual(session.status(mine.state(), CUR, wanted, at(40).date())["status"], "locked")
+        mine.command(at(40), lambda state: lessons.start(mine.home, state, CUR, wanted, at(40), skip_prerequisites=True))
+        mine.command(at(45), lambda state: lessons.done(mine.home, state, CUR, wanted, at(45)))
+        mine.quiz(at(50), wanted, standard_quiz())
+        self.other.note(at(70), "Asks for diagrams")
+        reply = self.replay(self.set_aside())
+        self.assertEqual((self.kinds(reply["carried"]), reply["not_carried"]), (["lesson", "quiz"], []))
+        self.assertTrue(self.replayed()[0]["payload"]["skipped_prerequisites"])
+        self.assertEqual(session.status(mine.state(), CUR, wanted, at(150).date())["status"], "completed")
+        self.assertHealthy()
 
     def test_the_same_kind_of_action_in_the_same_second_on_another_device_is_an_action_of_its_own(self):
         # Both devices teach the same lesson in the very same seconds, as the next change after

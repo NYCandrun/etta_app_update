@@ -669,7 +669,7 @@ class AFolderWrittenByVersion115(StoredCase):
         self.call("lesson", "start", new)
         taught = self.call("lesson", "done", new, "--notes-file", self.words("# Notes\n\nA first look.\n"))
         earned += sum(grant["amount"] for grant in taught["xp"])
-        self.assertTrue(self.read(taught["notes_path"]).endswith("# Notes\n\nA first look.\n"))
+        self.assertTrue(self.read(taught["notes_path"]).endswith("\n---\n\nA first look.\n"))
         # An earlier quiz is corrected: the last quiz on its concept, one answer marked wrong.
         wrong = fixture["last_review_wrong"]
         before = self.stored_record(fixture["last_review"])

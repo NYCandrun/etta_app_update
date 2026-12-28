@@ -549,7 +549,9 @@ def curriculum_counts(cur):
 
 def cmd_lesson_start(call):
     from ettalib import lessons
-    out = lessons.start(call.home, call.state, call.cur, call.concept(call.args.concept), call.now)
+    args = call.args
+    out = lessons.start(call.home, call.state, call.cur, call.concept(args.concept), call.now,
+                        skip_prerequisites=args.skip_prerequisites)
     return with_sync(call, out, recorded=False)
 
 
@@ -685,7 +687,10 @@ def cmd_quiz_record(call):
     from ettalib import quizflow
     args = call.args
     judgments = read_json(args.file) if args.file else None
-    return with_sync(call, quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now))
+    out = quizflow.record(call.home, call.state, call.cur, judgments, args.felt, call.now)
+    if not is_linked(call.home):        # there the pages would be sent to the shared record after every quiz
+        refresh_views(call, out)
+    return with_sync(call, out)
 
 
 def cmd_quiz_discard(call):
@@ -1158,6 +1163,8 @@ def build_parser():
     lesson = group("lesson", "lesson start | lesson done | lesson notes")
     sub = add(lesson, "start", cmd_lesson_start, "a lesson has begun")
     sub.add_argument("concept", nargs="+")
+    sub.add_argument("--skip-prerequisites", action="store_true",
+                     help="begin a locked concept because the learner asked for it now")
     sub = add(lesson, "done", cmd_lesson_done, "a lesson has finished")
     sub.add_argument("concept", nargs="+")
     sub.add_argument("--rungs", type=int, default=0)

@@ -22,7 +22,7 @@ CURRICULUM_ID = "etta-unified"
 # Goes up by one in every release whose course differs from the one last published, and only then; the
 # data's index.json says the same number. A record remembers the number it was last saved with, and
 # opening it on another writes one "curriculum_upgrade" line into its history.
-CURRICULUM_VERSION = 6
+CURRICULUM_VERSION = 7
 
 # --- mastery -------------------------------------------------------------------
 WINDOW = 20                 # newest answers kept per concept; mastery is worked out from these
@@ -58,6 +58,7 @@ EXPERT_MASTERY = 0.95       # passed review at or above this mastery (not felt h
 EXPERT_MIN_INTERVAL_DAYS = 30   # ... is pushed out at least this far
 RETRIES_OFFERED_PER_DAY = 1 # short retries offered per concept per local day; an offer, not a limit
 TESTOUTS_PER_DAY = 1        # test-outs per concept per local day
+TESTOUT_SLIPS = 1           # wrong answers with which a passed test-out still completes its concept
 TESTOUT_WAIT_DAYS = (1, 3, 7)   # days before a test-out on a concept opens again after its first, its
                                 # second, and every later test-out that was not passed
 
@@ -76,7 +77,7 @@ QUIZ_KINDS = {
     "standard": (10, 8, 12),
     "review": (5, 4, 6),
     "retry": (4, 3, 5),
-    "testout": (8, 6, 10),
+    "testout": (10, 6, 10),
     "placement": (6, 6, 6),
     "mixed": (9, 6, 12),        # interleaved review of several due concepts
     "milestone": (20, 6, 20),   # monthly look back across everything completed
@@ -89,7 +90,7 @@ QUIZ_MIX = {
     "standard": {"at_level": 4, "below": 2, "above": 2, "transfer": 2},
     "review": {"at_level": 2, "below": 1, "above": 1, "transfer": 1},
     "retry": {"targeted": 4},
-    "testout": {"at_level": 3, "above": 2, "below": 1, "transfer": 2},
+    "testout": {"at_level": 4, "above": 3, "below": 1, "transfer": 2},
     "check": {"at_level": 4, "below": 1, "transfer": CHECK_TRANSFER_MAX},
 }
 REVIEW_TRANSFER = 1         # a review asks one question in a new setting (the brief's plan)

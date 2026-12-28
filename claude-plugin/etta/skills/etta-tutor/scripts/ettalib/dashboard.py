@@ -83,6 +83,7 @@ QUIZ_TITLES = {"placement": "Placement check", "mixed": "Mixed review sheet",
 JOURNAL_RESULTS = {"pass": ("✓", "Pass"), "revise": ("↻", "Revise")}
 REVIEW_DUE = "review due"
 PLACED_NOT_CHECKED = "placed, not yet checked"
+NO_LEVEL = "no quizzes yet"       # a subject whose concepts are untouched, or placed and never quizzed
 NO_PATTERNS = "No mistake patterns recorded yet."
 PROJECTS_OPEN_WHEN = "a project opens when the concepts it draws on are completed"
 STARTING_POINT = "nothing earlier: a starting point"
@@ -1196,7 +1197,7 @@ def _html_progress(view):
         out.append('<tr><td>%s</td><td class="n">%d%s</td><td>%s</td><td class="n">%s</td></tr>'
                    % (_e(domain["display_name"]), done[-1] if done else 0, _e(moved),
                       _spark_svg(trend["mastery"], weeks, domain["display_name"]),
-                      _level_text(domain["mastery"], "not started")))
+                      _level_text(domain["mastery"], NO_LEVEL)))
     out.append(TABLE_CLOSE)
     out.append("</section>")
     return "\n".join(out)
@@ -1618,7 +1619,7 @@ def _md_subjects(view):
         mark, word = STATUS_MARKS[domain["status"]]
         lines.append("| %s | %s %s | %s | %s | %s |"
                      % (_m(domain["display_name"]), mark, word, _m(_completed_words(domain)),
-                        _level_text(domain["mastery"], "not started"), _m(_builds_on(domain, view["names"]))))
+                        _level_text(domain["mastery"], NO_LEVEL), _m(_builds_on(domain, view["names"]))))
     return lines
 
 

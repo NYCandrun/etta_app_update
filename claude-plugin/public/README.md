@@ -23,7 +23,7 @@ One course, in order, from the number line to the cosmic microwave background.
 | **12** subjects in **143** sections | every subject ends in a capstone |
 | **1,650** learning objectives | three per concept: what the learner must be able to do |
 | **2,221** named mistakes | the slips each concept is known for, so a wrong answer can be diagnosed |
-| **1,222** prerequisite links | what must be held before a concept unlocks |
+| **1,232** prerequisite links | what must be held before a concept unlocks |
 | **43** projects | longer, open-ended work that uses a subject as a whole |
 
 ### The path
