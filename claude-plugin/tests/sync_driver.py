@@ -103,7 +103,7 @@ class Tutor(object):
         self.choose = choose                # the learner's name, when the page keeps several
         self.before_call = None
         self.steps = []
-        self.said = []                      # every "say" text
+        self.said = []
         self.asked = []                     # the "say" steps that asked the learner to choose
         self.reads = 0
         self.writes = 0
@@ -131,7 +131,6 @@ class Tutor(object):
         return self.run({"closing": True})
 
     def run(self, kwargs):
-        """Run `sync next` with these arguments, then follow the steps it prints to "ready"."""
         return self.follow(self.call(kwargs))
 
     def call(self, kwargs):

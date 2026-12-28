@@ -604,7 +604,7 @@ Interfaces fixed here so pieces can work at once (each may stub another's until 
 - `partkeys.part_key(relpath) -> key or None` (None: not carried).
 - `store.write_raw(home, relpath, data_bytes, mtime_ns)` and `store.remove_raw(home, relpath)`, with the same path checks as `write_text` but allowed on engine-owned files.
 - `transfer.export_zip(home, out_path) -> reply` and `transfer.import_zip(home, zip_path) -> reply`.
-- `replay.common_point(home, store_home) -> seq or None`, `replay.set_aside(home, seq, aside_dir) -> summary`, `replay.run(home, aside_dir, now) -> {"carried", "not_carried", "done"}` (resumable), `replay.write_sitting_file(aside_dir, out_path)` and `replay.read_sitting_file(path, aside_dir)`.
+- `replayaside.common_point(home, store_home) -> seq or None`, `replayaside.set_aside(home, seq, aside_dir) -> summary`, `replay.run(home, aside_dir, now) -> {"carried", "not_carried", "done"}` (resumable), `replayaside.write_sitting_file(aside_dir, out_path)` and `replayaside.read_sitting_file(path, aside_dir)`.
 
 | Piece | Owns | Needs | Done when |
 |---|---|---|---|

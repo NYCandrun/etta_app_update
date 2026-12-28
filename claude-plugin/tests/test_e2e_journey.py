@@ -1443,7 +1443,6 @@ class Journey(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(self.home, "backups"))),
                          ["state-%s.json" % day(n) for n in (1, 2, 3, 5, 9, 10)])
 
-        # Windows has no os.geteuid.
         if hasattr(os, "geteuid") and os.geteuid() != 0:
             self.assertFalse(os.access(os.path.join(self.skill, "scripts"), os.W_OK))
         after = snapshot(self.skill)

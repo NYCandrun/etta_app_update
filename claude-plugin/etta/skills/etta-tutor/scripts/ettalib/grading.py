@@ -76,7 +76,6 @@ def _grade_multiple_choice(question: typed.Question, text) -> typed.KeyedResult:
 
 
 def names_no_option(question: typed.Question, text):
-    """Whether a typed multiple-choice answer names none of the options ("I think b", "b?")."""
     return bool(text) and _chosen_option(question.get("options") or [], text) is None
 
 

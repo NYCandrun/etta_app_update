@@ -50,7 +50,7 @@ PACE_SIMULATED_DAYS = 300
 PACE_FOUR_DAYS = 4
 PACE_ABOUT_YEARS = 0.1
 NAMED_TIME_SLACK = 2            # minutes a plan may run over a time the learner named
-LESSON_MINUTES = C.NEW_MINUTES - C.QUIZ_MINUTES     # a lesson without its quiz
+LESSON_MINUTES = C.NEW_MINUTES - C.QUIZ_MINUTES
 NAMES_SAID_MAX = 5
 NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven")
 
@@ -520,7 +520,6 @@ def quiz_passed(entry):
 
 
 def one_pass_completes(row):
-    """Whether the next passed quiz completes this concept, whatever its last answers add up to."""
     return bool(row.get("completed_on")) or row["streak"] > 0
 
 
@@ -1019,8 +1018,6 @@ class _View:
 # --- the plan ----------------------------------------------------------------------
 
 class _PlanFacts:
-    """What every step of one plan reads."""
-
     def __init__(self, view, goal, new_per_session, due, sizes, catch_up, checked, asked, named=False):
         ceilings = plan_ceilings(goal, named)
         self.view = view
@@ -1028,12 +1025,12 @@ class _PlanFacts:
         self.half = ceilings["half"]
         self.stretch = ceilings["stretch"]
         self.limit = ceilings["limit"]
-        self.named = named                          # whether the minutes were named for today
+        self.named = named
         self.new_per_session = new_per_session
         self.due = due                              # every due review, in the order served
         self.sizes = sizes                          # {id: (kind, minutes)} for each of them
         self.catch_up = catch_up
-        self.allowed = max(0, C.CHECKS_PER_SESSION - len(checked))     # checks still open today
+        self.allowed = max(0, C.CHECKS_PER_SESSION - len(checked))
         self.asked = asked                          # the learner's requests: [(id, kind, date)]
         self.testouts = dict((cid, when) for cid, kind, when in asked if kind == TESTOUT_KIND)
         self.lessons_asked = dict((cid, when) for cid, kind, when in asked if kind != TESTOUT_KIND)
@@ -1458,7 +1455,6 @@ def _new_slots(candidates, new_per_session, goal, half, review_total):
 
 
 def _check_item(view, pid, for_cid, alone=False):
-    """`alone`: `for_cid` does not fit this sitting."""
     why = "placed, not yet checked; a quick check before " + _title(view.cur, for_cid)
     if alone:
         why += ", which follows at the next sitting"
@@ -1540,7 +1536,6 @@ def path(state, cur):
 
 
 def pace(state, cur):
-    """How far the learner's route runs, in concepts."""
     settings = state.get("settings") or {}
     route, target = settings.get("route") or C.ROUTE_DEFAULT, _route(state, cur)[1]
     subjects, totals = _subjects(cur)

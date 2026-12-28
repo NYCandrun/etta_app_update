@@ -146,7 +146,6 @@ class LoadCase(unittest.TestCase):
     # --- the learner's folders --------------------------------------------------------------
 
     def write(self, home, rel, text, when):
-        """A learner's file, written with an exact time."""
         data = text.encode("utf-8") if isinstance(text, str) else text
         store.write_raw(home, rel, data, ns(when))
 
@@ -182,7 +181,6 @@ class LoadCase(unittest.TestCase):
         return plan
 
     def publish(self, plan, version):
-        """Write a planned save's documents into the fake store, past its checks."""
         for item in plan["slots"]:
             self.fake.put_document(item["path"], json.loads(item["text"]))
             self.assertEqual(self.fake.document(item["path"])["version"], item["version"])
@@ -490,7 +488,7 @@ class ChangedLoad(JoinedCase):
         self.assertEqual(carried(self.home), carried(self.computer))
 
     def test_a_head_that_moved_with_no_part_changed_is_taken_from_the_head_alone(self):
-        self.save(when=later(20))                       # a new head, the same parts
+        self.save(when=later(20))
         out = self.drive(self.home)
         self.assertEqual(self.ops(), [syncsteps.OP_GET])
         self.assertEqual(out["status"], syncload.STATUS_READY)

@@ -39,7 +39,6 @@ def sha256(data):
 
 
 def empty(path):
-    """Leave a file with nothing in it, as a cut-short write does."""
     with open(path, "wb"):
         pass
 

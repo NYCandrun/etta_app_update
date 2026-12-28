@@ -736,9 +736,9 @@ class Errors(CliCase):
         self.assertIn("usage: etta.py", reply["fix"])
         self.fails("E_USAGE")
         self.fails("E_USAGE", "quiz")
-        self.fails("E_USAGE", "quiz", "new", "alg_001", "--file", "quiz.json")           # no --kind
+        self.fails("E_USAGE", "quiz", "new", "alg_001", "--file", "quiz.json")
         self.fails("E_USAGE", "quiz", "new", "alg_001", "--kind", "final", "--file", "quiz.json")
-        self.fails("E_USAGE", "brief", "alg_001")                                        # no --for
+        self.fails("E_USAGE", "brief", "alg_001")
         self.fails("E_USAGE", "session", "--minutes", "0")
         self.fails("E_USAGE", "status", now="yesterday")
         # A clock at the very edge of the calendar leaves no room to count days from it.

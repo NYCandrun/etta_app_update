@@ -25,11 +25,9 @@ _WRITTEN_NUMBER = re.compile(r"(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9
 # "(2,100)": the number 2100 in parentheses, or the point (2, 100). Only a person can tell.
 # "(2,000)" can only be the number.
 _PAIR_OR_NUMBER = re.compile(r"\(\s*[-\u2212]?\d{1,3},[1-9]\d{2}(?:\.\d*)?\s*\)")
-# White space between two numbers, as a token.
 _GAP = " "
 # A longer number has no exact value here: int() refuses thousands of digits.
 _WHOLE_DIGITS_MAX = 400
-# Of each part of a mixed number.
 _MIXED_DIGITS_MAX = 15
 # The spaces that count in an answer compared as text: "1 1/2 m" is not "11/2 m", and "m s" (meter
 # seconds) is not "ms".
@@ -78,7 +76,6 @@ def _bare(text):
 
 
 def _strip_repeated_prefix(text, prefix):
-    """`text` without every leading copy of `prefix` ("x=x=4" is "4")."""
     start = 0
     while text.startswith(prefix, start):
         start += len(prefix)
@@ -393,7 +390,6 @@ def _close(x, y):
 
 
 def _exact_whole(value):
-    """True for a whole number small enough for a float to hold exactly."""
     return abs(value) < _EXACT_WHOLE_LIMIT and value == math.floor(value)
 
 

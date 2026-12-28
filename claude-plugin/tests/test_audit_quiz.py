@@ -65,7 +65,6 @@ class AuditCase(QuizCase):
         return error
 
     def assertHealthy(self):
-        """`doctor` is healthy, and `rebuild` gives the saved state."""
         for command, key in (("doctor", "healthy"), ("rebuild", "identical")):
             code, out = etta.run(["--home", self.home, "--now", replay_support.iso(later(hours=3)), command])
             self.assertEqual(code, 0, out)

@@ -66,7 +66,6 @@ class StoreCase(unittest.TestCase):
         return os.path.join(self.home, *parts)
 
     def commit_row(self, when, cid="alg_001", **fields):
-        """One load-change-commit cycle, as a separate CLI call would do it."""
         state = store.load(self.home)
         row = store.row(state, cid)
         row.update(fields)
@@ -398,7 +397,7 @@ class Commit(StoreCase):
         self.assertEqual(on_disk["seq"], 1)
         self.assertEqual(on_disk["updated_at"], "2026-12-20T15:03:00Z")
         self.assertEqual(on_disk["checksum"], store.checksum(on_disk))
-        self.assertGreater(text.count("\n"), 20)                      # pretty-printed
+        self.assertGreater(text.count("\n"), 20)
         self.assertEqual(text, json.dumps(on_disk, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
         self.assertFalse(any(k.startswith("_") for k in on_disk))    # transient keys stay in memory
         leftovers = [n for _f, _d, names in os.walk(self.home) for n in names if n.endswith(".tmp")]
@@ -431,7 +430,7 @@ class Commit(StoreCase):
     def test_write_that_does_not_read_back_is_reported(self):
         self.init()
         state = store.load(self.home)
-        with mock.patch("ettalib.store._write_file"):      # the write silently does nothing
+        with mock.patch("ettalib.store._write_file"):
             with self.assertRaises(EttaError) as caught:
                 store.commit(self.home, state, "test", {})
         self.assertEqual(caught.exception.code, "E_WRITE_FAILED")
@@ -447,7 +446,6 @@ class Commit(StoreCase):
         self.assertEqual(store.load(self.home)["seq"], 0)
 
     def test_unsaveable_value_in_the_event_stops_before_anything_is_written(self):
-        # Infinity and NaN are not JSON.
         self.init()
         for value in (float("inf"), float("-inf"), float("nan")):
             state = store.load(self.home)
@@ -1123,7 +1121,7 @@ class Recovery(StoreCase):
         os.remove(self.path("state.json"))
         os.remove(self.path("state.json.bak"))
         shutil.rmtree(self.path("backups"))
-        os.remove(self.path("history", "2026-12", "2026-12-22.jsonl"))       # event 2 is gone
+        os.remove(self.path("history", "2026-12", "2026-12-22.jsonl"))
         state = store.load(self.home)
         self.assertEqual((state["_recovered_from"], state["_log_missing"]), ("history", 1))
         self.assertEqual(state["concepts"]["alg_001"]["attempts"], 3, "the best the log can tell")
@@ -1138,7 +1136,7 @@ class Recovery(StoreCase):
             before = handle.read()
         after, _ = self.commit_row("2026-12-23T15:05:00Z", "alg_002", attempts=1, mastery=0.4)
         with open(self.path("state.json"), "wb") as handle:
-            handle.write(before)                     # as if the process died before writing it
+            handle.write(before)
         self.assertEqual(json.loads(before)["seq"], 3)
         self.assertEqual(read_events(self.home)[-1]["seq"], 4)
 
@@ -1222,7 +1220,7 @@ class History(StoreCase):
         self.assertEqual(final["seq"], 30)
         self.assertNotIn("_recovered_from", final)
         self.assertGreater(len(final["concepts"]), 2)
-        self.assertGreater(len(os.listdir(self.path("history"))), 1)      # spans several months
+        self.assertGreater(len(os.listdir(self.path("history"))), 1)
         rebuilt = store.rebuild(self.home)
         self.assertEqual(saved_part(rebuilt), saved_part(final))
         self.assertEqual(saved_part(final), saved_part(state))
@@ -1234,7 +1232,7 @@ class History(StoreCase):
         before, _ = self.commit_row("2026-12-20T15:05:00Z", attempts=1)
         day_file = self.path("history", "2026-12", "2026-12-20.jsonl")
         with open(day_file, "a", encoding="utf-8") as handle:
-            handle.write('{"seq": 2, "at": "2026-12-20T15:06:00Z", "type": "quiz_rec')   # no newline
+            handle.write('{"seq": 2, "at": "2026-12-20T15:06:00Z", "type": "quiz_rec')
         rebuilt = store.rebuild(self.home)
         self.assertEqual(saved_part(rebuilt), saved_part(before))
         self.assertNotIn("_recovered_from", store.load(self.home))
@@ -1334,7 +1332,7 @@ class History(StoreCase):
         self.commit_row("2026-12-20T15:07:00Z", attempts=7)
         self.assertNotIn("_log_missing", store.rebuild(self.home))
         with open(self.path("state.json"), encoding="utf-8") as handle:
-            self.assertNotIn("_log_missing", json.load(handle))     # a working key, never saved
+            self.assertNotIn("_log_missing", json.load(handle))
 
 
 class Activity(unittest.TestCase):

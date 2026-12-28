@@ -38,7 +38,6 @@ KIND_APPLY = "sync-apply"
 APPLY_FILE = "apply.json"
 APPLY_PATH = syncids.SYNC_DIR + "/" + APPLY_FILE
 
-# How a folder came to hold its base head.
 HOW_LOADED = "loaded"
 HOW_SAVED = "saved"
 HOWS = (HOW_LOADED, HOW_SAVED)
@@ -53,7 +52,6 @@ _WAITS_AFTER = {syncsteps.STEP_READ: WAITS_SAVED, syncsteps.STEP_WRITE: WAITS_WR
                 syncsteps.STEP_WAIT: WAITS_NEXT, syncsteps.STEP_SAY: WAITS_NEXT,
                 syncsteps.STEP_READY: WAITS_NOTHING}
 
-# The outcome of the save in out/plan.json.
 OUTCOME_UNKNOWN = "unknown"
 OUTCOME_REFUSED = "refused"
 OUTCOME_CONFIRMED = "confirmed"
@@ -392,7 +390,6 @@ def _link_problem(link):
 
 
 def read_link(home):
-    """This folder's link.json, checked, or None when the folder is not linked."""
     link = _read_state_file(home, syncids.LINK_FILE, KIND_LINK)
     if link is None:
         return None
@@ -589,7 +586,6 @@ def _checked_not_held(keys, head):
 
 
 def set_not_held(home, keys):
-    """Mark exactly these keys as not held here; an empty list clears the mark."""
     base = read_base(home)
     if base is None:
         raise ValueError("a folder that holds no head has no parts to mark")
@@ -874,7 +870,6 @@ def clear_step(home):
 # --- out/: the pending save ---------------------------------------------------------------------------------
 
 def write_out_file(home, name, content):
-    """Write one document of the pending save into out/, and return its absolute path."""
     _checked_out_name(name)
     if name == syncids.PLAN_FILE:
         raise ValueError("out/plan.json is written with write_plan")
@@ -1014,8 +1009,6 @@ def end_apply(home):
 
 
 def clear_incoming(home):
-    """Remove incoming/, and return whether there was one. Refused while a load is half applied, since
-    finishing it needs those files."""
     pending = apply_pending(home)
     if pending is not None:
         raise load_unfinished(pending)
@@ -1114,7 +1107,6 @@ def check_head(head_data, rec, created_at, path=None):
 
 
 def check_before_load(home, head_data, path=None):
-    """check_head for a linked folder, against its link.json."""
     link = require_link(home)
     return check_head(head_data, link["rec"], link["learner"]["created_at"], path=path)
 

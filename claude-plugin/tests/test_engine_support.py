@@ -14,7 +14,6 @@ TODAY = date(2026, 12, 20)
 
 
 def days_ago(n):
-    """ISO date n days before TODAY (negative n is in the future)."""
     return (TODAY - timedelta(days=n)).isoformat()
 
 

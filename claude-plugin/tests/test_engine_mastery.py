@@ -226,8 +226,6 @@ class Shown(unittest.TestCase):
 
 
 class RetryTransferNeeded(unittest.TestCase):
-    """The fewest questions in a new setting a perfect retry needs to complete a concept."""
-
     def test_eight_of_ten_with_a_transfer_miss_needs_one(self):
         first = window(7, 1, 1, 1)                              # 0.725
         self.assertEqual(mastery.retry_transfer_needed(first, 4), 1)

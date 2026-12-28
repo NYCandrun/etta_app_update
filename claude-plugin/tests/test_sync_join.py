@@ -114,7 +114,6 @@ class Device(object):
         return self
 
     def ready(self, when):
-        """Onboarding finished and the first two algebra concepts completed."""
         def call(state):
             state["onboarding"] = {"complete": True, "placement": None}
             for cid in ("alg_001", "alg_002"):
@@ -325,7 +324,6 @@ class CompareTest(JoinCase):
         out = syncjoin.compare(imported.home)
         self.assertEqual(out["case"], syncjoin.FOLDER_BEHIND)
         self.assertEqual((out["folder"]["events"], out["folder"]["imports"]), (0, 1))
-        # The other way round.
         record = import_copy(self.tmp, self.computer, "record-imported", at(65))
         self.study_on_computer()
         self.stage(record)
@@ -504,7 +502,6 @@ class JoinTest(JoinCase):
         return out
 
     def assert_before_link(self, out, before_files):
-        """The before-link zip is written, and holds the folder as it was."""
         self.assertEqual(out["before_link"], BEFORE_LINK)
         self.assertIn(BEFORE_LINK, out["dirty"])
         path = self.computer.path(BEFORE_LINK)
@@ -757,7 +754,6 @@ class JoinTest(JoinCase):
         self.assertIsNone(syncstate.apply_pending(self.computer.home), "nothing was begun")
 
     def test_a_command_sent_while_the_join_moves_files_is_refused_and_writes_nothing(self):
-        """The join holds the folder's lock, so a command sent at that moment is refused."""
         self.study_on_record()
         self.stage()
         real = syncstate.begin_apply

@@ -484,7 +484,6 @@ REFUSAL_WORDS = {
     UNKNOWN: "the store refused the save for a reason Etta does not recognize",
 }
 
-# Error codes a store or a tool may name.
 _CODES = {
     "version_mismatch": VERSION_CONFLICT, "version_conflict": VERSION_CONFLICT,
     "precondition_failed": VERSION_CONFLICT, "failed_precondition": VERSION_CONFLICT,
@@ -550,7 +549,6 @@ def classify_refusal(first_line):
 
 
 def refusal_code(first_line):
-    """The first error code the line names that is in _CODES, or None."""
     line = _first_line(first_line).lower()
     for match in _CODE_TOKEN.finditer(line):
         if match.group(0) in _CODES:
@@ -671,7 +669,6 @@ def newest_by_id(reads):
 
 
 def _whole_file_items(body):
-    """The objects of a file that is one JSON value, an object or a list; None for any other file."""
     try:
         value = json.loads(body.decode("utf-8"))
     except ValueError:

@@ -214,7 +214,7 @@ class BriefForEveryPurposeTests(LearnerWithHistory):
         self.assertEqual(self.build("review", home=None)["learner"]["last_quiz"], {"date": "2026-12-19"})
 
     def test_last_quiz_with_a_lost_record_still_gives_the_date(self):
-        self.state["concepts"][TARGET]["last_quiz"] = "q-20261218-090000-alg_008"   # no such file
+        self.state["concepts"][TARGET]["last_quiz"] = "q-20261218-090000-alg_008"
         self.assertEqual(self.build("review")["learner"]["last_quiz"], {"date": "2026-12-18"})
 
     def test_a_sheet_over_several_concepts_is_read_for_this_concept_only(self):
@@ -971,7 +971,7 @@ class RecentTransferTests(LearnerWithHistory):
         self.set_row(TARGET, quiz_ids=[QUIZ_ID, older])
         for purpose in ("quiz", "review", "retry"):
             listed = self.build(purpose)["plan"]["recent_transfer"]
-            self.assertEqual(listed[0], "question 5", purpose)      # the newer quiz first
+            self.assertEqual(listed[0], "question 5", purpose)
             self.assertEqual(len(listed[1]), brief.RECENT_TRANSFER_CHARS)
             self.assertTrue(listed[1].startswith("A cyclist rides further") and listed[1].endswith("\u2026"))
         for purpose in ("lesson", "testout", "check"):

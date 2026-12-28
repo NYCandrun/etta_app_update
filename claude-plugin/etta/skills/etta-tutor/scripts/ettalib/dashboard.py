@@ -21,8 +21,8 @@ MARKDOWN_FILE = "PROGRESS.md"
 # --- what is shown -----------------------------------------------------------------
 PATTERNS_SHOWN = 8           # the rest are counted and, on the page, folded away
 PATTERN_CONCEPTS_SHOWN = 3
-PROGRESS_WEEKS = 52         # weeks of progress on the page
-SUMMARY_TREND_WEEKS = 5     # weeks of progress in progress_summary
+PROGRESS_WEEKS = 52
+SUMMARY_TREND_WEEKS = 5
 MD_PLAN_ITEMS = 8           # PROGRESS.md stays under 150 lines, so its lists are capped
 MD_ACTIVE_CONCEPTS = 10
 MD_PROJECTS = 8
@@ -451,7 +451,6 @@ def _pattern_tally(state, cur):
 
 
 def _gather(home, state, cur, today, now):
-    """Everything both pages show."""
     statuses = session.statuses(state, cur, today)
     concepts = _as_dict(state.get("concepts"))
     names = _domain_names(cur)
@@ -741,7 +740,6 @@ def _html_tiles(view):
 
 
 def _xp_today(game):
-    """(XP today, 7-day average), or None."""
     today, average = game.get("xp_today"), game.get("xp_7day_average")
     if not _is_number(today) or not _is_number(average):
         return None
@@ -994,7 +992,6 @@ def _map_edges(place, width, layer, prereqs):
                 lane = _free_lane(center[source], center[target], width, place,
                                   [by_layer.get(n, []) for n in range(layer[source] + 1, layer[target])])
             edges.append({"from": source, "to": target, "lane": lane})
-    # Spread the arrow ends along the box edges.
     outgoing, incoming = {}, {}
     for edge in edges:
         leave_toward = edge["lane"] if edge["lane"] is not None else center[edge["to"]]
@@ -1060,7 +1057,7 @@ def _map_edge(edge, place):
     x0, x1 = edge["x0"], edge["x1"]
     y0 = place[edge["from"]][1] + MAP_NODE_H
     y1 = place[edge["to"]][1]
-    tip = y1 - MAP_ARROW        # where the line stops and the head begins
+    tip = y1 - MAP_ARROW
     if edge["lane"] is None:
         bend = (y0 + tip) / 2.0
         path = "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" % (x0, y0, x0, bend, x1, bend, x1, tip)
@@ -1677,7 +1674,6 @@ def _md_projects(view):
 # =============================================================================
 
 def _e(text):
-    """Escape text for HTML, attribute values included."""
     return html.escape(str(text), quote=True)
 
 
@@ -1692,7 +1688,6 @@ def _m(text):
 
 
 def _text(value):
-    """`value` on one line with runs of spaces collapsed ("" when it is not text)."""
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
@@ -1701,14 +1696,12 @@ def _is_number(value):
 
 
 def _whole(value):
-    """`value` as an int, cut toward zero (0 when it is not a finite number)."""
     if not _is_number(value):
         return 0
     return int(value)
 
 
 def _percent(part, whole):
-    """Whole-number percentage, rounded half up."""
     if not whole or whole <= 0:
         return 0
     return int(max(0, min(100, math.floor(100.0 * part / whole + 0.5))))

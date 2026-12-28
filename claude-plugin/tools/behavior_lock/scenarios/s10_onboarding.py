@@ -36,7 +36,7 @@ def open_looks_for_a_folder(t):
     t.ok("open", "--root", t.box.root, home=False)                   # one level of subfolders is not enough here
     at_home = t.box.path("userhome", "Etta")
     t.ok("init", "--goal-minutes", 15, home=at_home)
-    t.ok("open", home=False)                                         # ~/Etta
+    t.ok("open", home=False)
     t.ok("open", home=at_home, late=True)
     t.ok("status", home=first, late=True)
 

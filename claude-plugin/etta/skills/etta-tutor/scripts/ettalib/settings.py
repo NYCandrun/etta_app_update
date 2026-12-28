@@ -23,7 +23,6 @@ PACE_SETTINGS = ("daily_goal_minutes", "days_per_week", "route", "target")
 
 
 def clean(cur, key, value):
-    """The checked, stored form of one setting or learner field."""
     if key == "interests":
         return clean_interests(value)
     text = "" if value is None else str(value).strip()

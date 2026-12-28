@@ -39,7 +39,6 @@ SOURCE_SHARED = "shared record"
 SOURCE_EXPORT = "export"
 SOURCES = (SOURCE_SHARED, SOURCE_EXPORT)
 
-# Events that carry no study, and so do not count as work.
 NOT_WORK = ("import",)
 
 EXPORTS_DIR = transfer.EXPORTS_DIR
@@ -72,7 +71,6 @@ _WRITE_ORDER = {"pending": 3, store.BAK_FILE: 4, store.STATE_FILE: 5, C.MARKER_F
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
            "October", "November", "December")
 
-# The count each kind of event adds to.
 _COUNTED = {"quiz_record": "quizzes", "testout_failed": "quizzes", "quiz_amend": "corrections",
             "lesson_done": "lessons", "lesson_notes": "pages_corrected", "note": "notes", "setting": "settings",
             "project_record": "projects",
@@ -678,7 +676,6 @@ def _newer_schema(learner):
 
 
 def _history(folder):
-    """Every usable event of a folder's history, in sequence order."""
     events = []
     for path in store.history_paths(folder):
         events.extend(store.events_in(path))
@@ -1141,7 +1138,6 @@ def _it_is(paths, one, many):
 
 
 def _the_files(paths):
-    """"The file a.md was" or "The files a.md and b.md were"."""
     if len(paths) == 1:
         return "The file %s was" % paths[0]
     return "The files %s were" % _list(paths)

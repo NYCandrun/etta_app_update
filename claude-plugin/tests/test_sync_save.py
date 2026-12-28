@@ -1001,7 +1001,6 @@ class StoppedSaves(SaveTest):
         adopted = [item for item in head["free"] if item[0] in written]
         self.assertEqual(sorted(item[0] for item in adopted), sorted(written))
         self.assertTrue(all(item[2] == head["gen"] for item in adopted))
-        # The laptop goes on with its save.
         before = self.store.documents(self.head_path)
         self.surface.resume()
         resumed = syncsave.resume(self.home)

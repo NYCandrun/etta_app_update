@@ -101,7 +101,6 @@ class Case(unittest.TestCase):
         self._files = 0
 
     def put(self, value):
-        """Write a file for a command to read: JSON, or plain text for a string. Returns its path."""
         self._files += 1
         path = os.path.join(self.scratch, "input-%d.json" % self._files)
         with open(path, "w", encoding="utf-8") as handle:
@@ -112,7 +111,6 @@ class Case(unittest.TestCase):
         return path
 
     def etta(self, home, *args, now, code=0, data=None):
-        """Run one command. Returns the object it prints."""
         argv = ["--home", home, "--now", now] + [str(arg) for arg in args]
         if data is not None:
             argv += ["--file", self.put(data)]
@@ -261,7 +259,6 @@ class ACutImport(Case):
                 self.cut(home, at_write)
                 code, state = self.opens(home)
                 if at_write <= len(self.learner_files):
-                    # The folder's own record is still untouched.
                     self.assertIsNone(code)
                     self.assertEqual((state["seq"], state["concepts"], state["xp"]["total"]), (0, {}, 0))
                     self.assertFalse(os.path.lexists(os.path.join(home, MARK)))
@@ -540,7 +537,7 @@ class ACutImport(Case):
 
     def test_the_list_is_in_the_folder_before_the_first_file_of_the_export(self):
         home = self.fresh("First")
-        self.cut(home, 1)                               # killed before any file of the export is written
+        self.cut(home, 1)
         self.assertEqual(sorted(set(hashes(home)) - set(hashes(self.fresh("Bare")))), [JOURNAL])
         with open(os.path.join(home, JOURNAL), encoding="utf-8") as handle:
             journal = json.load(handle)
@@ -1781,7 +1778,7 @@ class ExportNamesEveryRecordedQuiz(Case):
         os.makedirs(os.path.join(self.home, ".etta-sync"))
         with open(os.path.join(self.home, ".etta-sync", syncids.BASE_FILE), "w", encoding="utf-8") as handle:
             json.dump({syncids.BASE_NOT_HELD: ["quiz-2026-05-1"]}, handle)      # May 1 to 7
-        os.remove(self.quiz_file(self.home, self.ids[1]))                       # recorded on May 4
+        os.remove(self.quiz_file(self.home, self.ids[1]))
         out, _ = self.export(self.home)
         self.assertIs(out["complete"], False)
         self.assertEqual(self.missing(out), {})
@@ -1970,7 +1967,6 @@ class TheExportOfAWorkingCopy(Case):
         copy = self.working_copy(home)
         first, _ = self.export(copy, now=day(3, "13:10:00"))
         self.assertEqual(sorted(self.lacking(first)), ["lesson_pages", "project_files", "quiz_records"])
-        # With every quiz and the whole history copied in too.
         copy = self.working_copy(home, also=("quizzes", "history"))
         out, short_zip = self.export(copy, now=day(3, "13:20:00"))
         self.assertIs(out["complete"], False)
@@ -2567,9 +2563,9 @@ class DoctorAndTheExportAgree(Case):
     def test_a_history_line_lost_or_cut_from_the_middle_is_damage(self):
         seq = store.load(self.home)["seq"]
         lines = self.lines(self.day_file(4))
-        self.rewrite(self.day_file(4), lines[:1] + lines[2:])                 # one line removed
+        self.rewrite(self.day_file(4), lines[:1] + lines[2:])
         lines = self.lines(self.day_file(5))
-        self.rewrite(self.day_file(5), [lines[0][:len(lines[0]) // 2] + b"\n"] + lines[1:])   # one cut short
+        self.rewrite(self.day_file(5), [lines[0][:len(lines[0]) // 2] + b"\n"] + lines[1:])
         out, report = self.doctor()
         self.assertIs(out["healthy"], False)
         self.assertEqual(report["state"], "ok", "the record itself is not affected")
@@ -2630,7 +2626,7 @@ class DoctorAndTheExportAgree(Case):
     def test_the_mending_names_every_run_of_lost_changes(self):
         lines = self.lines(self.day_file(4))
         first = json.loads(lines[0])["seq"]
-        self.rewrite(self.day_file(4), lines[:1])                      # the rest of the day is gone
+        self.rewrite(self.day_file(4), lines[:1])
         gone = len(lines) - 1
         lines = self.lines(self.day_file(6))
         single = json.loads(lines[1])["seq"]

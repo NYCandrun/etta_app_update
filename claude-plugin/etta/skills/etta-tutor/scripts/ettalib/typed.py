@@ -421,7 +421,7 @@ class GradedPayload(_GradedPayloadAlways, Replayed, total=False):
 class RelabeledQuestion(TypedDict):
     id: str
     was: Optional[str]                  # the old pattern
-    now: Optional[str]                  # the new one
+    now: Optional[str]
     reason: str
 
 

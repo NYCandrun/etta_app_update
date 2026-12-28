@@ -278,7 +278,7 @@ class SafetyBoundTests(Rejects):
         self.assertEqual(at("-" * 27 + "x", 2), -2)
         self.assertEqual(at("-" * 28 + "x", 2), 2)
         self.assertEqual(at("-" * 255 + "x", 2), -2)
-        self.assertEqual(at("+-" * 127 + "x", 2), -2)    # 127 minus signs
+        self.assertEqual(at("+-" * 127 + "x", 2), -2)
         self.assertEqual(at("-+" * 126 + "x", 2), 2)
         self.assertEqual(at("-" * 101 + "x^2", 3), -9)    # still -(x^2)
         self.assert_rejected("-" * 256 + "x")             # over the cap

@@ -44,7 +44,6 @@ SYNC_LOAD_UNFINISHED = "E_SYNC_LOAD_UNFINISHED"
 # In SYNC_DIR. Must match syncids.
 SYNC_LINK_FILE = "link.json"
 SLUG_MAX_CHARS = 60
-# How many of the newest day files a load always reads.
 TAIL_SCAN_DAY_FILES = 3
 # partkeys keeps files whose names start with ".etta-" out of the shared record and the export.
 LOCK_FILE = ".etta-lock"
@@ -780,7 +779,6 @@ def history_paths(home):
 
 
 def events_in(path):
-    """A torn or damaged line is skipped."""
     return _events_in(path)
 
 
@@ -1229,7 +1227,6 @@ def writer(home):
 
 
 def as_writer(function):
-    """Decorator: run a function whose first argument is the home inside `writer`."""
     @functools.wraps(function)
     def held(home, *args, **kwargs):
         with writer(home):
@@ -1353,7 +1350,6 @@ def refuse_if_stale(home, state):
 
 
 def _wait_for_lock(home):
-    """Wait until no other command holds the lock, without taking it."""
     if _holds_lock(home):
         return
     path = os.path.join(home, LOCK_FILE)
@@ -1443,7 +1439,6 @@ def _save_held(home, state, event_type, payload, now, origin=None):
     refuse_while_load_unfinished(home)
     _warn_if_day_file_is_new(home, state, snapshot, history_rel)
     _refuse_if_logged(home, snapshot["seq"])
-    # Nothing has been written so far.
     history_path = os.path.join(home, history_rel)
     try:
         _append_line(history_path, line)
@@ -1665,7 +1660,6 @@ def _flush(handle):
 
 
 def _remove(path):
-    """False when the removal was refused, else True."""
     try:
         os.remove(path)
     except FileNotFoundError:
@@ -1968,7 +1962,6 @@ def quiz_record_problem(home, quiz_id):
 
 
 def quiz_ids_held(home):
-    """The files are not read."""
     root = os.path.join(home, QUIZZES_DIR)
     ids = []
     try:
@@ -1988,7 +1981,6 @@ def quiz_ids_held(home):
 
 
 def quiz_record_path(quiz_id):
-    """Relative to the home. E_UNKNOWN_QUIZ for anything that is not a quiz id."""
     return _quiz_record_path(quiz_id)
 
 

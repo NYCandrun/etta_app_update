@@ -723,8 +723,8 @@ class CapstoneTestOut(QuizCase):
         self.assertEqual(reply["seeded"], 7)
 
     def test_the_brief_counts_what_a_pass_places_as_the_quiz_flow_places_it(self):
-        self.sit(quiz=standard_quiz("A"))                          # alg_001 quizzed
-        self.set_rows({"alg_003": {"lesson_started": day(-1)}})    # a lesson begun
+        self.sit(quiz=standard_quiz("A"))
+        self.set_rows({"alg_003": {"lesson_started": day(-1)}})
         expected = placement.concept_credit_ids(self.state, CUR, "alg_010")
         self.assertEqual(sorted(expected), ["alg_002", "alg_005", "alg_006", "alg_007", "alg_008"])
         notes = brief.build(self.state, CUR, "alg_010", "testout", START.date(), home=self.home)["plan"]["notes"]

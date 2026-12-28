@@ -333,7 +333,6 @@ def take(home, saved, cursor=None, now=None):
     except EttaError as exc:
         if exc.code in (syncpack.WRONG_RECORD, syncpack.NEWER_FORMAT, syncpack.OLDER_DATA, syncpack.DAMAGED,
                         KEPT_CHANGING):
-            # Nothing of this load can be used.
             syncstate.clear_incoming(home)
         raise
     out["inputs_removed"] = removed
@@ -1164,7 +1163,6 @@ _FileMoves = collections.namedtuple("_FileMoves", (
 
 
 def _moves(home, checked_load, actions, found, replace, keep):
-    """Everything an apply will do, as moves.json keeps it."""
     if not replace:
         keep = keep | _quiz_to_keep(home, checked_load)
     files = _file_moves(checked_load, actions, found, replace, keep)
@@ -1258,7 +1256,7 @@ def _file_moves(checked_load, actions, found, replace, keep):
             # A fallback core lacks some files, so this folder's others (a quiz in progress in pending/) stay.
             _take_record_files(out, key, action, mine, records.get(key, []), keep,
                                clears_others=not (key == partkeys.CORE and fallback))
-    out.write.sort(key=lambda item: (item[1] == partkeys.CORE, item[0]))    # the core last
+    out.write.sort(key=lambda item: (item[1] == partkeys.CORE, item[0]))
     return out
 
 

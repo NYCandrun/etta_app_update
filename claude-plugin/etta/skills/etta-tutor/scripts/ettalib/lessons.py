@@ -62,7 +62,6 @@ def done(home, state, cur, cid, now, rungs=0, worked=None, notes_text=None):
     again = (row["attempts"] > 0
              and session.status(state, cur, cid, today)["status"] == "completed")
     if not row.get("lesson_started"):
-        # Finishing a lesson that was never started is fine, but not on a locked concept.
         _refuse_if_locked(state, cur, meta, today)
         row["lesson_started"] = today_text
     first_time = not row.get("lesson_done")

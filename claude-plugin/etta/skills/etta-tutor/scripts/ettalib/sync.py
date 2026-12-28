@@ -124,7 +124,6 @@ RETRY_KEYS = {syncsteps.SURFACE_CODE: True, syncsteps.SURFACE_CHAT: True}
 
 LABELS = {syncsteps.SURFACE_CODE: "Claude Code session", syncsteps.SURFACE_CHAT: "chat"}
 
-# Only an error in this module could make one call work through so many stages.
 _MOST_TURNS = 200
 
 SITTING_DIR_PREFIX = "sitting-"     # .etta-sync/sitting-<time>: a temporary copy, made to write a sitting file
@@ -214,7 +213,6 @@ def _go_on(machine, event):
 
 
 def _event(saved, cursor, wrote, refused, lost, call=None):
-    """(kind, value...) of the outcome given, or None."""
     given = [name for name, value in (("--saved", saved), ("--wrote", wrote), ("--refused", refused))
              if value is not None]
     if lost:
@@ -564,8 +562,6 @@ def _inputs(outcome):
 # --- the machine ------------------------------------------------------------------------------------
 
 class _Machine(object):
-    """One call's work on a folder's job."""
-
     def __init__(self, home, step, surface, now, cur):
         self.home = home
         step = step or {}
@@ -638,7 +634,6 @@ class _Machine(object):
         return reply
 
     def keep(self):
-        """Write step.json."""
         printed = self.printed if isinstance(self.printed, dict) and self.printed.get("step") in (
             syncsteps.STEP_READ, syncsteps.STEP_WRITE, syncsteps.STEP_WAIT, syncsteps.STEP_SAY,
             syncsteps.STEP_READY) else syncsteps.ready_step()
@@ -781,7 +776,6 @@ def _save_result(machine, stage, result):
             machine.insert_after_current([STAGE_LOAD])
         return None
     if action == syncsave.MOVED:
-        # Another device saved first, so this save can never land: load the newer record, then save again.
         ctx["moved"] = True
         ctx["saved_ok"] = False
         again = _new_stage(STAGE_SAVE)

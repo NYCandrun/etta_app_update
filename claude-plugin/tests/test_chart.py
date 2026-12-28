@@ -1124,7 +1124,7 @@ class MakeTests(unittest.TestCase):
         other = chart.make("h", {"title": "θ", "domain": [-1, 1], "funcs": [{"expr": "-x"}]}, store=store)["path"]
         self.assertEqual(one, same)
         self.assertNotEqual(one, other)
-        self.assertEqual(len(store.written), 2)   # neither overwrote the other
+        self.assertEqual(len(store.written), 2)
 
     def test_accented_titles_still_make_a_name(self):
         store = StubStore()
@@ -1614,7 +1614,6 @@ class FigureTests(unittest.TestCase):
         svg = store.written[("h", "charts/q2.svg")]
         self.assertNotIn("x^2", svg)
         self.assertNotIn("2^x", svg)
-        # The lesson table keeps the formula.
         self.assertIn("`x^2`", chart.value_table(chart.parse_spec(self.SPEC)))
 
     def test_a_data_figure_gets_the_lesson_table(self):

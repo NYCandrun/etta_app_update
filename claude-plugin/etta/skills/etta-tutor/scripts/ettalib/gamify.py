@@ -289,8 +289,6 @@ def _public(badge, day):
 
 
 class _BadgeFacts:
-    """The numbers the badge rules read, worked out once and only when needed."""
-
     def __init__(self, state, cur, today, event):
         self.state = state
         self.cur = cur
@@ -338,7 +336,6 @@ class _BadgeFacts:
         return int((self.state.get("xp") or {}).get("total") or 0)
 
     def _mastered_ids(self):
-        """Quizzed and completed; a concept placed and never quizzed is not mastered."""
         quizzed = self.known_quizzed()
         found = self.statuses(quizzed)
         return [cid for cid in quizzed if found[cid] == "completed"]

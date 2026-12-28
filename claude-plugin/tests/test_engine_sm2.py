@@ -100,7 +100,7 @@ class UpdateEngine(unittest.TestCase):
         self.assertEqual(fields["streak"], 0)
         self.assertEqual(fields["attempts"], 7)
         self.assertEqual(fields["last_attempt"], "2026-12-20")
-        self.assertEqual(fields["last_correct"], "2026-12-05")  # unchanged
+        self.assertEqual(fields["last_correct"], "2026-12-05")
 
     def test_failed_ignores_felt(self):
         _, quality = self.update(row(), 5, felt="hard")

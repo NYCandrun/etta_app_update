@@ -339,7 +339,6 @@ class WhileALoadIsHalfMovedIn(ReviewTest):
         self.computer.now = self.at(94)
         self.assertEqual(self.computer.follow(dict(out["sync"]["step"], home=self.home))["step"], "ready")
         self.assertEqual(notes_of(self.home), ["From the phone.", "Added after the interrupted load."])
-        # A third device sees both notes.
         tablet = self.phone("tablet", when=self.at(120))
         self.assertEqual(tablet.start(slug=self.fake.slug, root=os.path.join(self.tmp, "tablet"))["step"], "ready")
         self.assertEqual(notes_of(tablet.home), ["From the phone.", "Added after the interrupted load."])

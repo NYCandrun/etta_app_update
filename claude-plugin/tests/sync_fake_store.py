@@ -393,7 +393,6 @@ class FakeStore(object):
         self._commit(changes)
 
     def remove_document(self, path):
-        """Remove a document past every check."""
         if path in self._docs:
             self._commit({path: None})
 
@@ -406,13 +405,11 @@ class FakeStore(object):
                 "documents_limit": self.store_documents, "bytes_limit": self.store_bytes}
 
     def calls(self, surface=None, kind=None, outcome=None, tool=None):
-        """The logged calls that match every filter given."""
         return [entry for entry in self.log
                 if (surface is None or entry["surface"] == surface) and (kind is None or entry["kind"] == kind)
                 and (outcome is None or entry["outcome"] == outcome) and (tool is None or entry["tool"] == tool)]
 
     def close(self):
-        """Remove the saved-files folders this store made for its surfaces."""
         for folder in self._temporary:
             shutil.rmtree(folder, ignore_errors=True)
         self._temporary = []
@@ -423,7 +420,6 @@ class FakeStore(object):
     def __exit__(self, *_):
         self.close()
 
-    # The tools themselves, on the default surface.
     def call(self, tool, args):
         return self.default.call(tool, args)
 
@@ -928,7 +924,6 @@ class Surface(object):
     # --- writing -------------------------------------------------------------------------------
 
     def _read_file(self, file_path):
-        """The JSON object in a file given to db_write_files."""
         if not isinstance(file_path, str) or not file_path:
             raise StoreRefused(REFUSED_INVALID, "invalid_argument: each write needs file_path.")
         if not os.path.isabs(file_path):
@@ -1035,7 +1030,6 @@ class Surface(object):
         return written
 
     def _apply_together(self, requests, level):
-        """Check every write, then make them all at once."""
         store = self.store
         changes, written = {}, []
         now = store.now_text()

@@ -202,7 +202,6 @@ class AsideCase(unittest.TestCase):
         return caught.exception
 
     def head_for(self, device, chain=()):
-        """A head as the shared record would hold it for `device`'s folder."""
         seq = device.last_seq()
         return {"etta": 1, "seq": seq, "tip": syncids.tip_hash(line_at(device.home, seq)),
                 "chain": list(chain)}
@@ -247,7 +246,6 @@ class CommonPointTest(AsideCase):
                                                    self.head_for(other, [self.chain_entry(other, 0)])))
 
     def test_a_history_written_out_again_shares_nothing(self):
-        """The same events in different bytes cannot be lined up safely."""
         for path in store.history_paths(self.phone.home):
             with open(path, "rb") as handle:
                 events = [json.loads(raw) for raw in handle if raw.strip()]

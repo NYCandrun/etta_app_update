@@ -568,7 +568,7 @@ class Check(unittest.TestCase):
         def other_subjects(files):
             files[1]["modules"][0]["concepts"][2]["kind"] = "capstone"
             files[2]["modules"][0]["concepts"][4]["kind"] = "capstone"
-        self.assertEqual(problems_after(other_subjects), [])     # one each is fine
+        self.assertEqual(problems_after(other_subjects), [])
 
     def test_nothing_depends_on_a_capstone(self):
         def change(files):

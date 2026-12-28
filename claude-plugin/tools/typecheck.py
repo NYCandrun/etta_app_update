@@ -33,7 +33,6 @@ def _installed():
 
 
 def _run(command, cwd):
-    """(exit status, all it printed)."""
     done = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           universal_newlines=True)
     return done.returncode, done.stdout

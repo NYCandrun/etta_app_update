@@ -57,8 +57,6 @@ def doubles(value):
 
 
 class FolderTest(unittest.TestCase):
-    """A fresh Etta folder made by init, in a temporary folder removed afterward."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-syncstate-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -1235,7 +1233,7 @@ class ChecksBeforeLoad(FolderTest):
         other = dict(self.other_head())
         other["skill"] = dict(other["skill"], schema=C.SCHEMA_OLDEST_READ - 1)
         other["checksum"] = syncids.head_checksum(other)
-        self.refused(other, "E_SYNC_WRONG_RECORD")       # the other learner is said first
+        self.refused(other, "E_SYNC_WRONG_RECORD")
 
     def test_a_newer_format_of_another_learner_says_another_learner_first(self):
         other = self.other_head()

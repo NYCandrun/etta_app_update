@@ -75,7 +75,7 @@ class StreakTests(unittest.TestCase):
         state = blank_state()
         gamify.touch_streak(state, "2026-06-10")
         gamify.touch_streak(state, "2026-06-11")
-        gamify.touch_streak(state, "2026-06-13")   # gap of 2
+        gamify.touch_streak(state, "2026-06-13")
         self.assertEqual(state["streak"]["current"], 1)
         self.assertEqual(state["streak"]["longest"], 2, "the best run is remembered")
 
@@ -454,7 +454,7 @@ class CompletionTests(HomeCase):
         state = self.new_state()
         concepts = self.cur.module_concepts(self.MODULE)
         self.assertEqual(concepts, ["alg_003", "alg_004"])
-        seeded(state, "alg_003")                    # placed, never quizzed
+        seeded(state, "alg_003")
         quizzed(state, "alg_004", mastery=0.86)
 
         earned = gamify.check_completions(state, self.cur, "alg_004", TODAY)
@@ -562,7 +562,7 @@ class XpWordsTests(HomeCase):
         gamify.label_xp(items, self.cur)
         self.assertEqual(items, [{"amount": 10, "reason": "lesson:alg_001",
                                   "what": "Real Numbers lesson finished"}, "not a grant"])
-        gamify.label_xp(None, self.cur)          # nothing to label
+        gamify.label_xp(None, self.cur)
 
 
 class BadgeListTests(unittest.TestCase):

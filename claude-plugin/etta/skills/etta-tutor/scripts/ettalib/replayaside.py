@@ -206,7 +206,6 @@ def _first_line(lines, seq):
 
 
 def _chain_points(head):
-    """[(sequence number, tip)] from the head and its chain, newest number first."""
     entries = [head]
     chain = head.get("chain")
     if isinstance(chain, (list, tuple)):
@@ -988,7 +987,6 @@ def _checked_manifest(archive, by_name, path, expected_created_at):
 
 
 def _expected_members(sitting, path):
-    """{member name: the manifest's entry for it}, without the manifest itself."""
     expected = {EVENTS_FILE: sitting.get("events")}
     if sitting.get("pending") is not None:
         expected[PENDING_COPY] = sitting.get("pending")

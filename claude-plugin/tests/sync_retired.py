@@ -17,7 +17,6 @@ from ettalib import partkeys, store, syncids, syncload, syncpack, syncsave, sync
 # --- a save's documents split into calls ------------------------------------------------------------
 
 def write_steps(artifact, documents, limit=None):
-    """The write steps of a whole save, one for each call of plan_calls."""
     return [syncsteps.write_step(artifact, call) for call in plan_calls(documents, limit)]
 
 

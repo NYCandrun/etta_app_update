@@ -93,7 +93,6 @@ def _to_learn(state, cur, missing, held, today):
 
 
 def available(state, cur, today, home=None):
-    """The open projects not passed yet."""
     return [item for item in listing(state, cur, today, home)
             if item["status"] in ("available", "submitted")]
 
@@ -454,7 +453,6 @@ def _add_mistake(state, entry, project_title, feedback_name, date):
 # --- checking the tutor's result ---------------------------------------------------------
 
 def _checked_result(cur, result):
-    """A cleaned copy of `result`, or E_BAD_RESULT listing everything wrong with it."""
     if not isinstance(result, dict):
         raise EttaError("E_BAD_RESULT", "The project result must be a JSON object.", RESULT_FIX)
     problems = []

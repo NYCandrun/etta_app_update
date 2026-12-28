@@ -102,7 +102,6 @@ def find_home(path):
 # --- reading the files the tutor writes --------------------------------------------------
 
 def read_text(path):
-    """The text of a file the tutor wrote ('-' reads standard input)."""
     try:
         if path == "-":
             data = sys.stdin.buffer.read(C.TUTOR_FILE_MAX_BYTES + 1)
@@ -619,7 +618,6 @@ def cmd_quiz_submit(call):
     from ettalib import quizflow
     args = call.args
     if not args.file and not args.blank_rest:
-        # This shows the judging lists for the answers already submitted.
         return with_sync(call, quizflow.judging(call.home, call.now), recorded=False)
     answers = read_json(args.file) if args.file else {}
     out = quizflow.submit(call.home, call.state, call.cur, answers, call.now, blank_rest=args.blank_rest)
@@ -1331,7 +1329,6 @@ def refuse_older_record(call):
         store.refuse_older_schema(call._home)
 
 
-# What an unexpected error (a bug) tells the tutor to do.
 BUG_FIX = ("This is a bug in the skill's scripts. Run doctor and tell the learner; do not invent what the engine "
            "would have said.")
 BUG_WITH_FILE_FIX = ("This is a bug in the skill's scripts, and something in the file this command was given may "
@@ -1353,7 +1350,6 @@ REPORT_MAX_BYTES = 20000
 
 
 def run(argv):
-    """Run one command. Returns (exit code, the object to print)."""
     call = None
     try:
         parser = build_parser()

@@ -336,7 +336,7 @@ def _lesson_pages(home, state, present, not_held):
         if isinstance(page, str) and page:
             key = partkeys.part_key(page) if partkeys.clean_path(page) == page else None
             if key is None or not key.startswith(partkeys.LESSONS_PREFIX):
-                continue                # not the name of a lesson page
+                continue
             if key not in not_held and not _is_here(home, page, present):
                 missing.append(page)
         elif page is None and row.get("lesson_done") and not notes_not_held:
@@ -835,7 +835,6 @@ def _removed_note(cut):
 
 
 def _why_zip_blocked(home, state, checked, cut):
-    """(message, fix) for the first thing that stops this import, else None."""
     leaving = set(cut["left"])
     return (_why_blocked(home, state) or cut["blocked"]
             or _in_the_way(home, [entry["path"] for entry in checked["files"]])
@@ -1696,14 +1695,12 @@ def _fix_another_file():
 
 
 def _fix_import_again():
-    """For an import that stopped while the home's own record was still whole."""
     return ("Nothing of the learner's record was replaced: this folder still holds its own fresh record. "
             "Where the message says what to do, do that first; else check the folder is still connected and has "
             "room. Then run the import again.")
 
 
 def _fix_new_folder():
-    """For an import that stopped after the home's own record began to be replaced."""
     return ("The import stopped part-way, so this folder holds only part of the record: do not study in it. "
             "Check the folder is still connected and has room, then run the import again in this folder, or "
             "run init on a new, empty folder and import the file there. The export file itself is unchanged.")
@@ -1718,7 +1715,6 @@ def _older_export(path, state):
 
 
 def older_export(what, version):
-    """The E_OLDER_SCHEMA error for an export. `what` names it at the start of a sentence."""
     return store.older_schema_error(
         what, version,
         "To go on, the learner starts a new record: in the new folder this import was meant for, or after "

@@ -142,7 +142,6 @@ def _first_step(state, cur, today):
 
 
 def skip(home, state, cur, now):
-    """Finish onboarding without a placement quiz. One can still be taken later."""
     refuse_if_placed(state)
     if (state.get("onboarding") or {}).get("complete"):
         raise EttaError("E_ALREADY_PLACED", "Onboarding is already complete; there is nothing to skip.",

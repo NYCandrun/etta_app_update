@@ -353,7 +353,6 @@ class QuizCase(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(self.home, relpath)), relpath)
 
     def assertNoKey(self, value):
-        """`value` holds nothing of the answer key."""
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
         for marker in KEY_MARKERS:
             self.assertNotIn(marker, text)

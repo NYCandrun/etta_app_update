@@ -79,7 +79,6 @@ class FlowTest(unittest.TestCase):
         return D.Tutor(self.fake, surface, kind="chat", now=when or self.at(60), choose="Ada")
 
     def note_and_save(self, tutor, text, when):
-        """A note recorded on a device, and the save its reply carries."""
         tutor.now = when
         D.note(tutor.home, text, when)
         field, last = tutor.save_recorded()
@@ -559,7 +558,6 @@ class TwoDevices(FlowTest):
         self.assertEqual(len(quizzes), 1)
 
     def command(self, home, when, call):
-        """One quiz command on a folder, its files stamped with the command's time."""
         out = call(store.load(home))
         D.stamp(home, out.get("dirty"), when)
         return out

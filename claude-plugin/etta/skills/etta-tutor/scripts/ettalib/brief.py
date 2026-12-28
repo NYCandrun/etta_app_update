@@ -18,7 +18,6 @@ LESSON_PURPOSES = ("lesson", "explain")
 MULTI_CONCEPT_KINDS = ("mixed", "milestone", "placement")
 
 QUIZ_MIX = C.QUIZ_MIX
-# Question difficulty runs from 1 to 5.
 BANDS = ("low", "mid", "high")
 DIFFICULTY_BY_BAND = {"low": [1, 2], "mid": [2, 3], "high": [3, 5]}
 DEPTH_BY_BAND = {"low": "fundamentals", "mid": "standard", "high": "advanced"}
@@ -745,7 +744,6 @@ def _recent_transfer(records, row, cid):
 
 
 def _lesson_plan(state, cur, cid, purpose, band, row, info, mistakes, notes, situation):
-    """`notes` arrives holding the notes _plan has already made."""
     depth_band = band
     plan = {}
     if situation["after_check"]:
@@ -895,8 +893,6 @@ def _domain_name(cur, domain):
 # --- helpers ---------------------------------------------------------------------------
 
 class _Records:
-    """The learner's quiz records, each read at most once per brief. One that cannot be read is an empty dict."""
-
     def __init__(self, home):
         self.home = home
         self._read = {}

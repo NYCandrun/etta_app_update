@@ -116,7 +116,7 @@ PLAN_NEXT = (
 )
 
 PLAN = (
-    _F("plan", shape.TEXT, _V, MADE),               # the plan id
+    _F("plan", shape.TEXT, _V, MADE),
     _F("kind", shape.TEXT, _V, MADE),
     _F("slug", shape.TEXT, _V, MADE),
     _F("rec", shape.TEXT, _V, MADE),
@@ -147,13 +147,12 @@ PLAN = (
     _F("drop_free", shape.Many(shape.TEXT), _V, MADE),  # slots an earlier plan may have written
     _F("entry_omitted", shape.FLAG, _V, MADE),      # a first save planned without the directory entry
     _F("awaiting", (_F("why", shape.TEXT, _V, MADE),), MADE),   # why the head is being read (WHYS)
-    # syncstate writes these two.
     _F("outcome", shape.TEXT, _V, MADE),
     _F("refused_at", shape.TIME, _V),
     _F("refusal", (_F("kind", shape.TEXT, _V, MADE), _F("line", shape.TEXT, _V, MADE),
                    _F("call", shape.WHOLE, _V, MADE)), _V),
     _F("refused_kind", shape.TEXT, _V),             # WHY_CONFLICT or WHY_UNKNOWN
-    _F("refused_because", shape.TEXT, _V),          # in words
+    _F("refused_because", shape.TEXT, _V),
     _F("next", PLAN_NEXT, _V),
 )
 
@@ -673,7 +672,6 @@ def _own_head(home, record):
 
 
 def _read_packed(home, plan_id):
-    """out/packed.json, or None when it cannot be read or is another plan's."""
     try:
         with open(syncstate.out_file(home, PACKED_FILE), "rb") as handle:
             packed = json.loads(handle.read().decode("utf-8"))

@@ -417,7 +417,7 @@ class _Replay(object):
             return [_settled(step, NOT_CARRIED, self._item(
                 "quiz", step, "The quiz you were in the middle of could not be read, so it was not opened "
                 "again; its questions and any answers are lost."))]
-        pending = cast(typed.PendingQuiz, pending)      # not the stand-in: _aside_pending read the file
+        pending = cast(typed.PendingQuiz, pending)
         quiz_id = pending["quiz_id"]
         info = quizzes.setdefault(quiz_id, _quiz_info())
         info["source"] = "pending"
@@ -443,7 +443,7 @@ class _Replay(object):
         open_here = isinstance(mine, dict) and mine.get("quiz_id") == quiz_id
         if (not whole and not did & set(("quiz_new", "quiz_submit", "quiz_save"))
                 and (open_here or quiz_id in known.quiz_ids)):
-            return [_settled(step, SKIPPED)]      # not touched in this sitting: the record's quiz stands
+            return [_settled(step, SKIPPED)]
         if pending.get("kind") == "placement":
             info.update(state="not carried", placement=True)
             _settle_waiting(steps, quiz_id, SKIPPED)
@@ -462,7 +462,7 @@ class _Replay(object):
         if any(other.get("quiz") == quiz_id and other["status"] == "todo" for other in steps):
             return []                             # its own events open it again
         if info.get("state") == "present" and self._home_holds_pending(pending, info.get("now")):
-            return []                             # the newer record holds it, answers and all
+            return []
         step["action"] = "quiz_submit" if pending.get("answers") is not None else "quiz_start"
         if open_here and not whole and "quiz_new" not in did:
             step["saved"] = sorted(set(qid for event in own if event.get("type") == "quiz_save"
@@ -811,7 +811,6 @@ class _Replay(object):
         info.update(now=None, started_here=False)
 
     def _quiz_state(self, step):
-        """The plan's entry for the step's quiz, or None when an earlier step of it could not be carried."""
         info = self.progress["quizzes"].setdefault(step["quiz"], _quiz_info())
         if info.get("state") == "not carried":
             return None
@@ -1200,7 +1199,6 @@ class _Replay(object):
         return said is not None and said > _time_key(step.get("at"))
 
     def _last_said(self, kind, text):
-        """The latest original time this record was told this note or preference since the common point, or None."""
         _held, newer = _newer_events(self.home, self.manifest.get("common_point") or {})
         return _Known(newer).heard(kind, text)
 
@@ -1620,7 +1618,6 @@ class _Known(object):
         return None
 
     def heard(self, kind, text):
-        """The latest original time (_time_key) the newer record was told this note or preference, or None."""
         return self.heard_at.get((kind, text)) if isinstance(text, str) else None
 
     def _same_setting(self, payload):
@@ -1666,7 +1663,6 @@ def _same_questions(mine: typed.PendingQuiz, source):
 
 
 def _quiz_ends(events):
-    """(the ids of the quizzes these events record, {quiz id: its last quiz_submit's sequence number})."""
     recorded = set()
     last_submit = {}
     for event in events:
@@ -1708,7 +1704,6 @@ def _events_after(home, seq):
 
 
 def _lines(path):
-    """[(line bytes without the line ending, event)] of one day file; damaged lines are skipped."""
     out = []
     try:
         handle = open(path, "rb")

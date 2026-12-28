@@ -74,7 +74,7 @@ def every_sync_command(t):
     t.run("sync", "link", "--slug", page.slug, carry=False)
     t.run("sync", "link", "--slug", page.slug, "--new", "--record", "abc", carry=False)
     desk.begin(t.ok("sync", "link", "--slug", page.slug, "--new", "--page-link", PAGE_LINK, carry=False))
-    t.run("sync", "link", "--slug", page.slug, "--new", carry=False)        # already linked
+    t.run("sync", "link", "--slug", page.slug, "--new", carry=False)
     t.ok("sync", "status")
     t.ok("status")
     t.ok("open", "--root", os.path.dirname(t.home), home=False)

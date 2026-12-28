@@ -98,7 +98,6 @@ def part_key(relpath):
 
 
 def why_not_carried(relpath):
-    """The reason in words, or None for a carried path."""
     return _classify(relpath)[1]
 
 
@@ -337,7 +336,7 @@ def _scan(home):
             try:
                 _place_entry(entry, rel, plain, files, not_carried, pending)
             except FileNotFoundError:
-                continue            # removed while the folder was being read
+                continue
             except OSError as exc:
                 raise _unreadable(rel, exc)
     return files, not_carried

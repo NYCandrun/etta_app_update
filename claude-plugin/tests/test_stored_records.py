@@ -40,7 +40,7 @@ def stored(path=FOLDER):
 
 class StoredCase(unittest.TestCase):
     maxDiff = None
-    folder = FOLDER          # the stored folder a class opens
+    folder = FOLDER
 
     def setUp(self):
         self.fixture = stored(self.folder)
@@ -361,7 +361,6 @@ class AFolderWrittenByVersion115(StoredCase):
         events = self.stored_events()
         self.assertEqual([event["payload"]["quiz_id"] for event in events if event["type"] == "quiz_save"],
                          [fixture["first_quiz"], fixture["amended_quiz"], fixture["pending_quiz"]])
-        # Corrected for a wrong key, and later relabeled.
         amended = self.stored_record(fixture["amended_quiz"])
         self.assertEqual(amended["amended"]["q3"]["basis"], "key_error")
         self.assertEqual(amended["amended"]["q3"]["was"], {"score": 0.0, "verdict": "incorrect"})
@@ -370,7 +369,6 @@ class AFolderWrittenByVersion115(StoredCase):
         self.assertEqual(amended["score"]["partial_credit"], [{"counted": "wrong", "question": 8, "score": 0.5}])
         self.assertEqual(amended["answers"]["q7"], "", "one question was left blank")
         self.assertIn(amended["questions"][1]["figure"]["path"], files)
-        # One question left out of the count.
         set_aside = self.stored_record(fixture["set_aside_quiz"])
         self.assertEqual(set_aside["amended"]["q2"]["basis"], "invalid")
         self.assertEqual(set_aside["results"][1]["set_aside"], "invalid")

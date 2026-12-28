@@ -385,7 +385,6 @@ class _Reader:
         return ("minus", minus, shape) if minus else shape
 
     def group(self):
-        """What stands in a pair of parentheses, brackets or braces."""
         start = self.at
         opening = self.take(r"\\\{|[(\[{]")
         shape = self.nested(self.sum) if opening else None

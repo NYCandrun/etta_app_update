@@ -744,7 +744,7 @@ class OneUpdatePerQuiz(QuizCase):
         self.assertEqual(reply["gate"], {"cleared": True, "newly": True, "mastery": 0.8})
 
     def test_a_pass_under_the_gate_says_why_and_offers_the_retry(self):
-        reply = self.sit(wrong=("q1", "q10"))                 # 8 of 10, one transfer question missed
+        reply = self.sit(wrong=("q1", "q10"))
         self.assertEqual(reply["score"], {"correct": 8, "total": 10, "percent": 80})
         self.assertIs(reply["passed"], True)
         self.assertEqual(reply["mastery"], {"before": 0.0, "after": 0.73,

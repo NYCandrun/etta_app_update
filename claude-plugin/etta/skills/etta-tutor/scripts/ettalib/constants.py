@@ -8,7 +8,6 @@ SKILL_VERSION = "1.23.0"
 # The format of the state, the history and the quiz records. Raise it when an engine that does not know a change
 # would misread a record or lose something by saving it, and add the step to store.UPGRADES.
 SCHEMA_VERSION = 2
-# A record in an older format is refused whole (E_OLDER_SCHEMA).
 SCHEMA_OLDEST_READ = 2
 CURRICULUM_ID = "etta-unified"
 # Raise it in every release whose course changed. The data's index.json must say the same.
@@ -60,7 +59,7 @@ ANSWER_MAX_CHARS = 4000
 TUTOR_FILE_MAX_BYTES = 512000       # any file given to a command
 
 # --- quizzes -----------------------------------------------------------------
-MIN_QUESTIONS = 3           # hard floor for any quiz
+MIN_QUESTIONS = 3
 QUIZ_KINDS = {
     # kind: (target, minimum, maximum)
     "standard": (10, 8, 12),
@@ -101,7 +100,7 @@ MILESTONE_MAX_CONCEPTS = 10
 MILESTONE_QUESTIONS_PER_CONCEPT = 2
 MILESTONE_EASE_UP = 0.05
 MILESTONE_EASE_DOWN = 0.1
-MILESTONE_SLIP_INTERVAL_FACTOR = 0.5   # a wrong answer multiplies the concept's review interval by this
+MILESTONE_SLIP_INTERVAL_FACTOR = 0.5
 MILESTONE_XP = 30
 MILESTONE_MINUTES_PER_CONCEPT = 2
 PENDING_QUIZ_TTL_HOURS = 240    # ten days, as CATCHUP_AWAY_DAYS

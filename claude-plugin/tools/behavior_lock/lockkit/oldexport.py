@@ -51,7 +51,6 @@ def _history(home):
 
 
 def build(home, exported_at, version=3):
-    """The export of the folder `home` as a dictionary."""
     state = json.loads(_read(os.path.join(home, "state.json")))
     state.pop("checksum", None)
     bundle = {"app": "Etta", "kind": "skill-export", "export_version": version, "exported_at": exported_at,

@@ -68,7 +68,6 @@ def is_slot_id(text):
 
 
 def new_part_id(key, content_sha256, rng=None):
-    """A new id every time, even for the same content."""
     if not partkeys.is_key(key):
         raise ValueError("%r is not a part key" % (key,))
     if not isinstance(content_sha256, str) or len(content_sha256) < PART_HASH_CHARS \
@@ -184,7 +183,7 @@ BASE_FILE = "base.json"         # the head this folder last loaded or saved (its
 INDEX_FILE = "index.json"       # size, modification time and SHA-256 of each file of the record, as of the base
 STEP_FILE = "step.json"         # the progress of `sync next`
 OUT_DIR = "out"                 # the documents of the pending save
-PLAN_FILE = "plan.json"         # in out/
+PLAN_FILE = "plan.json"
 RECORD_PAGE_FILE = "record-page.html"   # in out/
 INCOMING_DIR = "incoming"       # a loaded record not yet moved into place
 ASIDE_DIR = "aside"             # aside/<time>/: a sitting's work, set aside to be replayed on a newer record

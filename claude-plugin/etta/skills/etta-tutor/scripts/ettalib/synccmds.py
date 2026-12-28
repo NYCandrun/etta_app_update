@@ -43,7 +43,7 @@ THEN_VERIFY_SAVED = "sync verify --saved <the file the read saved>"
 IF_VERIFY_MORE = "sync verify --saved <the file the read saved> --cursor <the nextCursor the reply gives>"
 IF_VERIFY_NOTHING = "sync verify --saved none"
 THEN_VERIFY_AGAIN = "sync verify"
-ENTRY_REPAIR_FILE = "entry-repair.json"     # in .etta-sync/out/
+ENTRY_REPAIR_FILE = "entry-repair.json"
 
 KIND_SITTING = "sitting"
 KIND_EXPORT = "export"
@@ -115,7 +115,6 @@ def _shell_word(text):
 
 
 def _free_name(home, stem):
-    """The first free exports/<stem>.zip, <stem>-2.zip and so on."""
     number = 1
     while True:
         name = "%s%s.zip" % (stem, "" if number == 1 else "-%d" % number)
@@ -598,7 +597,6 @@ def _link_record(home, state, slug, record, choose, surface, page_link, now, cur
     if page_link is not None:
         info["link"][PAGE_LINK_FIELD] = page_link
     if info["head"] is None:
-        # The page holds no record for this learner yet: link, and the first save makes it.
         syncstate.write_link(home, info["link"], state=state)
         syncstate.clear_incoming(home)
         syncstate.clear_step(home)
@@ -702,7 +700,7 @@ def unlink(home, keep=None, surface=None, now=None, cur=None):
     # A mark left by an unlink given up long ago (another job ran since) does not count.
     asked = bool(link_data.get(UNLINK_ASKED)) and _last_job(home) == sync.JOB_CLOSING
     if asked and _closing_unfinished(home):
-        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)    # the save begun by the first call
+        reply = sync.next_step(home=home, surface=surface, now=now, cur=cur)
         reply["after_ready"] = again
         return reply
     if not asked and _anything_to_save(home):
@@ -854,7 +852,7 @@ def _record_checked(home, base, found):
     if head.get("version") != base["version"] or head.get("generation") != base["head"]["gen"]:
         return False
     if entry.get("found") is not True:
-        return False                # no new device could find the record
+        return False
     return not (parts.get("failed") or parts.get("unchecked") or kept.get("failed") or kept.get("unchecked")
                 or slots.get("missing") or slots.get("different") or report.get("repair")
                 or report.get("cannot_repair"))
@@ -1231,7 +1229,6 @@ def _entry_read(link_data, saved):
 
 
 def _verify_listing_again(home, link_data, progress, surface):
-    """A save landed while the listing was read."""
     _remove_reads(home, link_data, progress)
     progress.update(round=progress["round"] + 1, phase=PHASE_LISTING, reads=[], gets=[], rechecked=False)
     progress.pop("entry", None)

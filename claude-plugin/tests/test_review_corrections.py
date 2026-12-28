@@ -180,7 +180,6 @@ class OneDevice(unittest.TestCase):
             os.environ["ETTA_NOW"] = previous
 
     def refused(self, code, when, quiz_id, changes, device=None):
-        """Send a change that must be refused with `code`. Returns the error."""
         with self.assertRaises(EttaError) as caught:
             (device or self.device).amend(when, quiz_id, copy.deepcopy(changes))
         self.assertEqual(caught.exception.code, code, caught.exception.message)
@@ -343,7 +342,6 @@ class AWrongKeyCreditedAtFirstGrading(OneDevice):
                                  "equivalent_answer")
 
     def test_a_verdict_with_no_basis_keeps_the_explanation(self):
-        # The tutor did not say that the key is wrong.
         quiz_id, section = self.sat("three", {"verdict": "correct"})
         self.assertIn("**Explanation:** " + self.EXPLANATION, section)
         self.assertIsNone(quizlog.override_basis(record_of(self.device, quiz_id), "q6"))
@@ -1029,7 +1027,6 @@ class AnInterruptedChange(OneDevice):
         self.assertHealthy()
 
     def test_a_record_without_a_log_is_refused_before_anything_is_saved(self):
-        # The refusal comes before the save, so no event is left for a file that is never written.
         quiz_id = self.sat(when=at(14 * 60 + 10))
         without_its_log(self.device, quiz_id)
         with unwritable(quiz_id + ".json"):

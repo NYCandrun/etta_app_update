@@ -181,7 +181,6 @@ def problems_in(text, house_style=True):
 
 
 def _american(word, pattern, better):
-    """The American spelling of `word`, in the same letter case."""
     def swap(match):
         new, old = match.expand(better), match.group(0)
         if old.isupper():

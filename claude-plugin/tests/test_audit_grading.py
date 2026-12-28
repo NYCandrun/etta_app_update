@@ -105,7 +105,6 @@ class SheetCase(CliCase):
         return found
 
     def refused(self, code, *args, **kwargs):
-        """The command is refused with `code` and leaves every file exactly as it was."""
         before = self.files()
         reply = self.fails(code, *args, **kwargs)
         self.assertEqual(self.files(), before, "a refused command changed the learner's folder")
@@ -122,7 +121,6 @@ class SheetCase(CliCase):
         return {entry["id"]: entry for entry in self.etta("quiz", "review", quiz_id)["review"]}
 
     def stored(self, quiz_id):
-        """The quiz record as it lies in the learner's folder."""
         for folder, _, names in os.walk(os.path.join(self.home, "quizzes")):
             if quiz_id + ".json" in names:
                 with open(os.path.join(folder, quiz_id + ".json"), encoding="utf-8") as handle:

@@ -1,5 +1,3 @@
-"""Tests for the stand-in artifact store (tests/sync_fake_store.py)."""
-
 import ast
 import json
 import os

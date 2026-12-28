@@ -85,7 +85,6 @@ def add(home, state, cur, cid, kind, today, now, skip_prerequisites=False):
 
 
 def clear(home, state, cur, today, now, cid=None):
-    """Empty the list, or take off only the requests on `cid`."""
     waiting = _waiting(state)
     state["requests"] = [item for item in waiting if cid is not None and item.get("id") != cid]
     cleared = len(waiting) - len(state["requests"])
@@ -95,7 +94,6 @@ def clear(home, state, cur, today, now, cid=None):
 
 
 def drop(state, cid, kind):
-    """Take a request off the list. Returns whether there was one."""
     requests = state.get("requests")
     if not isinstance(requests, list):
         return False

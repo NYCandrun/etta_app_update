@@ -762,7 +762,7 @@ struggle detour points at them, but only after the learner has failed. Fix: chec
   >= `BREAK_AFTER_MINUTES`).
 - Review XP: `REVIEW_XP` plus `REVIEW_BONUS_7_XP` when the interval just survived was >= 7 days, or
   `REVIEW_BONUS_30_XP` when >= 30 days; only on a passed review; still once per concept per day.
-- Badges: `gamify.BADGES` = the older app's fifteen (same ids, names and requirement text; XP thresholds
+- Badges: `gamify.badges` lists the older app's fifteen (same ids, names and requirement text; XP thresholds
   multiplied by `LEVEL_STEP // 100` so they mean the same progress), a subject badge for every subject,
   `first_project`, `perfect_quiz`, `capstone_1`, `milestone_1`. `gamify.check_badges(state, cur, today,
   profile, event=None) -> list[dict]` stores first-earned dates in `state["badges"]` and returns the newly

@@ -187,7 +187,6 @@ class CliTutor(D.Tutor):
         return reply
 
     def command(self, argv, when):
-        """A tutor's command (note, quiz record, ...) on this device's folder at `when`."""
         self.now = when
         return self.cli.ok(argv, home=self.home, now=when)
 
@@ -587,7 +586,6 @@ class LinkedTest(unittest.TestCase):
                         choose="Ada")
 
     def assertSaved(self, home=None):
-        """The store's head is this folder's newest state, and nothing is left unsaved."""
         home = home or self.home
         self.assertEqual(head_of(self.fake, self.rec)["seq"], store.load(home)["seq"])
         brief = self.cli.ok(["status"], home=home, now=self.computer.now)["sync"]

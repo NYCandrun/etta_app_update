@@ -305,7 +305,7 @@ class Streams(TempFolder):
 class Slices(TempFolder):
 
     def big_stream(self, size=700000, key="log-2026-12-3"):
-        data = noise(self.rng, size)      # does not compress
+        data = noise(self.rng, size)
         return syncpack.pack_files(key, [file_item("history/2026-12/2026-12-20.jsonl", data)])
 
     def test_every_slot_document_has_exactly_the_fields_of_the_design(self):

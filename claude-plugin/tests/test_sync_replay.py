@@ -3398,7 +3398,6 @@ class QuizIdentityTest(ReplayCase):
                 self.assertNotGradedAgainstTheOtherSheet(*self.written_on_both(order))
 
     def test_the_same_questions_written_on_each_device_are_two_quizzes(self):
-        # No event ties this quiz to the one the record holds open.
         self.assertNotGradedAgainstTheOtherSheet(*self.written_on_both((1, 2, 3, 4, 5)))
 
     def test_one_quiz_id_for_two_quizzes_does_not_make_them_one(self):
@@ -3425,7 +3424,6 @@ class QuizIdentityTest(ReplayCase):
         self.assertEqual(run._repeats(second["quiz_id"]), "q-20261221-091500-alg_003")
 
     def tearDown_and_setUp(self):
-        """A fresh pair of devices for the next case of one test."""
         shutil.rmtree(self.tmp, True)
         ReplayCase.setUp(self)
 
@@ -3491,7 +3489,7 @@ class LandedByOriginTest(ReplayCase):
     def test_a_step_cut_short_is_not_taken_for_another_event_of_its_type_and_second(self):
         mine = self.mine
         mine.note(at(40), "One")
-        mine.note(at(40), "Two")                             # the same second
+        mine.note(at(40), "Two")
         self.other.note(at(70), "Asks for diagrams")
         aside = self.set_aside()
         real = replay._Replay._finish

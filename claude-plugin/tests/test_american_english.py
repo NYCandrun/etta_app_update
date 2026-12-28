@@ -504,7 +504,7 @@ class QuizzesAreHeldToItTest(unittest.TestCase):
 
 class DatesInWordsTest(unittest.TestCase):
 
-    DAY = date(2027, 1, 5)          # a Tuesday
+    DAY = date(2027, 1, 5)
 
     def test_every_date_is_month_first(self):
         today = date(2026, 12, 21)

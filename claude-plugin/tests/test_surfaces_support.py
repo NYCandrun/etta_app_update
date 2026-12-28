@@ -28,7 +28,6 @@ ENGINE_FIELDS = ("mastery", "ease", "interval", "due", "last_correct", "last_att
 
 
 def day(offset):
-    """ISO date `offset` days from TODAY."""
     return (TODAY + timedelta(days=offset)).isoformat()
 
 

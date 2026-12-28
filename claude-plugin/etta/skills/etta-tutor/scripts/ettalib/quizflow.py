@@ -193,7 +193,6 @@ def _milestone_concepts(state, cur, today):
 def _planned_concept(state, cur, cid):
     concept = cur.concept(cid)
     row = store.row(state, cid)
-    # "source" and "also" are only for corrections.
     mistakes = [{name: value for name, value in mistake.items() if name not in ("source", "also")}
                 for mistake in row["mistakes"] if not session.mistake_settled(row, mistake)][:1]
     return {"id": cid, "title": concept["title"], "objectives": concept["learning_objectives"],
@@ -568,7 +567,6 @@ def _phase_lookup(cur, concept):
 
 
 def _draw_figures(home, questions: List[typed.Question], quiz_id):
-    """Draw each question's chart and give the question its "figure": {"path", "table"}. Returns the files written."""
     written = []
     for q in questions:
         if q.get("chart") is not None:
@@ -578,7 +576,6 @@ def _draw_figures(home, questions: List[typed.Question], quiz_id):
 
 
 def _new_quiz_id(home, local, name):
-    """q-YYYYMMDD-HHMMSS-<name> in the learner's local time, never the id of a recorded quiz."""
     base = "q-%s-%s" % (local.strftime("%Y%m%d-%H%M%S"), name)
     quiz_id, n = base, 1
     while _recorded(home, quiz_id):
@@ -588,7 +585,6 @@ def _new_quiz_id(home, local, name):
 
 
 def _recorded(home, quiz_id):
-    """The stored record of a quiz, or {} when none can be read."""
     try:
         return store.load_quiz_record(home, quiz_id)
     except EttaError:
@@ -901,7 +897,6 @@ def _given(pending: typed.PendingQuiz) -> Dict[str, str]:
 
 
 def _credited_then(pending: typed.PendingQuiz):
-    """Ids of the answers the checker credited when they were submitted."""
     sealed = store.unseal(pending["objective"])
     return [qid for qid, keyed in sealed.items() if isinstance(keyed, dict) and keyed.get("verdict") == "correct"]
 
@@ -950,7 +945,6 @@ def _answer_text(qid, value):
                         'Write each answer as a string, for example {"%s": "x = 4"}.' % qid)
     text = value.strip() if isinstance(value, str) else quizschema.number_text(value)
     if len(text) > C.ANSWER_MAX_CHARS:
-        # Refused, never cut: the tutor would judge something the learner did not write.
         raise EttaError("E_BAD_ANSWERS",
                         "The answer to %s is %d characters long; an answer holds at most %d."
                         % (qid, len(text), C.ANSWER_MAX_CHARS),
@@ -967,7 +961,7 @@ def _by_question(mapping, questions: Union[List[typed.Question], List[typed.Publ
                         'For example {"q1": ..., "q2": ...}.')
     known = set(q["id"] for q in questions)
     out: Dict[str, object] = {}
-    written: Dict[str, str] = {}        # {question id: the key as the file spelled it}
+    written: Dict[str, str] = {}
     unknown: List[str] = []
     twice: List[str] = []
     for key, value in mapping.items():
@@ -1129,7 +1123,6 @@ def _judgments(obj, felt):
 
 
 def _refuse_unread_keys(judged):
-    """Refuse (E_BAD_JUDGMENT) a key grading does not read, such as "pattern" for "error_pattern"."""
     unread = []
     for qid, judgment in judged.items():
         for key in judgment if isinstance(judgment, dict) else ():
@@ -1144,7 +1137,6 @@ def _refuse_unread_keys(judged):
 
 
 def _refuse_unread_judgments(judged):
-    """Refuse (E_BAD_JUDGMENT) a judgment that is not a JSON object. None is no judgment."""
     for qid, judgment in judged.items():
         if judgment is not None and not isinstance(judgment, dict):
             raise EttaError("E_BAD_JUDGMENT",
@@ -1214,7 +1206,6 @@ def _refuse_unmeant_judgments(questions: List[typed.Question], keyed: Dict[str, 
 
 
 def _refuse_unread_values(qid, judgment) -> None:
-    """Refuse (E_BAD_JUDGMENT) a value grading does not read. Null counts as absent."""
     takes = None
     for key in _SAYS_A_VERDICT + ("basis", "score") + _TEXT_KEYS:
         value = judgment.get(key)
@@ -1266,7 +1257,7 @@ def _results(questions: List[typed.Question], answers: Dict[str, str],
                         "Add these to the judgments file and call quiz record again.")
     results: List[typed.Result] = []
     for q in questions:
-        keyed = objective[q["id"]]          # None for a free response that was answered
+        keyed = objective[q["id"]]
         graded = grading.apply_judgment(q, keyed, judged.get(q["id"]))
         result: typed.Result = {
             **graded,
@@ -1507,7 +1498,6 @@ def _grade_and_save(home, state, cur, quiz: typed.EitherQuiz, was, event_type, n
 
 
 def _update_concepts(state, cur, quiz: typed.EitherQuiz, cids, quiz_day, left):
-    """Fold a counted quiz into the row of each concept in `cids`. `left`: see _left_for_later."""
     for cid in cids:
         if left and cid in left["ids"]:
             # Not credited, but the test-out counts for the daily limit and the fresh-questions check.
@@ -2525,7 +2515,6 @@ def _partial_credit_line(partial_credit):
 
 
 def _decimal(value):
-    """0.5 as "0.5", 0.75 as "0.75", 1.0 as "1"."""
     return ("%.2f" % value).rstrip("0").rstrip(".")
 
 
@@ -2542,7 +2531,6 @@ def _credit_shown(score):
 
 
 def _as_sent(value, limit=80):
-    """A value the tutor sent, as a refusal quotes it: JSON, cut to `limit` characters."""
     return _clip(json.dumps(value), limit)
 
 
@@ -3279,7 +3267,6 @@ def _shown(x, cleared):
 
 
 def _percent(fraction):
-    """A fraction as a whole percent, a half rounded up (0.8 is 80)."""
     return int(math.floor(fraction * 100 + 0.5))
 
 

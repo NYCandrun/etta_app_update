@@ -258,7 +258,7 @@ class SettingMovedOnTest(ReplayCase):
     def test_a_value_the_other_device_held_and_then_changed_is_not_taken_as_already_there(self):
         self.other.set(at(40), "daily_goal_minutes", 30)
         self.other.set(at(41), "daily_goal_minutes", 45)
-        self.mine.set(at(50), "daily_goal_minutes", 30)        # the latest change of all
+        self.mine.set(at(50), "daily_goal_minutes", 30)
         aside = self.set_aside()
         reply = self.replay(aside)
         self.assertEqual(reply["already"], 0)

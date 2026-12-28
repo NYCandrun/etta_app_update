@@ -93,7 +93,6 @@ class HomeCase(unittest.TestCase):
         return os.path.join(self.home, *parts)
 
     def change(self, name, when="2026-12-20T15:05:00Z"):
-        """One load-change-commit cycle, as one command would do it."""
         state = store.load(self.home)
         state["learner"]["name"] = name
         return store.commit(self.home, state, "test", {}, now=at(when))
@@ -747,7 +746,7 @@ class AStaleQuizCommandTouchesNothing(QuizCase):
         self.assertEqual(tree(self.home), before)
         self.assertFalse(self.exists("pending/quiz.json"))
         self.state = store.load(self.home)
-        self.assertEqual(self.new()["n"], 10)           # repeating it, as the error says, works
+        self.assertEqual(self.new()["n"], 10)
 
     @staticmethod
     def cur():
@@ -864,7 +863,6 @@ class OneRuleForARecordWithoutItsMarker(HomeCase):
         self.assertEqual(out["learner"]["name"], "Ada")
 
     def test_a_history_only_folder_is_opened_from_its_history_alone(self):
-        # Only the log, without the daily backup.
         keep_only(self.home, "history")
         state = store.load(self.home)
         self.assertEqual((state["_recovered_from"], state["_marker_restored"], state["seq"]), ("history", True, 2))
@@ -1231,7 +1229,7 @@ class AnUnexpectedErrorKeepsItsTraceback(AnsweredQuiz):
         path = os.path.join(self.home, "state.json")
         with open(path, encoding="utf-8") as handle:
             state = json.load(handle)
-        state["concepts"][FIRST] = {"attempts": "many"}       # no command writes this
+        state["concepts"][FIRST] = {"attempts": "many"}
         state["checksum"] = store.checksum(state)
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(state, handle)

@@ -27,7 +27,6 @@ CLOCK = "2026-12-21T15:00:00Z"
 
 
 def days_from_today(n):
-    """'YYYY-MM-DD' n days after TODAY (negative n = before)."""
     return (TODAY + timedelta(days=n)).isoformat()
 
 

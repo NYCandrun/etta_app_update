@@ -642,7 +642,6 @@ class PublicPageCounts(unittest.TestCase):
                 self.assertEqual([line for line in handle if said.search(line)], [], name)
 
     def test_the_version_is_left_for_the_release_to_fill_in(self):
-        # tools/release.py fills {{version}} in.
         self.assertEqual(self.readme.count("This is version {{version}}."), 1)
         self.assertEqual(self.readme.count("{{version}}"), 1)
         for name in sorted(os.listdir(PUBLIC_DIR)):

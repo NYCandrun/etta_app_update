@@ -331,7 +331,7 @@ class AReviewSentAgainWhereItsFilesAreNot(CliCase):
     def test_as_reported_in_a_folder_imported_from_an_export_that_lacked_the_project_files(self):
         copy = self.working_copy("for-export")
         shutil.rmtree(os.path.join(copy, "history"))
-        shutil.copytree(os.path.join(self.home, "history"), os.path.join(copy, "history"))     # the whole history
+        shutil.copytree(os.path.join(self.home, "history"), os.path.join(copy, "history"))
         exported = self.etta("export", home=copy, now=self.LATER)
         self.assertEqual(exported["carried"]["project_files"], 0)
         restored = os.path.join(self.tmp, "restored", "Etta")

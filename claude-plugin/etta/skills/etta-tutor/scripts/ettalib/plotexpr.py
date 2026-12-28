@@ -127,7 +127,7 @@ FUNCS = {
     "tanh": math.tanh,
     "exp": _or_nan(math.exp),
     "ln": _log(math.log),
-    "log": _log(math.log10),     # bare log is base 10
+    "log": _log(math.log10),
     "log10": _log(math.log10),
     "log2": _log(math.log2),
     "sqrt": _or_nan(math.sqrt),

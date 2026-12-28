@@ -87,7 +87,6 @@ def _review_outlook(state, cur, today):
 
 
 def _recovery_notes(state):
-    """What loading the state had to repair."""
     out = {}
     if state.get("_recovered_from"):
         out["recovered_from"] = state["_recovered_from"]

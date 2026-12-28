@@ -64,8 +64,6 @@ def every_file(folder):
 
 
 class FolderCase(unittest.TestCase):
-    """An Etta home in a temporary folder, with the clock pinned to START."""
-
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="etta-sync-engine-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)

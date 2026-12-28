@@ -21,7 +21,6 @@ def grow(interval, ease):
 
 
 def apply(quality, ease, interval):
-    """(new ease, new interval) for one review."""
     if quality == "failed":
         return _ease_down(ease), C.INTERVAL_MIN
     if quality == "hard":

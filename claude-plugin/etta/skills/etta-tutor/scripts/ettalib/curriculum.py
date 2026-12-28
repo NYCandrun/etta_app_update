@@ -319,7 +319,7 @@ class Curriculum:
             for name, entry in self._domains.items():
                 if "capstone" in entry:
                     self._capstones[name] = entry["capstone"]
-                else:   # an index that does not name them
+                else:
                     self._capstones[name] = next(
                         (cid for cid in self._in_domain[name]
                          if self._concepts[cid].get("k") == CAPSTONE), None)
@@ -344,7 +344,6 @@ class Curriculum:
         return self._entry(cid).get("k") or ORDINARY
 
     def capstone(self, domain):
-        """Id of the subject's capstone concept, or None."""
         return self._capstones.get(domain) if isinstance(domain, str) else None
 
     def domain_prereqs(self, domain):
@@ -363,7 +362,6 @@ class Curriculum:
         return list(self._entry(cid)["pre"])
 
     def dependents(self, cid):
-        """Concepts that list `cid` as a direct prerequisite."""
         self._entry(cid)
         return list(self._dependents[cid])
 
@@ -516,7 +514,6 @@ class Curriculum:
                 for cid in hits[:limit]]
 
     def validate(self):
-        """Problems found in the data files (empty list = ok)."""
         try:
             files = [self._domain_file(name) for name in self._domains]
             problems = check(self._index, files)
@@ -597,7 +594,6 @@ _default = None
 
 
 def default():
-    """The shipped curriculum, loaded once per process."""
     global _default
     if _default is None:
         _default = Curriculum()

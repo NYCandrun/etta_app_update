@@ -394,7 +394,7 @@ class RepeatedQuestion(Case):
 
     def test_a_quiz_with_one_question_twice_is_refused(self):
         quiz = standard_quiz()
-        quiz[6] = copy.deepcopy(quiz[5])                    # q7 is q6 again
+        quiz[6] = copy.deepcopy(quiz[5])
         error = self.assertRefusedUnchanged("E_BAD_QUIZ", self.new, FIRST, "standard", quiz)
         self.assertIn("q7 repeats q6 word for word", error.message)
         self.assertIsNone(store.read_pending(self.home))

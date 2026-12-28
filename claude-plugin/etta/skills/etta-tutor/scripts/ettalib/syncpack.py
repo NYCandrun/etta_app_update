@@ -67,7 +67,7 @@ import zlib
 
 try:
     import lzma
-except ImportError:          # some small Python builds have no lzma module
+except ImportError:
     lzma = None
 
 from . import constants as C
@@ -649,7 +649,6 @@ def update_open(base_open, device, label, began, saved_at, closed=False):
 
 
 def _parse_time(text):
-    """An ISO time as a moment with a time zone (UTC when the text names none), or None."""
     if not isinstance(text, str) or not text:
         return None
     try:
@@ -1010,7 +1009,6 @@ def _checked_day(day, saved_at):
 
 
 def _taken_slots(base, adopt, drop_free):
-    """The slot ids a new slot must not get."""
     taken = set(named_slots(base.head))
     taken.update(item[0] for item in ([] if base.first else base.head["free"]))
     for item in adopt:

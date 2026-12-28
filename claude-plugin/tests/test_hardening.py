@@ -274,7 +274,6 @@ class SourceRules(unittest.TestCase):
                                 if name.split(".")[0] in NETWORK_MODULES and name not in STRING_ONLY), [])
 
     def test_constants_are_only_imported(self):
-        """No module assigns to a constants attribute."""
         for path in engine_files():
             for node in ast.walk(parse(path)):
                 targets = node.targets if isinstance(node, ast.Assign) else (
@@ -626,7 +625,6 @@ def row_writes(modules, imports, module, function, name, found=None):
             and isinstance(parent[over], ast.Call) and parent[over].func is over
 
     def handed_on(call, parameter):
-        """Follow the row into the function called."""
         called = function_called(imports, module, call)
         if called is None:
             return unread(call, "the row is handed to a call that is not a function of the engine")

@@ -49,7 +49,6 @@ OK, FAILED, NO_TESTS = "ok", "FAILED", "no tests"
 
 
 def test_files(tests_dir=TESTS_DIR):
-    """The name of every test file in the folder, without .py, sorted."""
     return sorted(os.path.basename(path)[:-3]
                   for path in glob.glob(os.path.join(tests_dir, "test_*.py")))
 

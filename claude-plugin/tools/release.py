@@ -364,7 +364,6 @@ def write_public(public, build_dir):
 
 
 def files_under(root):
-    """{path relative to root: absolute path} of every file under root."""
     found = {}
     for folder, _dirs, names in os.walk(root):
         for name in names:

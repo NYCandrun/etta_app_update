@@ -58,10 +58,10 @@ TICK_COUNT = 5
 EXPONENT_DECIMALS_MAX = 3   # of a tick label in exponent form (1.005e-5)
 PLAIN_TICK_BELOW = 1e7      # below this, a tick needing more than one decimal in exponent form is written in full
 BAR_GROUP_FILL = 0.7        # the share of a group's width its bars take
-BREAK_BISECTIONS = 8        # see _find_break
+BREAK_BISECTIONS = 8
 BREAK_MIN_STEP = 0.02       # of the window's height: a smaller step between two samples is never a break
 BREAK_STEP_KEPT = 0.95      # a step that keeps this share of its height over two halvings is a break
-TURN_BISECTIONS = 20        # see _turns
+TURN_BISECTIONS = 20
 SETTLED = 0.04              # the share of its height by which a top may still move; a pole moves by more
 HOLE_SIDE = 1e-4            # of the domain: how close beside a missing point _holes reads the curve
 BETWEEN = (0.31, 0.5, 0.73)   # where _too_fast looks between samples; an even grid can miss a fast wave
@@ -441,8 +441,6 @@ def plain_text(text):
 
 
 class _Latex:
-    """Turns LaTeX source into plain text."""
-
     def __init__(self, src, depth=0, in_math=False):
         self.src = src
         self.i = 0
@@ -595,14 +593,12 @@ def _script(text, superscript):
 
 
 def _grouped(text):
-    """`text`, in parentheses when it holds a space or an operator."""
     return "(%s)" % text if any(ch in text for ch in " +-−*/·×") else text
 
 
 # --- Numbers: labels, ticks, scales ---------------------------------------------
 
 def _to_fixed(value, decimals):
-    """Ties round away from zero."""
     quantum = Decimal(1).scaleb(-decimals)
     return format(Decimal(value).quantize(quantum, rounding=ROUND_HALF_UP), "f")
 
@@ -673,8 +669,6 @@ def _expand(low, high):
 
 
 class _Scale:
-    """Maps data values to pixel positions inside the plot frame."""
-
     def __init__(self, xdom, ydom, width=PLOT_W, left=MARGIN_LEFT):
         self.xdom = _expand(xdom[0], xdom[1])
         self.ydom = _expand(ydom[0], ydom[1])

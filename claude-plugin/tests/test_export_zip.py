@@ -80,8 +80,6 @@ def quiz_record(quiz_id, day, rng, questions=10):
 
 
 class ExportCase(unittest.TestCase):
-    """A learner's Etta folder in a temporary folder, with the clock pinned."""
-
     def setUp(self):
         self._old_now = os.environ.get("ETTA_NOW")
         os.environ["ETTA_NOW"] = "2026-12-20T15:00:00Z"
@@ -497,7 +495,6 @@ class ZipImport(ExportCase):
         (event,) = [json.loads(line) for line in
                     read_bytes(os.path.join(self.fresh, "history/2026-12/2026-12-25.jsonl")).splitlines()]
         self.assertEqual(event["origin"], "f20261225T160000Z-%d-20261225T160000Z" % imported["seq"])
-        # A change saved in each folder in the same second.
         after = LATER + timedelta(hours=1)
         origins = []
         for home in (self.home, self.fresh):

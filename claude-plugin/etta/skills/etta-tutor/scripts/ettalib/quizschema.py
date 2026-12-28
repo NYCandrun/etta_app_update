@@ -17,7 +17,7 @@ from . import american, chart, constants, grading, mathq, typed
 from .errors import EttaError
 
 QUESTION_TYPES = ("multiple_choice", "fill_in_blank", "free_response")
-FREE_TEXT_ALIASES = ("short_answer", "open_ended", "essay")  # repaired to free_response
+FREE_TEXT_ALIASES = ("short_answer", "open_ended", "essay")
 DEFAULT_RUBRIC = "Grade for correctness and completeness."
 KINDS_NEEDING_TRANSFER = ("standard", "review", "testout")
 # Transfer questions the plan asks for; constants.QUIZ_MIX holds the same numbers.
@@ -25,7 +25,6 @@ USUAL_TRANSFER = {"standard": 2, "testout": 2}
 # From this many multiple-choice questions on, a right option always in the same place draws a warning.
 SAME_PLACE_MIN = 4
 KINDS_WITH_CONCEPTS = ("placement", "mixed", "milestone")
-# Questions about each planned concept of a sheet, give or take PER_CONCEPT_SLACK.
 PER_CONCEPT_TARGET = {"mixed": constants.MIXED_QUESTIONS_PER_CONCEPT,
                       "milestone": constants.MILESTONE_QUESTIONS_PER_CONCEPT}
 PER_CONCEPT_SLACK = 1
@@ -434,7 +433,6 @@ def _rounded_key_warning(prompt, blanks):
              else decimal.Decimal(fraction.numerator) / fraction.denominator)
     last_place = -places if decimal_places else exact.adjusted() - places + 1
     try:
-        # A half goes up, as a learner rounds it by hand.
         rounded = exact.quantize(decimal.Decimal(1).scaleb(last_place), rounding=decimal.ROUND_HALF_UP)
     except decimal.InvalidOperation:      # more digits than the context holds
         return None
@@ -557,7 +555,6 @@ def _repair_options(raw_options, problems, warnings, newer=None):
 
 
 def _listed(names):
-    """"a and b", "a, c and d"."""
     return names[0] if len(names) == 1 else "%s and %s" % (", ".join(names[:-1]), names[-1])
 
 

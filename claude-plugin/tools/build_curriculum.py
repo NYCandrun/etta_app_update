@@ -110,7 +110,6 @@ def _pick(record, fields, where, optional=(), dropped=None):
 
 
 def convert_domain(source, where, dropped=None):
-    """Turn one source domain record into the record written to <domain>.json."""
     if dropped is None:
         dropped = set()
     out = _pick(source, DOMAIN_FIELDS + ("modules", "projects"), where, dropped=dropped)
@@ -191,8 +190,6 @@ def convention_problems(domain_files):
 # --- the placement table ----------------------------------------------------------
 
 class _Graph:
-    """What the placement checks need from an index."""
-
     def __init__(self, index):
         self.concepts = index["concepts"]
         self.modules = {}

@@ -7,7 +7,6 @@ ROWS_SHOWN = 20
 
 
 def run(home, state, cur, apply, now):
-    """The command's reply. Nothing is written without `apply`."""
     current = state
     try:
         rebuilt = store.rebuild(home)

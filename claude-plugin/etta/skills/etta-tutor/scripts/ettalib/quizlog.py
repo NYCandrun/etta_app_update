@@ -199,7 +199,6 @@ def event_ref(payload):
 
 
 def changes_of(ref):
-    """{question id: change} to send to `quiz amend` again."""
     ref = _dict(ref)
     return copy.deepcopy(ref["changes"]) if isinstance(ref.get("changes"), dict) else {}
 

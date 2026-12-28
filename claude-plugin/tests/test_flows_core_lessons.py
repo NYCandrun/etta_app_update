@@ -145,7 +145,7 @@ class FirstLessonTests(HomeCase):
 
     def test_placement_and_a_passed_testout_finish_no_lesson(self):
         state = self.new_state()
-        seeded(state, OPEN)                                   # placed by the placement quiz
+        seeded(state, OPEN)
         quizzed(state, "alg_002", mastery=0.9)                # a test-out that passed
         out = lessons.start(self.home, state, self.cur, "alg_003", NOW)
         self.assertIs(out["first_lesson"], True)
@@ -385,7 +385,6 @@ class LessonDoneTests(HomeCase):
         self.assertEqual(out["dirty"], ["history/2026-12/2026-12-21.jsonl", "state.json"])
         self.assertNotIn("level", out)
         saved = self.reload()
-        # "notes" is "" for a lesson that never had a page, so that an export knows none is missing.
         self.assertEqual(saved["concepts"][OPEN],
                          {"lesson_started": "2026-12-21", "lesson_done": "2026-12-21", "awards": "l", "notes": ""})
         self.assertEqual(saved["streak"], {"current": 1, "longest": 1, "last_active": "2026-12-21",
@@ -395,7 +394,7 @@ class LessonDoneTests(HomeCase):
         lessons.done(self.home, saved, self.cur, OPEN, NOW + timedelta(days=1))
         saved = self.reload()
         self.assertEqual(saved["streak"]["current"], 2)
-        self.assertEqual(saved["streak"]["previous_active"], "2026-12-21")   # the study day before
+        self.assertEqual(saved["streak"]["previous_active"], "2026-12-21")
         self.assertEqual(saved["concepts"][OPEN]["lesson_done"], "2026-12-22")
         self.assertEqual(saved["concepts"][OPEN]["lesson_started"], "2026-12-21")
 

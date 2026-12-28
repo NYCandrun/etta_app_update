@@ -538,7 +538,6 @@ class TheQuestionTypedBackInParenthesesTest(QuizCase):
                                  ({"correct": 6, "total": 8, "percent": 75}, False))
 
     def test_the_note_lets_a_value_read_off_the_prompt_be_right(self):
-        # The fraction in the prompt is itself the right answer.
         QuizCase.setUp(self)
         quiz = choice_quiz("A", 8, 2)
         quiz[0] = blank("What is the slope of $y = (3/4)x + 2$?", "0.75", explanation="It multiplies x.")

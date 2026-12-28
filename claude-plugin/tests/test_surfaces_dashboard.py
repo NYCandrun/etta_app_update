@@ -1297,7 +1297,7 @@ class ProjectionTest(DashboardMixin, SmallHomeCase):
         ids = self.path_ids(3)
         self.complete(ids[0], on=-83)          # day 84 of the window, counted
         self.complete(ids[1], on=-84)          # one day too old
-        self.complete(ids[2], on=0)            # today
+        self.complete(ids[2], on=0)
         self.assertIn("2 concepts completed in the last 84 days", self.target()["projection_note"])
 
     def test_a_shorter_history_uses_a_shorter_window(self):

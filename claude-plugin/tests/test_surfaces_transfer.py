@@ -187,7 +187,6 @@ class ImportBundleTest(HomeCase):
         return rewritten(self.export_path, os.path.join(self.tmp, "changed-%d.zip" % self.changed_files), change)
 
     def old_json(self, name="etta-export-2026-12-20.json", **options):
-        """The path of a one-file JSON export of this learner."""
         path = os.path.join(self.tmp, name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(json_export(self.saved_state(), **options))
