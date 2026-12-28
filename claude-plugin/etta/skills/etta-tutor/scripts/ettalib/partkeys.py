@@ -121,7 +121,8 @@ def dated_key(kind, day):
 
 
 def is_key(key):
-    """Whether part_key can give this key, or it is `loose`. Check a key read from the store with this before use."""
+    """Whether part_key can give this key, or it is `loose`. Check a key read from the remote store with this
+    before use."""
     if not isinstance(key, str):
         return False
     if key in _FIXED_KEYS:

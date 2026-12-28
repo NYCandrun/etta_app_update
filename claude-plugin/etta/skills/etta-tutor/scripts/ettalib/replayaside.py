@@ -1,9 +1,9 @@
 """Sets a sitting aside so that replay.py can add it to a newer record, and writes and reads sitting files.
 
-The common point is the newest sequence number at which the folder's history and the other record's hold the
-same event line. A set-aside copy is a folder with aside.json, events.jsonl (every event after the common
-point), pending-quiz.json, state.json and files/<path>. A sitting file is a zip of the same content without
-state.json.
+The common point is the newest sequence number at which the folder's history and the other record's hold the same
+event line. It is never read from base.json: if a save was wrongly taken as landed, that would skip the work in it. A
+set-aside copy is a folder with aside.json, events.jsonl (every event after the common point), pending-quiz.json,
+state.json and files/<path>. A sitting file is a zip of the same content without state.json.
 
 History lines are copied byte for byte, never parsed and written again, so that each keeps its SHA-256 (its
 "tip").

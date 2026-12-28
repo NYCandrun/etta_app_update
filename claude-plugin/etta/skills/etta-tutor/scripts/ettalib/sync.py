@@ -1,11 +1,12 @@
 """The `sync next` state machine: the steps that load and save the shared learner record, printed one at a time for
-the tutor to carry out. Nothing here calls the store.
+the tutor to carry out. Nothing here calls the remote store, the database that holds the shared record ("the store"
+below); store.py is the folder on this device.
 
 A job (_JOBS) is a list of stages, run in order. A stage returns a step to print, which ends the call, or None, which
 ends the stage. .etta-sync/step.json keeps the last step printed and, in "data", the job.
 
-The head is the document in the store that lists the record's parts; every save writes a new version of it. A sitting
-set aside is unsaved work kept in .etta-sync/aside/, to be replayed on top of a newer record.
+The head is the document in the remote store that lists the record's parts; every save writes a new version of it. A
+sitting set aside is unsaved work kept in .etta-sync/aside/, to be replayed on top of a newer record.
 """
 
 import os
@@ -1034,6 +1035,8 @@ def _count_replay(home):
 
 
 def _stage_cleanup(machine, stage, event):
+    """A set-aside sitting is removed only once the save that carries its replay has landed: until then it may be the
+    only copy of that work."""
     ctx = machine.ctx
     if not ctx.get("saved_ok") or syncstate.plan_outcome(machine.home) == syncstate.OUTCOME_UNKNOWN:
         return None

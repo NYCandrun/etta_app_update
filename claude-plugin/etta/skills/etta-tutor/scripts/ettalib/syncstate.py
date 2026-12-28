@@ -1,6 +1,7 @@
-"""A linked folder's sync state, kept in its .etta-sync/ folder, and the checks made before every save and
-every load. Nothing here writes outside .etta-sync/ or calls the store (the shared record's database, not
-store.py). The head is the document of the shared record that names all its parts (syncpack.py).
+"""A linked folder's sync state, kept in its .etta-sync/ folder, and the checks made before every save and every load.
+Nothing here writes outside .etta-sync/ or calls the remote store, the database that holds the shared record ("the
+store" below; store.py is the folder on this device). The head is the document of the shared record that names all its
+parts (syncpack.py).
 
   link.json      which shared record this folder belongs to, and this device; a folder without it is
                  not linked

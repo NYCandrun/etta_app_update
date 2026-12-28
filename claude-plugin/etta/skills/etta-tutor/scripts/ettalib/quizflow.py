@@ -1660,7 +1660,7 @@ def _update_concept(state, cur, quiz: typed.EitherQuiz, cid, quiz_day):
         window = mastery.push_window(window, correct, _as_transfer(q, result))
     new_mastery = mastery.composite(window)
     if _passed_on(quiz, cid) and (session.one_pass_completes(row) or _strong_testout(quiz, right)):
-        # A passed quiz never makes a complete concept incomplete.
+        # This completes the concept, for the first time or again, even when the answers alone fall below the gate.
         new_mastery = max(new_mastery, C.GATE)
     fields, quality = _schedule_update(row, quiz, right, quiz_day, new_mastery)
     row.update(fields)

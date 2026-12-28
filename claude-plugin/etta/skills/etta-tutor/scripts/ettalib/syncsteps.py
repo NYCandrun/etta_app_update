@@ -1,5 +1,5 @@
-"""The steps `sync next` prints so that the tutor can read and write the store (the shared learner record's
-database). Nothing here calls the store.
+"""The steps `sync next` prints so that the tutor can read and write the remote store, the database that holds
+the shared learner record ("the store" below). Nothing here calls it.
 
 A read or a write is built in two forms: a generic operation that any artifact tool can make, and Claude Code's exact
 tool and arguments (code_tool, code_args). for_surface keeps the one to print.

@@ -1,6 +1,7 @@
-"""Saving a linked folder to the shared learner record: the save plan, its write steps, and what
-happens after each reply. Nothing here writes outside .etta-sync/ or calls the store (the shared
-record's database, not store.py). syncpack.py explains part, slot, head, base head and commit call.
+"""Saving a linked folder to the shared learner record: the save plan, its write steps, and what happens after each
+reply. Nothing here writes outside .etta-sync/ or calls the remote store, the database that holds the shared record
+("the store" below; store.py is the folder on this device). syncpack.py explains part, slot, head, base head and
+commit call.
 
 Every function `sync next` calls returns a dict whose "action" says what to do next:
 

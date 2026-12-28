@@ -1,4 +1,4 @@
-"""The ids of the shared learner record, its paths in the store, and the names of the files in .etta-sync/.
+"""The ids of the shared learner record, its paths in the remote store, and the names of the files in .etta-sync/.
 
 The record is a set of parts (groups of files, each under a part key), each stored in one or more slots (documents),
 and a head, the document that lists the parts and their slots.

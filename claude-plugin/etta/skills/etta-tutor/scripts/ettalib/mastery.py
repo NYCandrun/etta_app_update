@@ -108,7 +108,8 @@ def outlook(window, completed, retry_n=C.QUIZ_KINDS["retry"][0], retry_max=C.QUI
 
     The retry has `retry_max` questions only when that can complete the concept and `retry_n` cannot. "best" is
     the mastery after all right answers, "completes_with" the lowest score that reaches the gate.
-    "perfect_quizzes_needed" is two at most: a second passed quiz in a row completes the concept."""
+    "perfect_quizzes_needed" is two at most: two passed quizzes in a row complete a concept for the first time,
+    even when its mastery works out below the gate (session.one_pass_completes)."""
     if completed:
         return None
     window = list(window or [])

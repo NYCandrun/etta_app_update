@@ -1,8 +1,9 @@
 """The sync commands other than `sync next`: status, page, link, unlink, sitting-file, adopt and verify.
 
-Nothing here calls the store: a command that needs it prints a step (a read or a write) for the tutor to make, and the
-step's "then" says which command takes its outcome. A wrong command line is refused before anything is written, since
-each usage error says that nothing was changed.
+Nothing here calls the remote store, the database that holds the shared record (store.py is the folder on this
+device): a command that needs it prints a step (a read or a write) for the tutor to make, and the step's "then" says
+which command takes its outcome. A wrong command line is refused before anything is written, since each usage error
+says that nothing was changed.
 """
 
 import json

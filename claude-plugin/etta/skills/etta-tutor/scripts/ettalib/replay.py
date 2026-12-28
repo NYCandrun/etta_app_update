@@ -1,6 +1,10 @@
 """Adds a sitting that was set aside (replayaside.py) to the newer record: `run` repeats the sitting's actions, in
 their original order, through the engine's own functions.
 
+The two histories cannot simply be merged: a review schedule depends on the order of the quizzes, and both histories
+use the same sequence numbers. So each quiz is recorded again with the learner's own answers and the tutor's own
+judgments, and the engine works out mastery, schedules and XP from the combined order.
+
 An event the record already holds is recognized by its type and origin (_Known.match), so planning the replay
 again is always safe. The progress (replay.json) is saved before each engine command and after each step.
 An action that cannot be repeated exactly is left out, and the learner is told.

@@ -4,7 +4,7 @@ references/engine.md explains these values to the tutor and must agree with them
 """
 
 # Must match .claude-plugin/plugin.json.
-SKILL_VERSION = "1.24.0"
+SKILL_VERSION = "1.25.0"
 # The format of the state, the history and the quiz records. Raise it when an engine that does not know a change
 # would misread a record or lose something by saving it, and add the step to store.UPGRADES.
 SCHEMA_VERSION = 2
@@ -207,7 +207,7 @@ DOMAIN_ORDER = (
 SYNC_FORMAT = 1                     # format number of slots and unpacked heads; a reader refuses unknown numbers
 PACKED_HEAD_FORMAT = 2              # that of a head too long for one document, stored with its "parts" packed
 SLICE_MAX_BYTES = 250000            # one slot document, as it is sent
-# the store's own limits, for one document, one write call and one artifact
+# the limits of the remote store (the shared record's database), for one document, one write call and one artifact
 STORE_DOCUMENT_MAX_BYTES = 262144
 STORE_CALL_MAX_DOCUMENTS = 50
 STORE_CALL_MAX_BYTES = 960 * 1024

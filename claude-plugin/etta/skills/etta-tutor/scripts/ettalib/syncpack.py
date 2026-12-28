@@ -1,6 +1,6 @@
 """The format of the shared learner record, and the planning of one save: which slots, which expected
-versions, which calls, which head. Nothing here writes a file or calls the store (the record's database,
-not store.py).
+versions, which calls, which head. Nothing here writes a file or calls the remote store, the database that
+holds the record ("the store" below; store.py is the folder on this device).
 
 A part is the files of one key (partkeys.py), packed as one stream:
 

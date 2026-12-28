@@ -1,4 +1,6 @@
 """Loading the shared learner record into a folder: the read steps, the checks, and moving the files into place.
+Nothing here calls the remote store, the database that holds the record ("the store" below; store.py is the folder on
+this device).
 
 The record is a set of parts (groups of files, each under a key), each stored in one or more slots (documents), and a
 head, the document that lists the parts and the version of each slot. One part, the core, holds the learner's plan and

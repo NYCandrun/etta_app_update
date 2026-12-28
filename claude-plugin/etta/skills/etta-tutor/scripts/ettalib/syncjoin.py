@@ -1,5 +1,6 @@
 """Joining an Etta folder to another record of the same learner, the shared record or an export, when both have
-history. Nothing here calls the store (the shared record's database, not store.py).
+history. Nothing here calls the remote store, the database that holds the shared record (store.py is the folder on
+this device).
 
 The other record is a whole copy, held as an ordinary Etta folder in this folder's .etta-sync/incoming/. The common
 point is the newest event both histories hold (replayaside.py). After a join the caller replays the work that was set

@@ -511,6 +511,8 @@ def quiz_passed(entry):
 
 
 def one_pass_completes(row):
+    """Whether the next passed quiz completes this concept, even when its mastery works out below the gate: it was
+    completed before, or its last quiz was a pass. So two passes in a row complete a concept for the first time."""
     return bool(row.get("completed_on")) or row["streak"] > 0
 
 
